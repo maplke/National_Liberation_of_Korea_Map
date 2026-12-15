@@ -262,6 +262,62 @@ def field_rings(F, res, tol, min_area):
         out.append(enc_ring(co[:-1] if co[0] == co[-1] else co))
     return out
 
+
+def road_graph(roads, eg, res, step, merge_r, end_r, links):
+    """가도망: 길을 step km마다 꼭짓점으로 나누고, 다른 길의 꼭짓점과 merge_r 안이면 합친다 (갈림길).
+    길 끝은 end_r 안의 아무 꼭짓점에나 붙인다. links: 나루·해협처럼 따로 잇는 [(x1,y1,x2,y2,cls)].
+    결과: v = [x*10, y*10, 고도m, ...], e = [a, b, 등급, ...] (등급 1 샛길, 2 큰 가도, 3 뱃길)"""
+    V, E, grid = [], {}, {}
+    G = 2.0
+    def key(x, y): return int(x // G), int(y // G)
+    def near(x, y, r, line_id=None):
+        kx, ky = key(x, y); best, bd = None, r
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for i in grid.get((kx + dx, ky + dy), ()):
+                    if line_id is not None and V[i][3] == line_id: continue
+                    d = math.hypot(V[i][0] - x, V[i][1] - y)
+                    if d < bd: best, bd = i, d
+        return best
+    def add(x, y, lid):
+        r_, c_ = min(eg.shape[0] - 1, max(0, int(y / res))), min(eg.shape[1] - 1, max(0, int(x / res)))
+        V.append([x, y, float(eg[r_, c_]), lid]); grid.setdefault(key(x, y), []).append(len(V) - 1); return len(V) - 1
+    def edge(a, b, c):
+        if a == b: return
+        k = (min(a, b), max(a, b)); E[k] = max(E.get(k, 0), c)
+    order = sorted(range(len(roads)), key=lambda i: {2: 0, 1: 1, 3: 2}[roads[i][0]])
+    for lid in order:
+        c, pts = roads[lid]
+        if len(pts) < 2: continue
+        ls = LineString(pts); L = ls.length; n = max(1, int(round(L / step)))
+        seq = []
+        for j in range(n + 1):
+            p = ls.interpolate(j / n, normalized=True); x, y = p.x, p.y
+            end = j == 0 or j == n
+            i = near(x, y, end_r if end else merge_r, lid)
+            if i is None: i = add(x, y, lid)
+            if not seq or seq[-1] != i: seq.append(i)
+        for a, b in zip(seq[:-1], seq[1:]): edge(a, b, c)
+    for x1, y1, x2, y2, c in links:
+        # 해협 끝은 6 km 안의 가장 가까운 꼭짓점 (격자 칸보다 넓게 찾는다)
+        def far(x, y, r=6.0):
+            d = [(math.hypot(V[i][0] - x, V[i][1] - y), i) for i in range(len(V))]
+            d = min(d) if d else (1e9, None)
+            return d[1] if d[0] <= r else None
+        a = far(x1, y1); b = far(x2, y2)
+        if a is not None and b is not None: edge(a, b, c)
+    # 연결 요소
+    par = list(range(len(V)))
+    def f(i):
+        while par[i] != i: par[i] = par[par[i]]; i = par[i]
+        return i
+    for a, b in E: par[f(a)] = f(b)
+    from collections import Counter
+    comp = Counter(f(i) for i in range(len(V)))
+    v = [int(round(t)) for x, y, el, _ in V for t in (x * 10, y * 10, el)]
+    e = [t for (a, b), c in E.items() for t in (a, b, c)]
+    return {'v': v, 'e': e}, len(V), len(E), sorted(comp.values(), reverse=True)[:6]
+
 class Router:
     """고개와 골짜기를 따라 길을 낸다: 경사가 급할수록, 높을수록 비싸고 물은 아주 비싸다(해협만 건넌다)"""
     def __init__(self, el, m, lk, res, slope_k):
@@ -522,6 +578,10 @@ def build(cfg):
         if 'c' in fl_: castle.append(ko)
         if 's' in fl_: stars.append([round(x, 1), round(y, 1)])
 
+    # 가도망 (회전 엔진용)
+    links = [tuple(float(v) for v in pr.P(lo1, la1)) + tuple(float(v) for v in pr.P(lo2, la2)) + (c,) for lo1, la1, lo2, la2, c in cfg.get('links', [])]
+    graph, nv_, ne_, comps = road_graph([(c, p) for c, p in roads], eg, cfg['cres'], cfg.get('gstep', 2.0), cfg.get('gmerge', 0.9), cfg.get('gend', 2.5), links)
+    print('  가도망 꼭짓점', nv_, '변', ne_, '연결 요소', comps, flush=True)
     # 도로 없는 높은 땅은 막는다 (자연스러운 경계: 매끈한 고도장의 등치선, 판정: 칸의 절반 이상이 막힌 곳)
     def frac_cells(mask, landf, res):
         hh, ww = mask.shape; rr, cc = np.mgrid[0:hh, 0:ww]
@@ -620,7 +680,7 @@ def build(cfg):
         'regions': {}, 'ctry': b64(ctry), 'ctryCodes': codes, 'grid': b64(grid), 'reg': b64(reg),
         'land': land_r, 'lakes': lake_r, 'neutral': neu_r, 'rivers': rivers, 'roads': roads_e, 'rails': rails_e,
         'forts': [], 'fortRings': fort_rings, 'cities': cities, 'labels': [],
-        'contours': cont, 'clevels': cfg['levels'], 'peaks': peaks, 'impass': impass_r, 'marsh': marsh_r,
+        'contours': cont, 'clevels': cfg['levels'], 'peaks': peaks, 'impass': impass_r, 'marsh': marsh_r, 'graph': graph,
         'style': 'ino', 'kanji': kanji, 'castle': castle, 'stars': stars,
         'provinces': [[nm] + P2(lo, la) for nm, lo, la in cfg['provinces']],
         'seas': [[nm] + P2(lo, la) + [ang] for nm, lo, la, ang in cfg['seas']],
@@ -652,12 +712,12 @@ CFGS = [
          cres=1.25, levels=[150, 400, 800, 1300, 2000, 2700],
          rres=1.0, A1=600, A2=2600, tol=0.35, minIsland=6,
          roads=D.ROADS_JP, cities=D.CITIES_JP, provinces=D.PROVINCES_JP, seas=D.SEAS_JP, compass=D.COMPASS_JP,
-         title=dict(TITLE_JP, at=[142.2, 33.2]), codh_major=CODH_MAJOR_JP, block=(BLOCK_JP, 4.0), forts=[(139.93, 37.49, 6.5)]),
-    dict(id='kyushu', name='규슈 (이노 중도)', bbox=[129.50, 30.95, 132.10, 34.02], cs=3, terr=TERR_KY,
+         title=dict(TITLE_JP, at=[142.2, 33.2]), codh_major=CODH_MAJOR_JP, block=(BLOCK_JP, 4.0), links=[(130.939, 33.952, 130.941, 33.920, 3)], forts=[(139.93, 37.49, 6.5)]),
+    dict(id='kyushu', name='규슈 (이노 중도)', bbox=[129.50, 30.95, 132.10, 34.02], cs=3, terr=TERR_KY, links=[(130.939, 33.952, 130.941, 33.920, 3)],
          cres=0.45, levels=[60, 200, 400, 650, 950, 1300, 1650],
          rres=0.5, A1=120, A2=420, tol=0.15, minIsland=1.5,
          roads=D.ROADS_KY, cities=D.CITIES_KY, provinces=D.PROVINCES_KY, seas=D.SEAS_KY, compass=D.COMPASS_KY,
-         title={'t': '大日本沿海輿地全圖', 's': '九州 · 伊能忠敬 測', 'at': [131.85, 31.25]}, codh_major=CODH_MAJOR_KY, codh_r=2.5, block=(BLOCK_KY, 2.5), forts=[(130.706, 32.806, 4.5)]),
+         title={'t': '大日本沿海輿地全圖', 's': '九州 · 伊能忠敬 測', 'at': [131.85, 31.25]}, codh_major=CODH_MAJOR_KY, codh_r=2.5, block=(BLOCK_KY, 2.5), gstep=1.2, gmerge=0.6, gend=1.6, forts=[(130.706, 32.806, 4.5)]),
 ]
 
 if __name__ == '__main__':
@@ -665,9 +725,12 @@ if __name__ == '__main__':
     for cfg in CFGS:
         out[cfg['id']] = build(cfg)
     # 1945 규슈: 같은 지형에 철도만 더한다
-    k45 = dict(CFGS[1]); k45['id'] = 'kyushu45'; k45['name'] = '규슈 (1945)'; k45['rails'] = D.RAILS_KY45; k45['forts'] = []; k45['terr'] = TERR_KY45
-    out['kyushu45'] = build(k45)
-    out['kyushu45']['contours'] = 'kyushu'   # 같은 땅: 등고선은 규슈 지도 것을 쓴다
+    if os.environ.get('NO_K45'): k45 = None
+    else: k45 = dict(CFGS[1])
+    if k45: k45['id'] = 'kyushu45'; k45['name'] = '규슈 (1945)'; k45['rails'] = D.RAILS_KY45; k45['forts'] = []; k45['terr'] = TERR_KY45
+    if k45:
+        out['kyushu45'] = build(k45)
+        out['kyushu45']['contours'] = 'kyushu'   # 같은 땅: 등고선은 규슈 지도 것을 쓴다
     js = 'const MAPDATA = ' + json.dumps(out, ensure_ascii=False, separators=(',', ':')) + ';\n'
     open(OUT, 'w', encoding='utf-8').write(js)
     print('출력', OUT, len(js) // 1024, 'KB')
