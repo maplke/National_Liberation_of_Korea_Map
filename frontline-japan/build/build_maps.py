@@ -17,7 +17,7 @@
 import base64, heapq, json, math, os, sys
 import numpy as np
 from PIL import Image, ImageDraw
-from shapely.geometry import shape, box, Polygon, MultiPolygon, LineString
+from shapely.geometry import shape, box, Polygon, MultiPolygon, LineString, Point
 from shapely.ops import unary_union
 from shapely import affinity
 
@@ -263,6 +263,89 @@ class Router:
         co = list(LineString(out).simplify(tol).coords)
         return chaikin(co, 2)
 
+
+# ---------------------------------------------------------------- 에도 주요 가도 (CODH)
+# ROIS-DS 인문학 오픈데이터 공동이용센터 「江戸主要街道データセット」 (doi:10.20676/00000452, CC BY-SA 4.0)
+CODH_PATH = os.path.join(DL, 'edo-road-v4.geojson')
+CODH = json.load(open(CODH_PATH, encoding='utf-8'))['features'] if os.path.exists(CODH_PATH) else []
+JAPAN_P = None
+# 오늘날 해안선은 매립지가 넓어 뱃길을 땅으로 본다: 알려진 나루는 따로 적는다 (東海道 七里の渡し: 宮 → 桑名)
+CODH_FERRY = [('東海道', (136.906, 35.120), (136.690, 35.062))]
+def on_land(lon, lat):
+    global JAPAN_P
+    if JAPAN_P is None:
+        from shapely.prepared import prep
+        JAPAN_P = prep(JAPAN.buffer(0.004))
+    return JAPAN_P.contains(Point(lon, lat))
+
+def codh_roads(pr, cfg):
+    """CODH 노선을 그대로 쓴다. 바다·호수를 건너는 구간(나루)은 따로 떼어 3번(뱃길)으로 둔다."""
+    bb = box(*cfg['bbox']).buffer(0.3); major = cfg.get('codh_major', set()); out = []
+    for f in CODH:
+        nm = f['properties']['name']; cls = 2 if nm in major or f['properties']['numbering'] in major else 1
+        cc = [tuple(c[:2]) for c in f['geometry']['coordinates']]
+        if not LineString(cc).intersects(bb): continue
+        fer = set()
+        for fn, A, B in CODH_FERRY:
+            if fn != nm: continue
+            ia = min(range(len(cc)), key=lambda i: (cc[i][0] - A[0]) ** 2 + (cc[i][1] - A[1]) ** 2)
+            ib = min(range(len(cc)), key=lambda i: (cc[i][0] - B[0]) ** 2 + (cc[i][1] - B[1]) ** 2)
+            fer |= set(range(min(ia, ib), max(ia, ib)))
+        land, ferry = [cc[0]], []
+        def flush_land():
+            if len(land) > 1: out.append((cls, land[:]))
+        for i, (a, b) in enumerate(zip(cc[:-1], cc[1:])):
+            km = math.hypot((b[0] - a[0]) * KX * math.cos(math.radians(a[1])), (b[1] - a[1]) * KY)
+            wet = i in fer or (km > 1.2 and not on_land((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
+            if wet:
+                if not ferry: flush_land(); ferry = [a]
+                ferry.append(b); land = [b]
+            else:
+                if ferry: out.append((3, ferry)); ferry = []
+                land.append(b)
+        if ferry: out.append((3, ferry))
+        flush_land()
+    res = []
+    for c, pts in out:
+        w = [tuple(float(v) for v in pr.P(lo, la)) for lo, la in pts]
+        if c != 3:
+            w = list(LineString(w).simplify(cfg['cres'] * 0.3).coords)
+            if len(w) > 2: w = chaikin(w, 1)
+        res.append((c, w))
+    return res
+
+def trim_hand(hand_w, codh_w, r, step=1.5, min_len=3.0):
+    """손으로 잡은 경유지 길 가운데 CODH 노선과 겹치는 부분은 버리고, 남은 조각을 CODH 노선에 이어 붙인다."""
+    if not codh_w: return hand_w
+    U = unary_union([LineString(p) for c, p in codh_w if c != 3 and len(p) > 1])
+    out = []
+    for c, pts in hand_w:
+        samp = []                                    # (점, 덮였나, 원래 경유지인가)
+        for i, (a, b) in enumerate(zip(pts[:-1], pts[1:])):
+            L = math.hypot(b[0] - a[0], b[1] - a[1]); k = max(1, int(L / step))
+            for j in range(k):
+                q = (a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k)
+                samp.append((q, U.distance(Point(q)) < r, j == 0))
+        samp.append((pts[-1], U.distance(Point(pts[-1])) < r, True))
+        piece = None
+        def snap(q):
+            from shapely.ops import nearest_points
+            p = nearest_points(U, Point(q))[0]; return (p.x, p.y)
+        for i, (q, cov, wp) in enumerate(samp):
+            if not cov:
+                if piece is None: piece = [snap(samp[i - 1][0])] if i > 0 else []
+                if wp or not piece: piece.append(q)
+            elif piece is not None:
+                piece.append(snap(q)); out.append((c, piece)); piece = None
+        if piece is not None:
+            if piece[-1] != samp[-1][0]: piece.append(samp[-1][0])
+            out.append((c, piece))
+    keep = []
+    for c, p in out:
+        p = [q for k, q in enumerate(p) if k == 0 or math.hypot(q[0] - p[k - 1][0], q[1] - p[k - 1][1]) > 0.3]
+        if len(p) > 1 and LineString(p).length >= min_len: keep.append((c, p))
+    return keep
+
 # ---------------------------------------------------------------- 지도 하나 만들기
 def build(cfg):
     mid = cfg['id']; print(f'== {mid}', flush=True)
@@ -308,7 +391,11 @@ def build(cfg):
     t[(relief > th['forest_r']) | (emean > th['forest_e'])] = T_FOREST
     t[(relief > th['hills_r']) | (emean > th['hills_e'])] = T_HILLS
     t[(relief > th['mount_r']) | (emean > th['mount_e'])] = T_MOUNT
-    t[(emean > th['impass_e']) & (relief > th['impass_r'])] = T_IMPASS
+    # 통행 불가: 고산 (평균 고도) 또는 높고 험한 산지 (평균 고도 + 칸 안 기복). 가도가 지나는 칸만 고개로 열린다.
+    t[(emean > th['impass_e']) | ((emean > th['impass2_e']) & (relief > th['impass2_r']))] = T_IMPASS
+    # 습지: 해발 몇 m 안 되는 평탄한 저지 (근세의 늪·갯벌·소택지. 메이지 이후 간척·배수로 사라진 곳)
+    if th.get('marsh_e'):
+        t[(emean < th['marsh_e']) & (relief < th['marsh_r']) & ((t == T_OPEN) | (t == T_FOREST))] = T_MARSH
     # 에조치 1868: 사람 손이 닿지 않은 숲과 습원
     if cfg.get('ezoWild'):
         cy = np.arange(gh)[:, None] * cs + cs / 2; cx = np.arange(gw)[None, :] * cs + cs / 2
@@ -330,14 +417,22 @@ def build(cfg):
 
     def cell_of(x, y): return min(gh - 1, max(0, int(y // cs))), min(gw - 1, max(0, int(x // cs)))
     def stamp_line(pts, flag, step=None):
-        step = step or cs / 3; n = 0
+        step = step or cs / 3; n = 0; prev = None
+        def put(cy_, cx_):
+            if grid[cy_, cx_] & F_WATER or reg[cy_, cx_]: return False
+            grid[cy_, cx_] |= flag
+            if flag in (F_ROAD, F_RAIL) and (grid[cy_, cx_] & 7) == T_IMPASS: grid[cy_, cx_] = (grid[cy_, cx_] & 0xF8) | T_MOUNT
+            return True
         for (x1, y1), (x2, y2) in zip(pts[:-1], pts[1:]):
             L = math.hypot(x2 - x1, y2 - y1); k = max(1, int(L / step))
             for j in range(k + 1):
                 f = j / k; cy_, cx_ = cell_of(x1 + (x2 - x1) * f, y1 + (y2 - y1) * f)
-                if grid[cy_, cx_] & F_WATER or reg[cy_, cx_]: continue
-                grid[cy_, cx_] |= flag; n += 1
-                if flag in (F_ROAD, F_RAIL) and (grid[cy_, cx_] & 7) == T_IMPASS: grid[cy_, cx_] = (grid[cy_, cx_] & 0xF8) | T_MOUNT
+                # 대각선으로만 이어지면 모서리를 못 지나므로, 산속 고갯길은 옆 칸 하나를 더 연다
+                if flag in (F_ROAD, F_RAIL) and prev and prev[0] != cy_ and prev[1] != cx_:
+                    a, b = (prev[0], cx_), (cy_, prev[1])
+                    if (grid[a] & 7) == T_IMPASS and (grid[b] & 7) == T_IMPASS: put(*a)
+                prev = (cy_, cx_)
+                if put(cy_, cx_): n += 1
         return n
 
     # 하천
@@ -350,8 +445,12 @@ def build(cfg):
     cont, nv = contours(eg, em, elk, cfg['cres'], cfg['levels'], cfg['cres'] * 0.45, cfg['cres'] * 6)
     print('  등고선', len(cont), '고리', nv, '점', flush=True)
     rt_road, rt_rail = Router(eg, em, elk, cfg['cres'], 70), Router(eg, em, elk, cfg['cres'], 28)
-    roads = [(c, rt_road.line(proj_pts(p), cfg['cres'] * 0.6)) for c, p in cfg['roads']]
-    for c, p in roads: stamp_line(p, F_ROAD)
+    codh = codh_roads(pr, cfg)
+    hand = trim_hand([(c, proj_pts(p)) for c, p in cfg['roads']], codh, cfg.get('codh_r', 3.5))
+    roads = codh + [(c, rt_road.line(p, cfg['cres'] * 0.6)) for c, p in hand]
+    print('  가도: CODH', sum(1 for c, _ in codh if c != 3), '나루', sum(1 for c, _ in codh if c == 3), '보조', len(hand), flush=True)
+    for c, p in roads:
+        if c != 3: stamp_line(p, F_ROAD)
     rails = [rt_rail.line(proj_pts(p), cfg['cres'] * 0.6) for p in cfg.get('rails', [])]
     for p in rails: stamp_line(p, F_RAIL)
     peaks = [[nm] + [round(float(v), 1) for v in pr.P(lo, la)] for nm, lo, la in D.PEAKS if box(*cfg['bbox']).contains(box(lo, la, lo, la))]
@@ -401,6 +500,26 @@ def build(cfg):
     lake_r = rings(lake_u, tol, 1)
     neu_r = rings(foreign, tol * 2, 20)
     def enc_line(c, pts): return [c] + [int(round(v * 10)) for p in pts for v in p]
+    # 통행 불가 산지와 습지의 테두리 (칸을 합쳐 조금 다듬는다): 그림과 게임 판정이 같은 칸을 쓴다
+    def cell_rings(mask, sm):
+        bx = [box(c * cs, r * cs, (c + 1) * cs, (r + 1) * cs) for r, c in zip(*np.nonzero(mask))]
+        if not bx: return []
+        u = unary_union(bx).buffer(cs * sm, join_style=1).buffer(-cs * sm * 1.6, join_style=1).buffer(cs * sm * 0.6, join_style=1)
+        out = []
+        def sm_ring(co):   # 닫힌 고리 다듬기: 칸 모서리를 깎아 등고선처럼 보이게
+            co = list(co)[:-1]
+            for _ in range(3):
+                n = len(co); co = [q for i in range(n) for q in ((0.75 * co[i][0] + 0.25 * co[(i + 1) % n][0], 0.75 * co[i][1] + 0.25 * co[(i + 1) % n][1]),
+                                                            (0.25 * co[i][0] + 0.75 * co[(i + 1) % n][0], 0.25 * co[i][1] + 0.75 * co[(i + 1) % n][1]))]
+            return co
+        for pp in polys_of(u.simplify(cs * 0.12)):
+            if pp.area < cs * cs * 0.3: continue
+            out.append(enc_ring(sm_ring(pp.exterior.coords)))
+            for h in pp.interiors: out.append(enc_ring(sm_ring(h.coords)))
+        return out
+    terr_c = grid & 7; wet = (grid & F_WATER) > 0
+    impass_r = cell_rings((terr_c == T_IMPASS) & ~wet, 0.35)
+    marsh_r = cell_rings((terr_c == T_MARSH) & ~wet, 0.3)
     rivers = [enc_line(1, l) for l in riv1 if len(l) > 2] + [enc_line(2, l) for l in riv2 if len(l) > 2]
     roads_e = [enc_line(c, p) for c, p in roads]
     rails_e = [[int(round(v * 10)) for pt in p for v in pt] for p in rails]
@@ -414,7 +533,7 @@ def build(cfg):
         'regions': {}, 'ctry': b64(ctry), 'ctryCodes': codes, 'grid': b64(grid), 'reg': b64(reg),
         'land': land_r, 'lakes': lake_r, 'neutral': neu_r, 'rivers': rivers, 'roads': roads_e, 'rails': rails_e,
         'forts': [], 'fortRings': fort_rings, 'cities': cities, 'labels': [],
-        'contours': cont, 'clevels': cfg['levels'], 'peaks': peaks,
+        'contours': cont, 'clevels': cfg['levels'], 'peaks': peaks, 'impass': impass_r, 'marsh': marsh_r,
         'style': 'ino', 'kanji': kanji, 'castle': castle, 'stars': stars,
         'provinces': [[nm] + P2(lo, la) for nm, lo, la in cfg['provinces']],
         'seas': [[nm] + P2(lo, la) + [ang] for nm, lo, la, ang in cfg['seas']],
@@ -434,20 +553,23 @@ def dem_rivers_flag(riv1, riv2, cfg):
     return riv2
 
 # ---------------------------------------------------------------- 설정
-TERR_JP = dict(forest_r=170, forest_e=180, hills_r=380, hills_e=420, mount_r=750, mount_e=900, impass_e=1900, impass_r=1300)
-TERR_KY = dict(forest_r=110, forest_e=150, hills_r=230, hills_e=330, mount_r=460, mount_e=750, impass_e=99999, impass_r=99999)
+TERR_JP = dict(forest_r=170, forest_e=180, hills_r=380, hills_e=420, mount_r=750, mount_e=900, impass_e=1250, impass2_e=950, impass2_r=1000, marsh_e=5, marsh_r=15)
+TERR_KY = dict(forest_r=110, forest_e=150, hills_r=230, hills_e=330, mount_r=460, mount_e=750, impass_e=1150, impass2_e=950, impass2_r=650, marsh_e=4, marsh_r=10)
+TERR_KY45 = dict(TERR_KY, marsh_e=0)   # 1945: 저지는 이미 논과 간척지
+CODH_MAJOR_JP = {'R001', 'R002', 'R003', 'R004', 'R005', 'R300', 'R400', 'R506', 'R600', 'R700', 'R700-1', 'R900', 'R901'}
+CODH_MAJOR_KY = {'R900', 'R901', 'R902'}
 TITLE_JP = {'t': '大日本沿海輿地全圖', 's': '伊能忠敬 測 · 文政四年 上呈', 'at': None}
 CFGS = [
     dict(id='japan', name='일본 열도 (이노 소도)', bbox=[128.55, 30.95, 146.05, 45.62], cs=8, terr=TERR_JP, ezoWild=True,
          cres=1.25, levels=[150, 400, 800, 1300, 2000, 2700],
          rres=1.0, A1=600, A2=2600, tol=0.35, minIsland=6,
          roads=D.ROADS_JP, cities=D.CITIES_JP, provinces=D.PROVINCES_JP, seas=D.SEAS_JP, compass=D.COMPASS_JP,
-         title=dict(TITLE_JP, at=[142.2, 33.2]), forts=[(139.93, 37.49, 6.5)]),
+         title=dict(TITLE_JP, at=[142.2, 33.2]), codh_major=CODH_MAJOR_JP, forts=[(139.93, 37.49, 6.5)]),
     dict(id='kyushu', name='규슈 (이노 중도)', bbox=[129.50, 30.95, 132.10, 34.02], cs=3, terr=TERR_KY,
          cres=0.45, levels=[60, 200, 400, 650, 950, 1300, 1650],
          rres=0.5, A1=120, A2=420, tol=0.15, minIsland=1.5,
          roads=D.ROADS_KY, cities=D.CITIES_KY, provinces=D.PROVINCES_KY, seas=D.SEAS_KY, compass=D.COMPASS_KY,
-         title={'t': '大日本沿海輿地全圖', 's': '九州 · 伊能忠敬 測', 'at': [131.85, 31.25]}, forts=[(130.706, 32.806, 4.5)]),
+         title={'t': '大日本沿海輿地全圖', 's': '九州 · 伊能忠敬 測', 'at': [131.85, 31.25]}, codh_major=CODH_MAJOR_KY, codh_r=2.5, forts=[(130.706, 32.806, 4.5)]),
 ]
 
 if __name__ == '__main__':
@@ -455,7 +577,7 @@ if __name__ == '__main__':
     for cfg in CFGS:
         out[cfg['id']] = build(cfg)
     # 1945 규슈: 같은 지형에 철도만 더한다
-    k45 = dict(CFGS[1]); k45['id'] = 'kyushu45'; k45['name'] = '규슈 (1945)'; k45['rails'] = D.RAILS_KY45; k45['forts'] = []
+    k45 = dict(CFGS[1]); k45['id'] = 'kyushu45'; k45['name'] = '규슈 (1945)'; k45['rails'] = D.RAILS_KY45; k45['forts'] = []; k45['terr'] = TERR_KY45
     out['kyushu45'] = build(k45)
     out['kyushu45']['contours'] = 'kyushu'   # 같은 땅: 등고선은 규슈 지도 것을 쓴다
     js = 'const MAPDATA = ' + json.dumps(out, ensure_ascii=False, separators=(',', ':')) + ';\n'

@@ -42,6 +42,17 @@
     }
     return (M._ct = out);
   }
+  // 통행 불가 산지(険)와 습지(沢): 게임 판정과 같은 칸의 테두리
+  function inoZones(M) {
+    if (M._zn !== undefined) return M._zn;
+    const R = M.raw, mk = rs => { if (!rs || !rs.length) return null; const p = new Path2D(); for (const a of rs) { p.moveTo(a[0] / 10, a[1] / 10); for (let k = 2; k < a.length; k += 2) p.lineTo(a[k] / 10, a[k + 1] / 10); p.closePath(); } return p; };
+    const hatch = (() => { const t = document.createElement('canvas'); t.width = t.height = 12; const g = t.getContext('2d'); g.strokeStyle = 'rgba(70,46,28,.55)'; g.lineWidth = 1.1; g.lineCap = 'square';
+      g.beginPath(); g.moveTo(-3, 15); g.lineTo(15, -3); g.moveTo(-3, 3); g.lineTo(3, -3); g.moveTo(9, 15); g.lineTo(15, 9); g.stroke(); return t; })();
+    const reed = (() => { const t = document.createElement('canvas'); t.width = 22; t.height = 14; const g = t.getContext('2d'); g.strokeStyle = 'rgba(52,92,104,.7)'; g.lineWidth = 1; g.lineCap = 'round';
+      const tuft = (x, y) => { g.moveTo(x - 4, y); g.lineTo(x + 4, y); g.moveTo(x, y); g.lineTo(x - 1.5, y - 3.5); g.moveTo(x, y); g.lineTo(x + 1.5, y - 3.5); g.moveTo(x, y); g.lineTo(x, y - 4); };
+      g.beginPath(); tuft(6, 5); tuft(17, 12); g.stroke(); return t; })();
+    return (M._zn = { imp: mk(R.impass), marsh: mk(R.marsh), hatch, reed });
+  }
   function drawBaseIno() {
     const M = G.M, R = M.raw, P = TEX.pal, c = cB; c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     const pj = R.proj, D2R = Math.PI / 180;
@@ -96,6 +107,14 @@
       });
       c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     }
+    // 5b) 습지(沢)와 통행 불가 산지(険): 같은 칸으로 판정하므로 테두리를 분명히 긋는다
+    const ZN = inoZones(M), W2S = () => c.setTransform(V.dpr * V.s, 0, 0, V.dpr * V.s, V.dpr * V.ox, V.dpr * V.oy), S2 = () => c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+    for (const [path, pt, fill, edge, dash] of [[ZN.marsh, ZN.reed, 'rgba(120,160,160,.16)', 'rgba(52,92,104,.55)', [4, 3]], [ZN.imp, ZN.hatch, 'rgba(96,66,40,.20)', 'rgba(70,46,28,.85)', []]]) {
+      if (!path) continue;
+      c.save(); W2S(); c.fillStyle = fill; c.fill(path, 'evenodd'); c.clip(path, 'evenodd'); S2();
+      c.fillStyle = c.createPattern(pt, 'repeat'); c.translate(V.ox % 24, V.oy % 24); c.fillRect(-24, -24, V.w + 48, V.h + 48); c.restore();
+      c.save(); W2S(); c.strokeStyle = edge; c.lineWidth = 1.3 / V.s; c.setLineDash(dash.map(v => v / V.s)); c.stroke(path); c.restore();
+    }
     c.restore();
     // 6) 호수·해안선
     c.fillStyle = 'rgba(150,182,190,.75)'; c.beginPath(); for (const r of M.lakes_) ringPath(c, r); c.fill();
@@ -112,6 +131,7 @@
     // 8) 측량선 = 가도 (주홍)
     if (V.s > 0.4) { c.strokeStyle = 'rgba(190,58,40,.75)'; c.lineWidth = 0.9 * clamp(V.s, 0.8, 1.6); c.beginPath(); for (const r of M.roads_) if (r.c === 1) linePath(c, r.p); c.stroke(); }
     c.strokeStyle = 'rgba(184,42,28,.92)'; c.lineWidth = 1.5 * clamp(V.s, 0.7, 1.7); c.beginPath(); for (const r of M.roads_) if (r.c === 2) linePath(c, r.p); c.stroke();
+    c.setLineDash([5, 4]); c.strokeStyle = 'rgba(184,42,28,.8)'; c.lineWidth = 1.2 * clamp(V.s, 0.7, 1.7); c.beginPath(); for (const r of M.roads_) if (r.c === 3) linePath(c, r.p); c.stroke(); c.setLineDash([]);
     // 9) 철도 (1945)
     if (M.rails_.length) {
       const rw = clamp(V.s * 1.6, 1.4, 3.2);
