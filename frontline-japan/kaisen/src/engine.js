@@ -368,6 +368,7 @@ const SIM = (() => {
       const a = L[i], b = L[j]; if (!hostile(G, a, b)) continue;
       if (a.bat >= 0 && b.bat >= 0) continue;
       if ((G.t < a.dis || G.t < b.dis) && a.tgtA !== b.id && b.tgtA !== a.id) continue;
+      if (G.t < (a.wdT || 0) || G.t < (b.wdT || 0)) continue; // 막 물러난 군세는 곧바로 다시 붙잡히지 않는다
       const d = hyp(a.x - b.x, a.y - b.y); if (d > CONTACT) continue;
       if (a.bat >= 0) { joinBattle(G, G.battles.find(B => B.id === a.bat), b); continue; }
       if (b.bat >= 0) { joinBattle(G, G.battles.find(B => B.id === b.bat), a); continue; }
@@ -379,7 +380,7 @@ const SIM = (() => {
     }
     // 이어지는 회전에 가까운 군세가 합류
     for (const B of G.battles) {
-      for (const a of L) if (a.bat < 0 && G.t >= a.dis && hyp(a.x - B.x, a.y - B.y) < JOIN && !a.passive && !(a.waver)) {
+      for (const a of L) if (a.bat < 0 && G.t >= a.dis && G.t >= (a.wdT || 0) && hyp(a.x - B.x, a.y - B.y) < JOIN && !a.passive && !(a.waver)) {
         const foe = G.armies.find(b => b.bat === B.id && hostile(G, a, b)); if (foe) joinBattle(G, B, a);
       }
     }
@@ -508,9 +509,10 @@ const SIM = (() => {
   function withdraw(G, a, dest) {
     if (a.bat < 0) return order(G, a, dest);
     const B = G.battles.find(B => B.id === a.bat); const h = hourOf(G);
-    const night = !daylight(h); const L = night ? menOf(a) * 0.01 : menOf(a) * 0.045;
+    // 진을 펼치기 전(맞닥뜨린 첫 시간)이나 밤에는 싸움을 피해 빠져나가기 쉽다
+    const night = !daylight(h), fresh = !B || B.hrs === 0; const L = menOf(a) * (night ? 0.01 : fresh ? 0.015 : 0.045);
     takeLoss(a, L); if (B) { B.s[a.side].lost += L; B.log.push({ t: G.t, msg: `${a.ldr} 퇴각` }); }
-    G.sides[a.side].lost += L; a.mor = Math.max(5, a.mor - (night ? 3 : 10)); a.bat = -1; a.st = 'idle'; a.dis = G.t + 5;
+    G.sides[a.side].lost += L; a.mor = Math.max(5, a.mor - (night ? 3 : fresh ? 4 : 10)); a.bat = -1; a.st = 'idle'; a.dis = G.t + 5; a.wdT = G.t + 4;
     if (dest != null && dest >= 0) order(G, a, dest, { force: true }); else retreatTo(G, a);
     return true;
   }
@@ -530,7 +532,7 @@ const SIM = (() => {
       const W = B.winner, Lz = W ? 3 - W : 0;
       if (W) {
         const sm = G.sides[Lz]; const cur = Math.max(1, sideMen(G, Lz) + B.s[Lz].lost);
-        let shock = clamp(100 * B.s[Lz].lost / cur * 1.3 + (B.s[Lz].men0 > 15000 ? 4 : 1), 1, 25);
+        let shock = clamp(100 * B.s[Lz].lost / cur * 1.3 + (B.s[Lz].men0 > 15000 ? 4 : Math.min(1, B.s[Lz].lost / 600)), 0.1, 25); // 작은 접전은 전의를 거의 흔들지 않는다
         if (B.assault >= 0 && Lz !== B.def) shock *= 0.5;          // 강습 실패는 패주만큼 아프지 않다
         shock *= (G.sc.grit && G.sc.grit[Lz]) || 1;
         sm.adj -= shock; G.sides[W].adj += shock * 0.4; G.sides[W].won++; sm.lostB++; B.shock = shock;
