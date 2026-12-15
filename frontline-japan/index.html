@@ -3715,7 +3715,7 @@ if (typeof module !== 'undefined') module.exports = NET;
   window.addEventListener('resize', resize);
   function clampView() {
     if (!G) return; const M = G.M;
-    const minS = Math.min(V.w / M.W, V.h / M.H) * 0.85; V.s = clamp(V.s, minS, 9);
+    const minS = Math.min(V.w / M.W, V.h / M.H) * 0.85; V.s = clamp(V.s, minS, 48);
     // 지도가 화면보다 작아도 고정하지 않는다. 지도 끝이 양옆 패널 안쪽까지 들어올 수 있게 여유를 둔다
     const mw = M.W * V.s, mh = M.H * V.s; const px = Math.min(380, V.w * 0.45), py = Math.min(220, V.h * 0.35);
     V.ox = clamp(V.ox, Math.min(V.w - mw, 0) - px, Math.max(V.w - mw, 0) + px);

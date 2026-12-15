@@ -104,6 +104,8 @@ u = must_replace(u, "      c.fillStyle = vp ? '#1f1d18' : '#3b3a33'; c.fillText(
     "      if (kj && (vp || V.s > 0.9)) { c.font = `600 ${fs - 1.5}px ${MINCHO}`; c.lineWidth = 2.6; c.strokeStyle = 'rgba(246,240,222,.85)'; c.strokeText(kj, sx + 8, sy + fs - 1); c.fillStyle = '#8a3324'; c.fillText(kj, sx + 8, sy + fs - 1); }\n"
     "    }")
 u = must_replace(u, "const e = sc.era || (sc.year >= 1946 ? '한반도' : '제2차 세계대전');", "const e = sc.era || '일본 열도';")
+# 확대 한계: 원작은 9배(1km = 9px)까지. 일본 지도는 고갯길과 숙역을 보려면 더 들어가야 한다
+u = must_replace(u, "V.s = clamp(V.s, minS, 9);", "V.s = clamp(V.s, minS, 48);")
 txt['ui.js'] = u
 
 # ---------------- 머리말과 도움말 ----------------
