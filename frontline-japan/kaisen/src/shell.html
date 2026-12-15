@@ -158,6 +158,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
   #toasts { width: calc(100% - 20px); bottom: 70px; }
   #mob { display: flex; position: absolute; z-index: 21; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); gap: 6px; justify-content: center; }
   #mob button { flex: 1; max-width: 160px; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: rgba(32,28,22,.96); font-weight: 600; }
+  #mob button.on { background: var(--brass); color: var(--brass-ink); border-color: var(--brass); }
   .speeds button { min-width: 30px; padding: 0 4px; }
   .scn-nm { font-size: 15px; }
   #toasts { top: calc(var(--hudh) + env(safe-area-inset-top, 0px) + 8px); bottom: auto; }
@@ -201,7 +202,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
   <div id="toasts"></div>
   <div id="banner" hidden></div>
   <div id="tip" hidden></div>
-  <div id="mob"><button id="mList">군세 · 기록</button><button id="mPause">일시정지</button></div>
+  <div id="mob"><button id="mList">군세 · 기록</button><button id="mBox">범위 고르기</button><button id="mPause">일시정지</button></div>
   <div class="modal" id="modal" hidden><div class="card" id="mcard"></div></div>
   <div id="start"><div class="st-in">
     <div class="st-h"><h1>回戰 司令部</h1><p>이노 다다타카의 「대일본연해여지전도」 위에서 군세를 이끌고 가도를 행군하십시오.<br>적과 맞닥뜨리면 회전이 벌어지고, 성은 포위하거나 강습해야 떨어집니다.</p></div>

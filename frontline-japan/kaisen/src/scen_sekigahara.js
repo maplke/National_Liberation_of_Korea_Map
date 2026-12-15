@@ -147,8 +147,9 @@
         const w = byTag(G, t); if (!w || !w.waver || w.side !== 2) continue;
         if (SIM.hyp(w.x - B.x, w.y - B.y) > 10) continue;
         const R = P[0] / Math.max(1, P[1]);
-        let p = SIM.clamp(w.waver.k * (R - 0.7) + (ieyasu ? 0.12 : 0) + (G.flags.defected ? 0.35 : 0), 0.02, 0.8);
-        if (G.rng() < p) {
+        // 동군이 확실히 우세할 때만 돌아선다. 서군이 밀어붙이는 동안은 지켜본다
+        const p = Math.min(0.8, w.waver.k * (R - 0.85) + (ieyasu && R > 0.9 ? 0.1 : 0) + (G.flags.defected && R > 0.7 ? 0.3 : 0));
+        if (p > 0 && G.rng() < p) {
           w.side = 1; w.waver = null; w.truce = 0; w.passive = false; w.mor = Math.max(w.mor, 85); w.tag = t; G.flags.defected = true;
           for (const a of SIM.inBattle(G, B, 2)) a.mor = Math.max(0, a.mor - 14);
           G.sides[2].adj -= 8; G.sides[1].adj += 4;
@@ -157,6 +158,29 @@
           B.log.push({ t: G.t, msg: `${w.ldr} 배신` });
         }
       }
+    },
+    // 서군 지휘: 흔들리는 장수에게 사자를 보낸다 (하루 한 번)
+    waverInfo: (G, w) => {
+      if (!w.waver || w.side !== 2) return null;
+      let e = 0, f = 0; for (const a of G.armies) if (!a.dead && a.inPl < 0 && a.st !== 'rout' && a !== w && SIM.hyp(a.x - w.x, a.y - w.y) < 25) { if (a.side === 1) e += SIM.strength(G, a); else if (!a.waver && !a.passive) f += SIM.strength(G, a); }
+      const R = e / Math.max(1, f);
+      const risk = !e ? '낮음 (근처에 동군이 없음)' : R < 0.85 ? `낮음 (근처 동군 전력이 서군의 ${R.toFixed(1)}배)` : R < 1.3 ? `보통 (동군 ${R.toFixed(1)}배)` : `높음 (동군 ${R.toFixed(1)}배)`;
+      return `${w.ldr}은(는) 동군과 몰래 통하고 있습니다. 10km 안에서 큰 회전이 벌어지고 동군 전력이 서군의 0.85배를 넘으면 돌아설 수 있습니다. 배신 위험: ${risk}. 서군이 큰 회전에서 이기거나 [설득]에 성공하면 명령을 따릅니다.`;
+    },
+    persuade: (G, w) => {
+      if (!w.waver || w.side !== 2) return { ok: false, msg: '설득할 까닭이 없습니다' };
+      const key = 'pers_' + w.tag, last = G.flags[key];
+      if (last != null && G.t - last < 24) return { ok: false, msg: `사자가 아직 돌아오지 않았습니다 (${24 - (G.t - last)}시간 뒤 다시)` };
+      G.flags[key] = G.t;
+      const dw = G.sides[2].will - G.sides[1].will;
+      const p = SIM.clamp(0.22 + 0.004 * dw + (G.flags.gifu ? -0.06 : 0.04) + (G.flags.ieAka ? -0.06 : 0) - 0.3 * (w.waver.k - 0.5) + (G.PL['오쓰'] && G.PL['오쓰'].side === 2 ? 0.04 : 0), 0.05, 0.6);
+      if (G.rng() < p) {
+        w.waver = null; w.truce = 0; w.passive = false; w.lock = null; w.mor = Math.max(w.mor, 75);
+        SIM.say(G, `${w.ldr}가 미쓰나리의 사자를 맞아 서약서를 썼습니다. ${w.nm}이(가) 서군의 명령을 따릅니다.`, { kind: 'event', side: 2, big: true, x: w.x, y: w.y });
+        return { ok: true, msg: '설득에 성공했습니다' };
+      }
+      w.waver.k = Math.min(1, w.waver.k + 0.04);
+      return { ok: false, msg: `${w.ldr}은(는) 확답을 피했습니다 (성공 확률 약 ${Math.round(p * 100)}%). 의심을 사서 조금 더 흔들립니다.` };
     },
     onBattleEnd: (G, B) => {
       if (B.winner === 1 && B.s[2].men0 >= 15000) G.flags.westBroken = true;
