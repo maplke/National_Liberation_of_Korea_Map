@@ -12,7 +12,7 @@
   const cvB = $('cvBase'), cvT = $('cvTop'), cB = cvB.getContext('2d'), cT = cvT.getContext('2d');
   const V = { s: 1, ox: 0, oy: 0, w: 0, h: 0, dpr: 1, minS: 0.5 };
   const UI = { baseDirty: true, sel: 0, multi: new Set(), selP: -1, selB: 0, mode: null, speed: 3, paused: true, acc: 0, frac: 1, tab: 'army', hits: [], vis: null, preview: null, toasts: [], logI: 0, doneI: 0,
-    leftDirty: true, rightDirty: true, rightKey: '', pDown: false, autoPause: false, modal: null, last: 0, hudT: 0, listT: 0, hover: null, bannerT: 0 };
+    leftDirty: true, rightDirty: true, rightKey: '', pDown: false, autoPause: false, tacAsk: true, tacOn: false, tacQ: [], diff: 1, modal: null, last: 0, hudT: 0, listT: 0, hover: null, bannerT: 0 };
   const toS = (x, y) => [x * V.s + V.ox, y * V.s + V.oy];
   const toW = (sx, sy) => [(sx - V.ox) / V.s, (sy - V.oy) / V.s];
   function ringPath(ctx, r) { ctx.moveTo(r[0] * V.s + V.ox, r[1] * V.s + V.oy); for (let k = 2; k < r.length; k += 2) ctx.lineTo(r[k] * V.s + V.ox, r[k + 1] * V.s + V.oy); ctx.closePath(); }
@@ -446,6 +446,8 @@
     if (G.player && UI.autoPause) for (const B of G.battles) if (!before.has(B.id) && [...B.s[G.player].ids].some(id => { const a = G.A.get(id); return a && cmdOK(a); })) {
       setPaused(true); UI.selB = B.id; UI.sel = 0; UI.selP = -1; showBanner(`${B.nm}이 벌어졌습니다. 군세에 지시한 뒤 계속하십시오.`); UI.rightDirty = true; break;
     }
+    // 직접 지휘할 회전
+    if (G.player && UI.tacAsk && !UI.modal) for (const B of G.battles) if (!before.has(B.id) && tacOK(B) && SIM.inBattle(G, B, 1).concat(SIM.inBattle(G, B, 2)).reduce((t, a) => t + menOf(a), 0) >= 2500) { askTac(B); break; }
     // 끝난 회전 보고
     for (; UI.doneI < G.done.length; UI.doneI++) {
       const B = G.done[UI.doneI]; const tot = B.s[1].men0 + B.s[2].men0;
@@ -455,6 +457,36 @@
     G.toasts.length = 0;
     if (G.over && !UI.endShown) { UI.endShown = true; setPaused(true); setTimeout(showEnd, 400); }
     UI.leftDirty = true; UI.rightDirty = true;
+  }
+  /* ---------------- 회전 직접 지휘 ---------------- */
+  function tacOK(B) {
+    if (!B || B.over || B.assault >= 0 || !G.player || TACUI.isOpen()) return false;
+    const own = SIM.inBattle(G, B, G.player), foe = SIM.inBattle(G, B, 3 - G.player);
+    return own.some(a => cmdOK(a)) && foe.length > 0 && (B.tacT == null || G.t - B.tacT >= 10);
+  }
+  function askTac(B) {
+    setPaused(true); UI.selB = B.id; UI.sel = 0; UI.multi = new Set(); UI.selP = -1; UI.rightDirty = true;
+    const own = SIM.inBattle(G, B, G.player), foe = SIM.inBattle(G, B, 3 - G.player);
+    const men = L => L.reduce((t, a) => t + menOf(a), 0);
+    UI.modalDismiss = false;
+    openModal(`<div class="sub2">${fmtDT(G.t)} · ${TERR[B.terr] || ''}${B.pass ? ' · 길목' : ''}</div><h1>${esc(B.nm)}</h1>
+      <p>${own.map(a => esc(a.ldr)).join(' · ')} <b>${fmtMen(men(own))}</b> 대 ${foe.map(a => esc(a.ldr)).join(' · ')} <b>${roughMen(men(foe))}</b></p>
+      <p class="sub2">직접 지휘하면 전장이 펼쳐지고, 부대를 배치해 사격·돌격·측면 공격을 지휘합니다. 자동이면 전역 지도에서 시간 단위로 싸움이 이어집니다. 회전 정보 창의 [직접 지휘]로 나중에 들어갈 수도 있습니다.</p>
+      <div class="row"><button class="btn" data-m="never">앞으로 묻지 않기</button><button class="btn" data-m="auto">자동으로</button><button class="btn pri" data-m="tac">직접 지휘</button></div>`,
+      m => { closeModal(); if (m === 'tac') openTac(B); else if (m === 'never') { UI.tacAsk = false; UI.leftDirty = true; note('회전이 벌어져도 묻지 않습니다. 회전 정보 창에서 직접 지휘할 수 있습니다'); } });
+  }
+  function openTac(B) {
+    if (!tacOK(B)) return;
+    setPaused(true); UI.tacOn = true; $('tip').hidden = true;
+    TACUI.open(G, B, { player: G.player, cmdOK: a => cmdOK(a), col: s => col(s), nm: s => sideOf(s).nm,
+      onClose: res => {
+        UI.tacOn = false; UI.baseDirty = true; resize();
+        for (const a of G.armies) { a.px = a.x; a.py = a.y; }
+        computeVis();
+        if (res) { const w = res.w; note(`${B.nm}: ${w === G.player ? '승리' : w ? '패배' : '승부 없음'} — ${res.why}`, 'battle'); }
+        // 결과를 곧바로 반영 (끝난 회전 정리)
+        UI.selB = B.id; UI.rightKey = ''; UI.leftDirty = UI.rightDirty = true; renderLeft(); renderRight(); renderHud();
+      } });
   }
   function onLog(e) {
     if (e.kind === 'battle') { const B = G.done.find(B => B.t1 === e.t && e.msg.startsWith(B.nm)); if (B) e.bid = B.id; else { const B2 = G.battles.find(B => e.msg.startsWith(B.nm)); if (B2) e.bid = B2.id; } }
@@ -470,6 +502,7 @@
   function setPaused(p) { UI.paused = p; UI.acc = 0; renderSpeeds(); $('mPause').textContent = p ? '계속' : '일시정지'; }
   function frame(ts) {
     const dt = Math.min(0.25, (ts - (UI.last || ts)) / 1000); UI.last = ts;
+    if (UI.tacOn) { requestAnimationFrame(frame); return; }
     if (G && !G.over && !UI.paused && !UI.modal) {
       UI.acc += dt * UI.speed; let n = 0;
       while (UI.acc >= 1 && n < 40) { UI.acc -= 1; n++; tickOnce(); if (UI.paused || G.over || UI.modal) { UI.acc = 0; break; } }
@@ -513,7 +546,7 @@
     if (UI.pDown) return; UI.leftDirty = false; const el = $('pLb'); let h = '';
     if (UI.tab === 'army') {
       const sides = G.player ? [G.player] : [1, 2];
-      if (G.player) h += `<label class="sub" style="display:flex;gap:8px;align-items:center;margin:0 4px 4px;cursor:pointer"><input type="checkbox" id="apChk" ${UI.autoPause ? 'checked' : ''}> 회전이 벌어지면 멈춤</label><div class="sub" style="margin:0 4px 8px;font-size:11.5px">Shift·Ctrl+클릭으로 여럿 고르기 · Shift+끌기로 범위 고르기</div>`;
+      if (G.player) h += `<label class="sub" style="display:flex;gap:8px;align-items:center;margin:0 4px 4px;cursor:pointer"><input type="checkbox" id="apChk" ${UI.autoPause ? 'checked' : ''}> 회전이 벌어지면 멈춤</label><label class="sub" style="display:flex;gap:8px;align-items:center;margin:0 4px 4px;cursor:pointer"><input type="checkbox" id="taChk" ${UI.tacAsk ? 'checked' : ''}> 회전마다 직접 지휘할지 묻기</label><div class="sub" style="margin:0 4px 8px;font-size:11.5px">Shift·Ctrl+클릭으로 여럿 고르기 · Shift+끌기로 범위 고르기</div>`;
       for (const s of sides) {
         const L = G.armies.filter(a => !a.dead && a.side === s);
         const grp = [['회전 중', a => a.bat >= 0], ['포위', a => a.st === 'siege'], ['패주', a => a.st === 'rout'], ['행군', a => !!a.path && a.bat < 0 && a.st !== 'rout'], ['주둔', a => a.inPl >= 0], ['대기', a => true]];
@@ -541,6 +574,7 @@
     }
     el.innerHTML = h;
     const ap = $('apChk'); if (ap) ap.onchange = () => { UI.autoPause = ap.checked; };
+    const ta = $('taChk'); if (ta) ta.onchange = () => { UI.tacAsk = ta.checked; };
   }
   $('pLb').addEventListener('click', e => {
     const gb = e.target.closest('[data-grp]'); if (gb) { selectMany(gb.dataset.grp.split(',').map(Number)); return; }
@@ -652,6 +686,7 @@
         if (G.player === s && L.some(a => cmdOK(a) && a.inPl < 0) && !B.over) h += `<div class="row" style="display:flex;gap:6px;margin-top:6px"><button class="btn" data-wd="all">모두 퇴각</button></div>`;
         h += '</div>';
       }
+      if (tacOK(B)) h += `<div class="blk"><button class="btn pri" data-tac="${B.id}" style="width:100%">직접 지휘 (전장 펼치기)</button><div class="sub" style="margin-top:6px;font-size:11.5px">부대를 배치하고 사격·돌격·측면 공격을 직접 지휘합니다.</div></div>`;
       if (B.log.length) h += `<div class="blk"><h3>경과</h3><div class="log">${B.log.slice(-12).reverse().map(l => `<div><time>${fmtDT(l.t)}</time>${esc(l.msg)}</div>`).join('')}</div></div>`;
       if (B.over) h += `<div class="blk"><button class="btn pri" data-rep="${B.id}">전투 보고</button></div>`;
     }
@@ -668,6 +703,7 @@
     const r = e.target.closest('[data-a]'); if (r) { if (e.shiftKey || e.ctrlKey || e.metaKey) toggleArmy(+r.dataset.a); else selectArmy(+r.dataset.a, !isGroup()); return; }
     const w = e.target.closest('[data-wd]'); if (w) { const B = battleOf(UI.selB); if (B) for (const a of SIM.inBattle(G, B, G.player)) if (cmdOK(a) && a.inPl < 0) SIM.withdraw(G, a); UI.rightKey = ''; renderRight(); return; }
     const rp = e.target.closest('[data-rep]'); if (rp) showReport(battleOf(+rp.dataset.rep));
+    const tb = e.target.closest('[data-tac]'); if (tb) openTac(battleOf(+tb.dataset.tac));
   });
   $('pRx').addEventListener('click', deselect);
 
@@ -734,6 +770,12 @@
       <tr><td>Shift·Ctrl+클릭</td><td>군세 더하기·빼기</td><td>Shift+끌기</td><td>범위 안 군세 모두 고르기</td></tr>
       <tr><td>Ctrl+A</td><td>성 밖의 내 군세 모두 고르기</td><td>같은 곳 다시 클릭</td><td>겹친 깃발·성 차례로 고르기</td></tr></table>
       <h2>회전</h2><p class="sub2">맞닥뜨린 첫 시간에는 진을 펼칩니다. 처음 두 시간은 철포와 포의 사격이, 그 뒤로는 창·검·기마의 돌격이 승패를 가릅니다. 사기가 무너진 군세는 패주하고, 상대에 기마가 많을수록 추격으로 크게 잃습니다. 회전 중에 다른 곳을 고르면 그쪽으로 물러납니다.</p>
+      <h2>회전 직접 지휘</h2><p class="sub2">아군이 낀 회전이 벌어지면 직접 지휘할지 묻습니다 (회전 정보 창의 [직접 지휘]로도 들어갑니다). 노란 구역에 부대를 배치하고 [전투 개시]를 누르십시오.</p><table>
+      <tr><td>클릭 · Shift+클릭</td><td>부대 고르기 · 더하기</td><td>Shift+끌기</td><td>범위 고르기</td></tr>
+      <tr><td>우클릭</td><td>이동 (적이면 공격)</td><td>우클릭 끌기</td><td>그은 선을 따라 횡대</td></tr>
+      <tr><td>R</td><td>달리기 (기마는 돌격)</td><td>H</td><td>멈춤</td></tr>
+      <tr><td>F</td><td>적을 향해 횡대</td><td>Space · 1–4</td><td>멈춤 · 속도</td></tr></table>
+      <p class="sub2">측면은 1.5배, 배후는 2.2배로 치고 사기도 크게 꺾습니다. 기마 돌격은 강하지만 정면의 창대에는 막힙니다. 높은 곳, 숲과 마을은 지키는 쪽을 돕고, 강은 여울로만 제대로 건넙니다. 본진(대장기)이 가까우면 사기가 잘 버티고, 본진이 무너지면 그 군세 전체가 흔들립니다. 휴대폰에서는 부대를 누른 뒤 땅이나 적을 누르면 명령합니다.</p>
       <h2>깃발 표식</h2><p class="sub2"><b>待</b> 아직 명령을 따르지 않음 · <b>?</b> 마음이 흔들리는 장수 · <b>糧</b> 병량이 떨어짐 · <b>急</b> 강행군. 깃발 아래 숫자는 병력입니다 (적은 대략).</p>
       <div class="row"><button class="btn pri" data-m="ok">닫기</button></div>`, () => { closeModal(); setPaused(was); });
   }
@@ -744,21 +786,28 @@
   const SEAL = { sk00: '慶長<br>五年', bo68: '慶應<br>四年', se77: '明治<br>十年' };
   function showStart() {
     const el = $('start'); el.hidden = false;
+    renderDiffs();
     $('scs').innerHTML = SCEN.map(sc => `<div class="sc"><div class="seal">${SEAL[sc.id] || sc.year}</div><div class="yr">${sc.year} · ${sc.map === 'kyushu' ? '규슈' : '혼슈·시코쿠·규슈'}</div><h2>${esc(sc.name.replace(/^\d+\s*/, ''))}</h2><div class="op">${esc(sc.op)}</div>
       <p style="display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;overflow:hidden">${esc(sc.desc)}</p>
       <div class="sides">${[1, 2].map(s => `<button data-sc="${sc.id}" data-s="${s}" style="background:${sc.sides[s].c}">${esc(sc.sides[s].nm)}<small>${esc(sc.sides[s].kj)}</small></button>`).join('')}</div>
       <button class="watch" data-sc="${sc.id}" data-s="0">관전 · AI 대 AI</button></div>`).join('');
   }
+  try { const v = localStorage.getItem('kaisen.diff'); const d = v == null ? NaN : +v; if (d >= 0 && d <= 3) UI.diff = d; } catch (e) { /* 저장소 없음 */ }
+  function renderDiffs() {
+    const D = SIM.DIFF, cur = D[UI.diff] || D[1];
+    $('diffs').innerHTML = `<div class="dl">난이도</div><div class="dsel">${D.map(d => `<button data-dif="${d.id}" class="${d.id === UI.diff ? 'on' : ''}"><b>${esc(d.nm)}</b><small>${esc(d.kj)}</small></button>`).join('')}</div><div class="dd">${esc(cur.desc)}</div>`;
+  }
+  $('diffs').addEventListener('click', e => { const b = e.target.closest('[data-dif]'); if (!b) return; UI.diff = +b.dataset.dif; try { localStorage.setItem('kaisen.diff', String(UI.diff)); } catch (err) { /* 저장소 없음 */ } renderDiffs(); });
   $('scs').addEventListener('click', e => { const b = e.target.closest('[data-sc]'); if (!b) return; const sc = SCEN.find(s => s.id === b.dataset.sc); start(sc, +b.dataset.s); });
   function start(sc, player) {
     $('start').hidden = true; closeModal(); hideBanner();
     const M = getMap(sc.map);
     TEX = buildTex(M);
-    G = SIM.newGame(sc, MAPS, { seed: (Date.now() & 0xffffff) || 7, player });
+    G = SIM.newGame(sc, MAPS, { seed: (Date.now() & 0xffffff) || 7, player, diff: player ? UI.diff : 1 });
     UI.sel = 0; UI.multi = new Set(); UI.box = null; UI.boxMode = false; UI.selP = -1; UI.selB = 0; UI.mode = null; UI.preview = null; UI.toasts = []; UI.logI = G.log.length; UI.doneI = 0; UI.endShown = false; UI.pendingReport = null; UI.rightKey = ''; renderToasts();
     for (const a of G.armies) { a.px = a.x; a.py = a.y; }
     computeVis();
-    $('hName').textContent = sc.name; $('hSide').textContent = player ? `${sideOf(player).nm} 지휘 · ${sc.op}` : `관전 · ${sc.op}`;
+    $('hName').textContent = sc.name; $('hSide').textContent = player ? `${sideOf(player).nm} 지휘 · ${G.dif.nm} · ${sc.op}` : `관전 · ${sc.op}`;
     resize();
     const vw = VIEW[sc.id]; if (vw) { const [x, y] = M.P(vw[0], vw[1]); centerOn(x, y, V.minS * vw[2]); } else centerOn(M.W / 2, M.H / 2, V.minS);
     UI.speed = 3; setPaused(true); UI.tab = 'army'; document.querySelectorAll('#pL .tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === 'army'));
@@ -840,7 +889,7 @@
     tip.innerHTML = html; tip.hidden = false; tip.style.left = Math.min(V.w - 290, sx + 14) + 'px'; tip.style.top = (sy + 14) + 'px';
   }
   window.addEventListener('keydown', e => {
-    if (!G || !$('start').hidden) return;
+    if (!G || !$('start').hidden || UI.tacOn) return;
     if (UI.modal) { if (e.key === 'Escape' && UI.modalDismiss) closeModal(); return; }
     if (e.target.tagName === 'INPUT') return;
     const k = e.key.toLowerCase();

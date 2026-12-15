@@ -145,10 +145,19 @@ const SIM = (() => {
   function edgeK(G, u, v) { const A = G.adj; for (let k = A.st[u]; k < A.st[u + 1]; k++) if (A.to[k] === v) return k; return -1; }
 
   /* ---------------- 새 판 ---------------- */
+  // 난이도: AI 판단의 과감함과 주기, 적 전력 배율
+  const DIFF = [
+    { id: 0, nm: '쉬움', kj: '初陣', tac: false, adapt: false, K: 1.9, period: 4, pw: 0.88, desc: 'AI가 각본대로만 움직이고 기습·추격·출격을 하지 않습니다. 적의 전투력 −12%.' },
+    { id: 1, nm: '보통', kj: '武者', tac: true, adapt: true, K: 1.45, period: 3, pw: 1, desc: 'AI가 국지 우세를 노려 기습하고, 패주병을 쫓고, 아군의 회전에 가세합니다.' },
+    { id: 2, nm: '어려움', kj: '侍大將', tac: true, adapt: true, K: 1.3, period: 2, pw: 1, desc: 'AI가 더 자주 판단하고, 더 작은 우세에도 과감히 칩니다.' },
+    { id: 3, nm: '매우 어려움', kj: '天下人', tac: true, adapt: true, K: 1.2, period: 1, pw: 1.12, desc: '어려움에 더해 적의 전투력 +12%.' },
+  ];
   function newGame(sc, maps, opt = {}) {
     const M = maps[sc.map];
     const G = { sc, M, t: 0, rng: rng(opt.seed || 12345), seed: opt.seed || 12345, armies: [], A: new Map(), places: [], PL: {}, battles: [], done: [], log: [], over: null, nid: 1,
       player: opt.player || 0, sides: {}, flags: {}, era: sc.era, ut: ERA[sc.era], sup: { 1: null, 2: null }, vis: null, evDone: new Set(), toasts: [] };
+    G.dif = DIFF[opt.diff == null ? 1 : opt.diff] || DIFF[1];
+    if (G.player && G.dif.pw !== 1) G.pw = { [G.player]: 1, [3 - G.player]: G.dif.pw };
     buildAdj(G);
     for (const s of [1, 2]) G.sides[s] = { will: 100, adj: 0, men0: 0, lost: 0, vp0: 0, kills: 0, won: 0, lostB: 0 };
     for (const p of sc.places) addPlace(G, p);
@@ -348,7 +357,7 @@ const SIM = (() => {
   /* ---------------- 전력 ---------------- */
   function rawPow(G, a, wF, wS) { const U = G.ut; let p = 0; for (const k in a.units) { const t = U[k]; if (t) p += a.units[k] * (t.f * wF + t.s * wS); } return p; }
   function powOf(G, a, wF = 0.85, wS = 0.85) {
-    return rawPow(G, a, wF, wS) * a.q * (0.45 + a.mor / 180) * (1 - a.fat / 320) * (1 + 0.07 * (a.sk - 3)) * (a.food <= 0 ? 0.8 : 1);
+    return rawPow(G, a, wF, wS) * a.q * (0.45 + a.mor / 180) * (1 - a.fat / 320) * (1 + 0.07 * (a.sk - 3)) * (a.food <= 0 ? 0.8 : 1) * (G.pw ? G.pw[a.side] || 1 : 1);
   }
   // AI 판단용 대략 전력
   const strength = (G, a) => a.dead ? 0 : powOf(G, a);
@@ -695,7 +704,7 @@ const SIM = (() => {
     }
   }
 
-  return { clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
+  return { DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
     say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
     vpOf, sideMen, supply, step, reorg, setCommander, applyCmd, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
 })();

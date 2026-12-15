@@ -10,7 +10,8 @@ const AI = (() => {
   function tick(G, side) {
     if (G.over) return;
     battles(G, side);
-    if ((G.t + side) % PERIOD) return;
+    const per = G.dif ? G.dif.period : PERIOD;
+    if ((G.t + side) % per) return;
     plan(G, side);
   }
   // AI가 움직이는 군세: 플레이어 진영이면 따르지 않는 군세(소극·내통·고정)만
@@ -51,7 +52,7 @@ const AI = (() => {
 
   /* ---------- 작전 ---------- */
   // 사람을 상대할 때는 짜인 각본보다 형세를 따른다 (G.aiAdapt 로 강제할 수 있다)
-  const adapt = (G, side) => G.aiAdapt ? !!G.aiAdapt[side] : (G.player > 0 && G.player !== side);
+  const adapt = (G, side) => G.aiAdapt ? !!G.aiAdapt[side] : (G.player > 0 && G.player !== side && (!G.dif || G.dif.adapt));
   function plan(G, side) {
     const sc = G.sc, S = (sc.ai && sc.ai[side] && sc.ai[side](G)) || {};
     const L = mine(G, side), AD = adapt(G, side);
@@ -165,6 +166,8 @@ const AI = (() => {
   function tactics(G, side, S, post, AD) {
     const C = [];
     for (const a of mine(G, side)) { const h = tacReach(G, a, post); if (h > 0) C.push({ a, h, s: strength(G, a), used: false }); }
+    // 쉬움: 사람을 상대하는 AI는 전술을 쓰지 않는다
+    if (G.dif && !G.dif.tac && G.player && G.player !== side) return;
     sorties(G, side);
     if (!C.length) return;
     reinforce(G, side, C);
@@ -204,7 +207,7 @@ const AI = (() => {
     }
   }
   function strike(G, side, C, S, AD) {
-    const K = S.strikeK || (AD ? 1.35 : 1.6), opts = [];
+    const K = S.strikeK || (AD && G.dif ? G.dif.K : AD ? 1.35 : 1.6), opts = [];
     for (const T of G.armies) {
       if (!fieldFoe(T, side) || T.bat >= 0) continue;
       const cs = C.filter(c => !c.used && hyp(c.a.x - T.x, c.a.y - T.y) < c.h * 2.6 + 2); if (!cs.length) continue;
@@ -386,7 +389,7 @@ const AI = (() => {
       const need = g.foe * massK * Math.max(0.7, 1 - pat / (24 * 40));
       let near = 0; for (const a of g.list) if (a._d <= stageH + 2) near += strength(G, a);
       const ready = near >= need || need < 50;
-      G._pat[pk] = ready ? Math.max(0, pat - PERIOD * 2) : pat + PERIOD;
+      { const per = G.dif ? G.dif.period : PERIOD; G._pat[pk] = ready ? Math.max(0, pat - per * 2) : pat + per; }
       for (const a of g.list) {
         a.aiHold = false;
         const atTgt = hyp(a.x - g.p.x, a.y - g.p.y) < 2.5;

@@ -29,6 +29,7 @@ parts = {
     '/*MAPDATA*/': mapdata,
     '/*ENGINE*/': (SRC / 'engine.js').read_text(encoding='utf-8'),
     '/*AI*/': (SRC / 'ai.js').read_text(encoding='utf-8'),
+    '/*TAC*/': (SRC / 'tactic.js').read_text(encoding='utf-8') + '\n' + (SRC / 'tacui.js').read_text(encoding='utf-8'),
     '/*SCEN*/': scen,
     '/*UI*/': ui,
 }
