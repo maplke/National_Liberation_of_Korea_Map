@@ -1,0 +1,169 @@
+  /* ---------------- 이노 다다타카 「대일본연해여지전도」 화풍 ----------------
+     종이(와시) 바탕, 해안을 따라 번지는 쪽빛, 녹청으로 칠한 산, 붉은 측량선(가도),
+     바다의 방위반과 16방위선, 교토를 중도(中度)로 삼은 경위선, 천측점 별표, 표제 상자 */
+  const MINCHO = "'Shippori Mincho', 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', 'Noto Serif CJK JP', 'MS Mincho', serif";
+  const INO = { paper: null };
+  function inoPaper() {
+    if (INO.paper) return INO.paper;
+    const n = 256, cv = document.createElement('canvas'); cv.width = cv.height = n; const x = cv.getContext('2d');
+    x.fillStyle = '#ece2c6'; x.fillRect(0, 0, n, n);
+    const im = x.getImageData(0, 0, n, n), d = im.data; let s = 9;
+    const r = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+    for (let i = 0; i < n * n; i++) { const v = (r() - 0.5) * 14; d[i * 4] += v; d[i * 4 + 1] += v; d[i * 4 + 2] += v * 0.8; }
+    x.putImageData(im, 0, 0);
+    // 닥나무 섬유
+    x.lineWidth = 0.6;
+    for (let k = 0; k < 70; k++) { const a = r() * 6.283, l = 6 + r() * 22, px = r() * n, py = r() * n; x.strokeStyle = `rgba(${r() < 0.5 ? '150,125,85' : '255,250,235'},${0.12 + r() * 0.16})`; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + Math.cos(a + 0.6) * l * 0.5, py + Math.sin(a + 0.6) * l * 0.5, px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke(); }
+    // 얼룩
+    for (let k = 0; k < 6; k++) { const g = x.createRadialGradient(r() * n, r() * n, 0, r() * n, r() * n, 40 + r() * 60); g.addColorStop(0, 'rgba(170,140,90,.07)'); g.addColorStop(1, 'rgba(170,140,90,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }
+    INO.paper = cv; return cv;
+  }
+  const inoHash = i => { let h = (i * 2654435761) >>> 0; h ^= h >>> 15; return (h & 1023) / 1023; };
+  const ZODIAC = '子丑寅卯辰巳午未申酉戌亥';
+  const KNUM = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+  const knum = n => n <= 10 ? KNUM[n] : n < 20 ? '十' + KNUM[n - 10] : KNUM[Math.floor(n / 10)] + '十' + KNUM[n % 10];
+  function vText(c, txt, x, y, fs, gap) { // 세로쓰기
+    const chs = [...txt]; const h = chs.length * fs * (gap || 1.08); let yy = y - h / 2 + fs / 2;
+    for (const ch of chs) { c.fillText(ch, x, yy); yy += fs * (gap || 1.08); }
+  }
+  function drawBaseIno() {
+    const M = G.M, R = M.raw, P = TEX.pal, c = cB; c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+    const pj = R.proj, D2R = Math.PI / 180;
+    const LL = (lon, lat) => toS((lon - pj.lon0) * pj.kx * Math.cos(lat * D2R) - pj.x0, (pj.lat1 - lat) * R.ky);
+    const k = clamp(V.s, 0.45, 3);
+    // 1) 종이
+    c.save(); const pat = c.createPattern(inoPaper(), 'repeat'); c.translate(V.ox % 256, V.oy % 256); c.fillStyle = pat; c.fillRect(-256, -256, V.w + 512, V.h + 512); c.restore();
+    // 2) 경위선: 교토 자오선이 중도, 동서로 1도씩
+    c.save(); c.lineWidth = 0.7; c.strokeStyle = 'rgba(70,60,45,.32)';
+    const [la0, la1] = R.grat.lat, [lo0, lo1] = R.grat.lon, latA = R.bbox[1] - 0.3, latB = R.bbox[3] + 0.3;
+    c.font = `500 ${clamp(11 * Math.sqrt(V.s), 10, 15)}px ${MINCHO}`; c.fillStyle = 'rgba(70,55,40,.72)'; c.textAlign = 'center'; c.textBaseline = 'top';
+    for (let d = Math.ceil(lo0 - pj.lon0); d <= Math.floor(lo1 - pj.lon0); d++) {
+      const lon = pj.lon0 + d; c.beginPath();
+      for (let lat = latA; lat <= latB + 1e-6; lat += 0.25) { const [x, y] = LL(lon, lat); lat === latA ? c.moveTo(x, y) : c.lineTo(x, y); }
+      c.setLineDash(d === 0 ? [] : [6, 4]); c.lineWidth = d === 0 ? 1.1 : 0.7; c.stroke();
+      // 화면 위쪽 끝에 이름을 단다
+      const latTop = pj.lat1 - (toW(0, 6)[1]) / R.ky; const [x] = LL(lon, Math.min(latB, latTop));
+      if (x > 30 && x < V.w - 30) { const nm = d === 0 ? '京都 中度' : (d < 0 ? '西' : '東') + knum(Math.abs(d)) + '度'; c.fillText(nm, x, 6); }
+    }
+    c.setLineDash([6, 4]); c.textAlign = 'left'; c.textBaseline = 'middle';
+    for (let lat = la0; lat <= la1; lat++) {
+      const [x1, y1] = LL(lo0, lat), [x2, y2] = LL(lo1, lat); c.lineWidth = 0.7; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+      if (y1 > 24 && y1 < V.h - 10) c.fillText('北' + knum(lat) + '度', 8, y1 - 8);
+    }
+    c.setLineDash([]); c.restore();
+    // 3) 방위반에서 뻗는 16방위선 (바다 위)
+    c.save(); c.lineWidth = 0.55;
+    for (const [cx, cy] of R.compass) {
+      const [sx, sy] = toS(cx, cy); const L = Math.max(V.w, V.h) * 2;
+      for (let a = 0; a < 16; a++) { const t = a * Math.PI / 8; c.strokeStyle = a % 4 === 0 ? 'rgba(170,50,35,.30)' : 'rgba(170,50,35,.16)'; c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + Math.sin(t) * L, sy - Math.cos(t) * L); c.stroke(); }
+    }
+    c.restore();
+    // 4) 해안을 따라 번지는 쪽빛
+    c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
+    for (const [w, a] of [[26, 0.07], [15, 0.10], [7, 0.15], [3, 0.2]]) { c.strokeStyle = `rgba(70,118,140,${a})`; c.lineWidth = w * k; c.beginPath(); for (const r of M.land_) ringPath(c, r); c.stroke(); }
+    c.restore();
+    // 5) 땅
+    c.save(); c.beginPath(); for (const r of M.land_) ringPath(c, r); c.clip();
+    c.fillStyle = pat; c.save(); c.translate(V.ox % 256, V.oy % 256); c.fillRect(-256, -256, V.w + 512, V.h + 512); c.restore();
+    c.globalAlpha = 0.78; c.imageSmoothingEnabled = true; c.drawImage(TEX.terr, V.ox, V.oy, M.gw * M.cs * V.s, M.gh * M.cs * V.s); c.globalAlpha = 1;
+    // 이웃 나라 땅: 측량하지 않은 곳이라 비워 둔다
+    if (M.neutral_.length) { c.fillStyle = 'rgba(236,228,206,.92)'; c.beginPath(); for (const r of M.neutral_) ringPath(c, r); c.fill(); }
+    // 산: 녹청 물감으로 칠한 봉우리
+    const cpx = M.cs * V.s; if (cpx >= 2.2) {
+      const step = cpx < 4 ? 2 : 1;
+      const [x0, y0] = toW(0, 0), [x1, y1] = toW(V.w, V.h);
+      const gx0 = Math.max(0, Math.floor(x0 / M.cs) - 1), gy0 = Math.max(0, Math.floor(y0 / M.cs) - 1), gx1 = Math.min(M.gw - 1, Math.ceil(x1 / M.cs) + 1), gy1 = Math.min(M.gh - 1, Math.ceil(y1 / M.cs) + 2);
+      for (let gy = gy0; gy <= gy1; gy += step) for (let gx = gx0 + ((gy / step) & 1 ? 1 : 0) * (step - 1); gx <= gx1; gx += step) {
+        const i = gy * M.gw + gx, g = M.grid[i]; if (g & SIM.F_WATER || M.reg[i]) continue; const t = g & 7;
+        if (t !== 3 && t !== 4 && t !== 7 && !(t === 1 && inoHash(i) > 0.55)) continue;
+        const hj = inoHash(i), hj2 = inoHash(i + 7919);
+        const sx = (gx + 0.5 + (hj - 0.5) * 0.5) * M.cs * V.s + V.ox, sy = (gy + 0.8 + (hj2 - 0.5) * 0.3) * M.cs * V.s + V.oy;
+        const big = t === 4 || t === 7, w = cpx * step * (big ? 1.45 : t === 1 ? 0.7 : 1.15) * (0.85 + hj * 0.3), h = w * (big ? 0.62 : t === 1 ? 0.3 : 0.42);
+        c.beginPath(); c.moveTo(sx - w / 2, sy);
+        c.bezierCurveTo(sx - w * 0.32, sy - h * 0.25, sx - w * 0.14, sy - h, sx + (hj - 0.5) * w * 0.1, sy - h);
+        c.bezierCurveTo(sx + w * 0.14, sy - h, sx + w * 0.32, sy - h * 0.25, sx + w / 2, sy); c.closePath();
+        c.fillStyle = big ? (t === 7 ? 'rgba(112,128,96,.92)' : 'rgba(126,148,98,.9)') : t === 1 ? 'rgba(150,168,108,.55)' : 'rgba(156,170,110,.82)'; c.fill();
+        if (cpx * step > 5) { c.beginPath(); c.moveTo(sx + (hj - 0.5) * w * 0.1, sy - h); c.bezierCurveTo(sx + w * 0.14, sy - h, sx + w * 0.32, sy - h * 0.25, sx + w / 2, sy); c.lineTo(sx + w * 0.05, sy); c.closePath(); c.fillStyle = 'rgba(60,72,40,.16)'; c.fill(); }
+        c.strokeStyle = big ? 'rgba(62,70,40,.75)' : 'rgba(80,90,50,.5)'; c.lineWidth = big ? 0.9 : 0.7;
+        c.beginPath(); c.moveTo(sx - w / 2, sy); c.bezierCurveTo(sx - w * 0.32, sy - h * 0.25, sx - w * 0.14, sy - h, sx + (hj - 0.5) * w * 0.1, sy - h); c.bezierCurveTo(sx + w * 0.14, sy - h, sx + w * 0.32, sy - h * 0.25, sx + w / 2, sy); c.stroke();
+        if (t === 7 && cpx > 5) { c.fillStyle = 'rgba(250,248,240,.85)'; c.beginPath(); c.moveTo(sx - w * 0.12, sy - h * 0.78); c.quadraticCurveTo(sx, sy - h * 1.02, sx + w * 0.12, sy - h * 0.78); c.closePath(); c.fill(); }
+      }
+    }
+    c.restore();
+    // 6) 호수·해안선
+    c.fillStyle = 'rgba(150,182,190,.75)'; c.beginPath(); for (const r of M.lakes_) ringPath(c, r); c.fill();
+    c.strokeStyle = 'rgba(52,60,58,.75)'; c.lineWidth = 0.8; c.beginPath(); for (const r of M.lakes_) ringPath(c, r); c.stroke();
+    c.strokeStyle = 'rgba(45,40,32,.85)'; c.lineWidth = clamp(0.9 * k, 0.8, 1.6); c.beginPath(); for (const r of M.land_) ringPath(c, r); c.stroke();
+    c.strokeStyle = 'rgba(90,85,70,.45)'; c.setLineDash([3, 3]); c.lineWidth = 0.8; c.beginPath(); for (const r of M.neutral_) ringPath(c, r); c.stroke(); c.setLineDash([]);
+    // 7) 강: 쪽빛 두 줄
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    for (const cls of [1, 2]) {
+      if (cls === 1 && V.s < 0.6 && M.cs > 5) continue;
+      c.strokeStyle = 'rgba(88,130,150,.85)'; c.lineWidth = (cls === 2 ? 2.2 : 1.1) * clamp(V.s, 0.7, 1.8); c.beginPath(); for (const r of M.rivers_) if (r.c === cls) linePath(c, r.p); c.stroke();
+      if (cls === 2 && V.s > 1.1) { c.strokeStyle = 'rgba(215,228,226,.85)'; c.lineWidth = 0.9 * clamp(V.s, 0.7, 1.8); c.beginPath(); for (const r of M.rivers_) if (r.c === 2) linePath(c, r.p); c.stroke(); }
+    }
+    // 8) 측량선 = 가도 (주홍)
+    if (V.s > 0.4) { c.strokeStyle = 'rgba(190,58,40,.75)'; c.lineWidth = 0.9 * clamp(V.s, 0.8, 1.6); c.beginPath(); for (const r of M.roads_) if (r.c === 1) linePath(c, r.p); c.stroke(); }
+    c.strokeStyle = 'rgba(184,42,28,.92)'; c.lineWidth = 1.5 * clamp(V.s, 0.7, 1.7); c.beginPath(); for (const r of M.roads_) if (r.c === 2) linePath(c, r.p); c.stroke();
+    // 9) 철도 (1945)
+    if (M.rails_.length) {
+      const rw = clamp(V.s * 1.6, 1.4, 3.2);
+      c.strokeStyle = '#2b2b28'; c.lineWidth = rw; c.beginPath(); for (const r of M.rails_) linePath(c, r); c.stroke();
+      if (V.s > 0.7) { c.strokeStyle = '#f2efe4'; c.lineWidth = rw * 0.45; c.setLineDash([rw * 2.2, rw * 2.2]); c.beginPath(); for (const r of M.rails_) linePath(c, r); c.stroke(); c.setLineDash([]); }
+    }
+    // 9b) 성곽 (요새): 굵은 먹선 둘레에 톱니
+    for (const [x, y, r] of R.fortRings || []) {
+      const [sx, sy] = toS(x, y), rr = r * V.s; if (rr < 3) continue;
+      c.strokeStyle = 'rgba(45,40,32,.85)'; c.lineWidth = clamp(V.s * 0.9, 1.2, 2.6); c.beginPath(); c.arc(sx, sy, rr, 0, 6.283); c.stroke();
+      c.beginPath(); for (let q = 0; q < 24; q++) { const a = q * Math.PI / 12; c.moveTo(sx + Math.cos(a) * rr, sy + Math.sin(a) * rr); c.lineTo(sx + Math.cos(a) * (rr + 4), sy + Math.sin(a) * (rr + 4)); } c.stroke();
+    }
+    // 10) 천측점 ☆
+    if (V.s > 0.5) {
+      c.strokeStyle = 'rgba(185,40,30,.9)'; c.lineWidth = 1;
+      for (const [x, y] of R.stars) {
+        const [sx, sy] = toS(x, y); if (sx < -10 || sy < -10 || sx > V.w + 10 || sy > V.h + 10) continue;
+        const rr = clamp(4.5 * Math.sqrt(V.s), 3.5, 7), ox = rr * 1.9, oy = -rr * 1.6; c.beginPath();
+        for (let q = 0; q < 10; q++) { const a = -Math.PI / 2 + q * Math.PI / 5, r2 = q % 2 ? rr * 0.42 : rr; c.lineTo(sx + ox + Math.cos(a) * r2, sy + oy + Math.sin(a) * r2); }
+        c.closePath(); c.stroke();
+      }
+    }
+    // 11) 옛 지방 이름 (세로쓰기)
+    if (V.s > 0.35) {
+      const fs = clamp(15 * Math.sqrt(V.s) * (M.cs > 5 ? 1 : 0.8), 12, 30); c.font = `700 ${fs}px ${MINCHO}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillStyle = 'rgba(140,62,40,.42)';
+      for (const [nm, x, y] of R.provinces) { const [sx, sy] = toS(x, y); if (sx < -40 || sy < -80 || sx > V.w + 40 || sy > V.h + 80) continue; vText(c, nm, sx, sy, fs, 1.12); }
+    }
+    // 12) 바다 이름
+    { const fs = clamp(13 * Math.sqrt(V.s), 11, 22); c.font = `500 ${fs}px ${MINCHO}`; c.fillStyle = 'rgba(40,70,92,.66)'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      for (const [nm, x, y, ang] of R.seas) { const [sx, sy] = toS(x, y); if (sx < -150 || sy < -150 || sx > V.w + 150 || sy > V.h + 150) continue; c.save(); c.translate(sx, sy); if (Math.abs(ang) > 1) { c.rotate(ang > 0 ? 0 : 0); vText(c, nm, 0, 0, fs, 1.25); } else { c.rotate(ang); c.fillText([...nm].join(' '), 0, 0); } c.restore(); }
+      if (V.s > 0.8) { c.font = `500 ${clamp(10 * Math.sqrt(V.s), 9, 14)}px ${MINCHO}`; c.fillStyle = 'rgba(40,70,92,.6)'; for (const [nm, x, y] of R.lakeNames || []) { const [sx, sy] = toS(x, y); c.fillText(nm, sx, sy); } }
+    }
+    // 13) 방위반
+    for (const [cx, cy] of R.compass) {
+      const [sx, sy] = toS(cx, cy); const rr = clamp(26 * Math.sqrt(V.s), 18, 46); if (sx < -rr || sy < -rr || sx > V.w + rr || sy > V.h + rr) continue;
+      c.save(); c.translate(sx, sy);
+      c.fillStyle = 'rgba(240,232,210,.9)'; c.strokeStyle = 'rgba(150,45,30,.85)'; c.lineWidth = 1.1; c.beginPath(); c.arc(0, 0, rr, 0, 6.283); c.fill(); c.stroke();
+      c.beginPath(); c.arc(0, 0, rr * 0.62, 0, 6.283); c.stroke();
+      c.fillStyle = 'rgba(150,45,30,.9)'; c.font = `700 ${rr * 0.3}px ${MINCHO}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      for (let q = 0; q < 12; q++) { const a = q * Math.PI / 6; c.fillText(ZODIAC[q], Math.sin(a) * rr * 0.81, -Math.cos(a) * rr * 0.81); }
+      c.beginPath(); c.moveTo(0, -rr * 0.6); c.lineTo(rr * 0.12, 0); c.lineTo(0, rr * 0.6); c.lineTo(-rr * 0.12, 0); c.closePath(); c.fill();
+      c.restore();
+    }
+    // 14) 표제 상자
+    if (R.title && R.title.at) {
+      const [sx, sy] = LL(R.title.at[0], R.title.at[1]); const fs = clamp(22 * Math.sqrt(V.s), 15, 40);
+      const n = [...R.title.t].length, bw = fs * 2.9, bh = fs * (n * 1.12 + 1.2);
+      if (sx > -bw && sy > -bh && sx < V.w + bw && sy < V.h + bh) {
+        c.save(); c.translate(sx, sy);
+        c.fillStyle = 'rgba(246,240,222,.95)'; c.strokeStyle = 'rgba(60,50,35,.9)'; c.lineWidth = 1.6; c.fillRect(-bw / 2, -bh / 2, bw, bh); c.strokeRect(-bw / 2, -bh / 2, bw, bh);
+        c.lineWidth = 0.7; c.strokeRect(-bw / 2 + 4, -bh / 2 + 4, bw - 8, bh - 8);
+        c.fillStyle = '#2a241b'; c.font = `700 ${fs}px ${MINCHO}`; c.textAlign = 'center'; c.textBaseline = 'middle'; vText(c, R.title.t, fs * 0.38, 0, fs, 1.12);
+        c.font = `500 ${fs * 0.42}px ${MINCHO}`; c.fillStyle = '#4a3f30'; vText(c, R.title.s, -fs * 0.72, fs * 0.6, fs * 0.42, 1.1);
+        // 붉은 인장
+        const ss = fs * 0.78; c.fillStyle = 'rgba(178,38,28,.88)'; c.fillRect(-fs * 0.95, -bh / 2 + fs * 0.45, ss, ss);
+        c.fillStyle = 'rgba(246,236,214,.95)'; c.font = `700 ${ss * 0.38}px ${MINCHO}`; c.fillText('伊能', -fs * 0.95 + ss / 2, -bh / 2 + fs * 0.45 + ss * 0.3); c.fillText('之圖', -fs * 0.95 + ss / 2, -bh / 2 + fs * 0.45 + ss * 0.72);
+        c.restore();
+      }
+    }
+    UI.baseDirty = false;
+  }
