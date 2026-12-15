@@ -59,12 +59,12 @@
         run: G => { gen(G, 1, '별동 제3·4여단', '야마다 아키요시', 5000, 'gov', 1.0, ['야쓰시로', '히나구', '나가사키']); } },
       { id: 'kago', at: 71 * D, side: 1, msg: '4월 27일: 가와무라 스미요시가 이끄는 군함과 병력이 가고시마에 상륙했습니다.',
         run: G => { if (own(G, '가고시마') === 2 && !SIM.defenders(G, G.PL['가고시마']).length) { spawn(G, { side: 1, tag: 'kago', nm: '가고시마 상륙대', ldr: '가와무라 스미요시', mon: '川', sk: 3, men: 3000, mix: 'gov', q: 0.95, at: [130.57, 31.58] }); } } },
-      { id: 'relief', when: G => own(G, '구마모토') === 1 && !G.PL['구마모토'].sg && G.flags.kuSieged && !G.flags.relief && (G.t >= 40 * D || !G.armies.some(a => !a.dead && a.side === 2 && SIM.hyp(a.x - G.PL['구마모토'].x, a.y - G.PL['구마모토'].y) < 25)), side: 1, msg: '구마모토성의 포위가 풀렸습니다. 진대가 50일 넘게 성을 지켜 냈습니다.',
+      { id: 'relief', when: G => own(G, '구마모토') === 1 && !G.PL['구마모토'].sg && G.flags.kuSieged && !G.flags.relief && (G.t >= 40 * D || !G.armies.some(a => !a.dead && a.side === 2 && SIM.hyp(a.x - G.PL['구마모토'].x, a.y - G.PL['구마모토'].y) < 25)), side: 1, msg: G => `구마모토성의 포위가 풀렸습니다. 진대가 ${Math.max(1, Math.round((G.t - G.flags.kuSieged) / D))}일 동안 성을 지켜 냈습니다.`,
         run: G => { G.flags.relief = true; G.sides[1].adj += 10; G.sides[2].adj -= 12; } },
     ],
     tick: G => {
       const d = G.t / D;
-      if (G.PL['구마모토'].sg) G.flags.kuSieged = true;
+      if (G.PL['구마모토'].sg && !G.flags.kuSieged) G.flags.kuSieged = G.t || 1;
       // 사쓰마 사족과 규슈 각지 호응 병력
       if (G.t % (10 * D) === 0 && d >= 12 && d <= 130) gen(G, 2, '사쓰마 증원 사족', '사쓰마 사학교', 1000, 'sat', 1.0, ['가고시마', '히토요시', '미야코노조', '미야자키', '노베오카']);
       if (G.t % (8 * D) === 0 && d >= 40 && d <= 200) gen(G, 1, '정부 증원 여단', '육군성', 3500, 'gov', 0.95, ['후쿠오카', '구마모토', '야쓰시로', '고쿠라']);

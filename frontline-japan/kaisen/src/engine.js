@@ -340,12 +340,12 @@ const SIM = (() => {
     let best = null, bd = 25; for (const c of G.M.cities) { const d = hyp(c.x - x, c.y - y); if (d < bd) { bd = d; best = c; } }
     return best ? best.nm : '들';
   }
-  function startBattle(G, def, attSide, list) {
+  function startBattle(G, def, attSide, list, nm) {
     const M = G.M, tr = M.terr(def.x, def.y), pl = nearPlace(G, def.x, def.y, 3);
     let tb = { 0: 1, 1: 1.12, 2: 1.1, 3: 1.22, 4: 1.38, 5: 1.12, 6: 1, 7: 1.45 }[tr.t] || 1;
     if (pl && pl.kind === 'pass') tb = Math.max(tb, 1.4);
     if (tr.river) tb *= 1.12;
-    const B = { id: G.nid++, x: def.x, y: def.y, v: def.v, nm: battleName(G, def.x, def.y) + ' 전투', t0: G.t, hrs: 0, att: attSide, def: attSide ? 3 - attSide : 0, tb, terr: tr.t, pass: !!(pl && pl.kind === 'pass'),
+    const B = { id: G.nid++, x: def.x, y: def.y, v: def.v, nm: nm || battleName(G, def.x, def.y) + ' 전투', t0: G.t, hrs: 0, att: attSide, def: attSide ? 3 - attSide : 0, tb, terr: tr.t, pass: !!(pl && pl.kind === 'pass'),
       s: { 1: { ids: new Set(), men0: 0, lost: 0, rout: 0 }, 2: { ids: new Set(), men0: 0, lost: 0, rout: 0 } }, log: [], assault: -1, over: false, winner: 0, defect: [] };
     G.battles.push(B);
     for (const a of list) joinBattle(G, B, a);
@@ -497,7 +497,7 @@ const SIM = (() => {
     if (a.siege < 0) return false; const p = G.places[a.siege]; const defs = defenders(G, p); if (!defs.length) return false;
     // 같은 성을 둘러싼 아군 모두가 함께 성벽에 오른다
     const atk = G.armies.filter(b => !b.dead && b.side === a.side && b.siege === p.id && b.bat < 0 && b.st !== 'rout');
-    const B = startBattle(G, defs[0], a.side, [...atk, ...defs]); B.assault = p.id; B.def = p.side; B.nm = `${p.nm} 강습`; B.tb = 1;
+    const B = startBattle(G, defs[0], a.side, [...atk, ...defs], `${p.nm} 강습`); B.assault = p.id; B.def = p.side; B.tb = 1;
     for (const b of atk) b.ord = 'assault';
     return true;
   }
