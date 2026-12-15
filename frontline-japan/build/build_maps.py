@@ -224,6 +224,44 @@ def contours(el, m, lk, res, levels, tol, min_len):
             out.append([lv] + [int(round(v * 10)) for pt in co for v in pt]); nv += len(co)
     return out, nv
 
+
+def block_field(eg, em, elk, res, roads, cities, T, rp, B=350.0, sig=1.6):
+    """도로 없는 높은 땅: 매끈한 고도가 T를 넘으면 막는다. 가도 둘레 rp km 안은 골짜기처럼 열어 준다.
+    F > 0 이 막힌 곳. 바다·호수에는 가까운 땅의 값을 채워 등고선이 해안에서 끊기지 않게 한다."""
+    from scipy import ndimage
+    h, w = eg.shape
+    land = em & ~elk
+    el = ndimage.gaussian_filter(np.where(land, eg, 0), sig / res) / np.maximum(ndimage.gaussian_filter(land.astype(float), sig / res), 1e-3)
+    img = Image.new('L', (w, h), 0); dr = ImageDraw.Draw(img)
+    for pts in roads:
+        dr.line([(x / res - 0.5, y / res - 0.5) for x, y in pts], fill=255, width=1)
+    for x, y in cities:
+        r = 2.5 / res; dr.ellipse((x / res - 0.5 - r, y / res - 0.5 - r, x / res - 0.5 + r, y / res - 0.5 + r), fill=255)
+    rd = np.asarray(img) > 0
+    dist = ndimage.distance_transform_edt(~rd) * res
+    F = el - T - B * np.clip(1 - dist / rp, 0, 1)
+    F = np.where(dist < 1.6, np.minimum(F, -40.0), F)
+    F = ndimage.gaussian_filter(F, 0.6)
+    F = np.where(dist < 1.2, np.minimum(F, -40.0), F)
+    idx = ndimage.distance_transform_edt(~land, return_distances=False, return_indices=True)
+    Ff = F[idx[0], idx[1]]
+    return Ff, land
+
+def field_rings(F, res, tol, min_area):
+    """F = 0 등치선을 닫힌 고리로 (evenodd로 칠한다)"""
+    from skimage import measure
+    e = np.pad(F, 1, constant_values=-1000.0); out = []
+    for cnt in measure.find_contours(e, 0.0):
+        pts = [((c - 1 + 0.5) * res, (r - 1 + 0.5) * res) for r, c in cnt]
+        if len(pts) < 4: continue
+        pg = Polygon(pts)
+        if not pg.is_valid or pg.area < min_area: continue
+        co = list(LineString(pts).simplify(tol).coords)
+        if len(co) < 4: continue
+        co = chaikin(co, 1)
+        out.append(enc_ring(co[:-1] if co[0] == co[-1] else co))
+    return out
+
 class Router:
     """고개와 골짜기를 따라 길을 낸다: 경사가 급할수록, 높을수록 비싸고 물은 아주 비싸다(해협만 건넌다)"""
     def __init__(self, el, m, lk, res, slope_k):
@@ -394,7 +432,7 @@ def build(cfg):
     # 통행 불가: 고산 (평균 고도) 또는 높고 험한 산지 (평균 고도 + 칸 안 기복). 가도가 지나는 칸만 고개로 열린다.
     t[(emean > th['impass_e']) | ((emean > th['impass2_e']) & (relief > th['impass2_r']))] = T_IMPASS
     # 습지: 해발 몇 m 안 되는 평탄한 저지 (근세의 늪·갯벌·소택지. 메이지 이후 간척·배수로 사라진 곳)
-    if th.get('marsh_e'):
+    if th.get('marsh_cell'):
         t[(emean < th['marsh_e']) & (relief < th['marsh_r']) & ((t == T_OPEN) | (t == T_FOREST))] = T_MARSH
     # 에조치 1868: 사람 손이 닿지 않은 숲과 습원
     if cfg.get('ezoWild'):
@@ -402,7 +440,6 @@ def build(cfg):
         lo, la = pr.L(cx + 0 * cy, cy + 0 * cx)
         ezo = (la > 41.95) | ((la > 41.55) & (lo > 140.95))
         t[ezo & (t == T_OPEN)] = T_FOREST
-        t[ezo & (emean < 25) & (relief < 30)] = T_MARSH
     grid[:] = t
     grid[~land & ~fl] = F_WATER
     grid[fl] = T_OPEN; reg[fl] = 1
@@ -485,6 +522,56 @@ def build(cfg):
         if 'c' in fl_: castle.append(ko)
         if 's' in fl_: stars.append([round(x, 1), round(y, 1)])
 
+    # 도로 없는 높은 땅은 막는다 (자연스러운 경계: 매끈한 고도장의 등치선, 판정: 칸의 절반 이상이 막힌 곳)
+    def frac_cells(mask, landf, res):
+        hh, ww = mask.shape; rr, cc = np.mgrid[0:hh, 0:ww]
+        gy = np.clip(((rr + 0.5) * res // cs).astype(int), 0, gh - 1); gx = np.clip(((cc + 0.5) * res // cs).astype(int), 0, gw - 1)
+        tot = np.zeros((gh, gw)); hit = np.zeros((gh, gw))
+        np.add.at(tot, (gy[landf], gx[landf]), 1); np.add.at(hit, (gy[mask & landf], gx[mask & landf]), 1)
+        return hit / np.maximum(tot, 1)
+    city_w = [tuple(float(v) for v in pr.P(lo, la)) for _, _, lo, la, *_ in cfg['cities']]
+    city_cells = {cell_of(x, y) for x, y in [(c[1], c[2]) for c in cities]}
+    impass_r = marsh_r = None
+    if cfg.get('block'):
+        T, rp = cfg['block']
+        Ff, landf = block_field(eg, em, elk, cfg['cres'], [p for c, p in roads if c != 3] + rails, city_w, T, rp)
+        fr = frac_cells(Ff > 0, landf, cfg['cres'])
+        prot = ((grid & (F_ROAD | F_RAIL)) > 0) | ((grid & F_WATER) > 0) | (reg > 0)
+        for rc in city_cells: prot[rc] = True
+        nb = (fr >= 0.5) & ~prot
+        grid[nb] = (grid[nb] & 0xF8) | T_IMPASS
+        # 고갯길이 칸 모서리로만 이어지면 옆 칸 하나를 연다 (낮은 쪽)
+        hit = fr
+        nfix = 0
+        for c, p in roads + [(1, q) for q in rails]:
+            if c == 3: continue
+            prev = None
+            for (x1, y1), (x2, y2) in zip(p[:-1], p[1:]):
+                L = math.hypot(x2 - x1, y2 - y1); k = max(1, int(L / (cs / 4)))
+                for j in range(k + 1):
+                    cur = cell_of(x1 + (x2 - x1) * j / k, y1 + (y2 - y1) * j / k)
+                    if prev and prev[0] != cur[0] and prev[1] != cur[1]:
+                        a, b = (prev[0], cur[1]), (cur[0], prev[1])
+                        if (grid[a] & 7) == T_IMPASS and (grid[b] & 7) == T_IMPASS:
+                            o = a if hit[a] <= hit[b] else b; grid[o] = (grid[o] & 0xF8) | T_MOUNT; nfix += 1
+                    prev = cur
+        impass_r = field_rings(Ff, cfg['cres'], cfg['cres'] * 0.5, cfg['cres'] ** 2 * 6)
+        print('  막힌 땅', int(((grid & 7) == T_IMPASS).sum()), '칸, 고개 보정', nfix, flush=True)
+    if th.get('marsh_e'):
+        from scipy import ndimage
+        landf = em & ~elk
+        es = ndimage.gaussian_filter(np.where(landf, eg, 0), 1.0 / cfg['cres']) / np.maximum(ndimage.gaussian_filter(landf.astype(float), 1.0 / cfg['cres']), 1e-3)
+        Fm = th['marsh_e'] - es
+        if cfg.get('ezoWild'):   # 에조치: 사람 손이 닿지 않은 저지 습원은 더 높은 곳까지
+            hh, ww = es.shape; yy, xx = np.mgrid[0:hh, 0:ww]; lo_, la_ = pr.L((xx + 0.5) * cfg['cres'], (yy + 0.5) * cfg['cres'])
+            ez = (la_ > 41.95) | ((la_ > 41.55) & (lo_ > 140.95)); Fm = np.where(ez, 22 - es, Fm)
+        idx = ndimage.distance_transform_edt(~landf, return_distances=False, return_indices=True); Fm = Fm[idx[0], idx[1]]
+        frm = frac_cells(Fm > 0, landf, cfg['cres'])
+        tc = grid & 7
+        mm = (frm >= 0.5) & ((tc == T_OPEN) | (tc == T_FOREST) | (tc == T_MARSH)) & ((grid & F_WATER) == 0)
+        grid[mm] = (grid[mm] & 0xF8) | T_MARSH
+        marsh_r = field_rings(Fm, cfg['cres'], cfg['cres'] * 0.4, cfg['cres'] ** 2 * 4)
+
     # 해안선·호수·이웃 땅 고리
     def rings(g, tol, minA):
         out = []
@@ -518,8 +605,8 @@ def build(cfg):
             for h in pp.interiors: out.append(enc_ring(sm_ring(h.coords)))
         return out
     terr_c = grid & 7; wet = (grid & F_WATER) > 0
-    impass_r = cell_rings((terr_c == T_IMPASS) & ~wet, 0.35)
-    marsh_r = cell_rings((terr_c == T_MARSH) & ~wet, 0.3)
+    if impass_r is None: impass_r = cell_rings((terr_c == T_IMPASS) & ~wet, 0.35)
+    if marsh_r is None: marsh_r = cell_rings((terr_c == T_MARSH) & ~wet, 0.3)
     rivers = [enc_line(1, l) for l in riv1 if len(l) > 2] + [enc_line(2, l) for l in riv2 if len(l) > 2]
     roads_e = [enc_line(c, p) for c, p in roads]
     rails_e = [[int(round(v * 10)) for pt in p for v in pt] for p in rails]
@@ -553,23 +640,24 @@ def dem_rivers_flag(riv1, riv2, cfg):
     return riv2
 
 # ---------------------------------------------------------------- 설정
-TERR_JP = dict(forest_r=170, forest_e=180, hills_r=380, hills_e=420, mount_r=750, mount_e=900, impass_e=1250, impass2_e=950, impass2_r=1000, marsh_e=5, marsh_r=15)
-TERR_KY = dict(forest_r=110, forest_e=150, hills_r=230, hills_e=330, mount_r=460, mount_e=750, impass_e=1150, impass2_e=950, impass2_r=650, marsh_e=4, marsh_r=10)
+TERR_JP = dict(forest_r=170, forest_e=180, hills_r=380, hills_e=420, mount_r=750, mount_e=900, impass_e=99999, impass2_e=99999, impass2_r=0, marsh_e=5)
+TERR_KY = dict(forest_r=110, forest_e=150, hills_r=230, hills_e=330, mount_r=460, mount_e=750, impass_e=99999, impass2_e=99999, impass2_r=0, marsh_e=4)
 TERR_KY45 = dict(TERR_KY, marsh_e=0)   # 1945: 저지는 이미 논과 간척지
 CODH_MAJOR_JP = {'R001', 'R002', 'R003', 'R004', 'R005', 'R300', 'R400', 'R506', 'R600', 'R700', 'R700-1', 'R900', 'R901'}
 CODH_MAJOR_KY = {'R900', 'R901', 'R902'}
+BLOCK_JP, BLOCK_KY = int(os.environ.get('BLOCK_JP', 700)), int(os.environ.get('BLOCK_KY', 700))
 TITLE_JP = {'t': '大日本沿海輿地全圖', 's': '伊能忠敬 測 · 文政四年 上呈', 'at': None}
 CFGS = [
     dict(id='japan', name='일본 열도 (이노 소도)', bbox=[128.55, 30.95, 146.05, 45.62], cs=8, terr=TERR_JP, ezoWild=True,
          cres=1.25, levels=[150, 400, 800, 1300, 2000, 2700],
          rres=1.0, A1=600, A2=2600, tol=0.35, minIsland=6,
          roads=D.ROADS_JP, cities=D.CITIES_JP, provinces=D.PROVINCES_JP, seas=D.SEAS_JP, compass=D.COMPASS_JP,
-         title=dict(TITLE_JP, at=[142.2, 33.2]), codh_major=CODH_MAJOR_JP, forts=[(139.93, 37.49, 6.5)]),
+         title=dict(TITLE_JP, at=[142.2, 33.2]), codh_major=CODH_MAJOR_JP, block=(BLOCK_JP, 4.0), forts=[(139.93, 37.49, 6.5)]),
     dict(id='kyushu', name='규슈 (이노 중도)', bbox=[129.50, 30.95, 132.10, 34.02], cs=3, terr=TERR_KY,
          cres=0.45, levels=[60, 200, 400, 650, 950, 1300, 1650],
          rres=0.5, A1=120, A2=420, tol=0.15, minIsland=1.5,
          roads=D.ROADS_KY, cities=D.CITIES_KY, provinces=D.PROVINCES_KY, seas=D.SEAS_KY, compass=D.COMPASS_KY,
-         title={'t': '大日本沿海輿地全圖', 's': '九州 · 伊能忠敬 測', 'at': [131.85, 31.25]}, codh_major=CODH_MAJOR_KY, codh_r=2.5, forts=[(130.706, 32.806, 4.5)]),
+         title={'t': '大日本沿海輿地全圖', 's': '九州 · 伊能忠敬 測', 'at': [131.85, 31.25]}, codh_major=CODH_MAJOR_KY, codh_r=2.5, block=(BLOCK_KY, 2.5), forts=[(130.706, 32.806, 4.5)]),
 ]
 
 if __name__ == '__main__':
