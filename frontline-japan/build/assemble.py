@@ -108,7 +108,7 @@ txt['ui.js'] = u
 
 # ---------------- 머리말과 도움말 ----------------
 h = head
-h = must_replace(h, '<title>전선 사령부</title>', '<title>전선 사령부 · 일본 열도</title>')
+h = must_replace(h, '<title>전선 사령부</title>', '<title>전선 사령부 · 일본 열도</title>\n<meta name="claude:search" content="이노 다다타카의 대일본연해여지전도(1821) 화풍으로 그린 일본 지도 위의 실시간 작전 워게임입니다. 사단·번병 부대를 군단과 군으로 묶어 이동·공세·전선 명령을 내리고, 보급과 성곽과 가도가 승패를 가릅니다. 1868 보신 전쟁, 1877 세이난 전쟁, 1945 올림픽 작전(가상) 시나리오가 있고 AI와 겨루거나 여럿이 할 수 있습니다. 고지도 스타일 전략 시뮬레이션, 실시간 전술 게임.">')
 h = must_replace(h, 'family=Black+Han+Sans&', 'family=Black+Han+Sans&family=Shippori+Mincho:wght@500;700&')
 h = must_replace(h, '<div class="kicker">제2차 세계대전 · 실시간 작전 시뮬레이션</div>\n        <h1>전선 사령부</h1>',
     '<div class="kicker">大日本沿海輿地全圖 · 실시간 기동·전투 시뮬레이션</div>\n        <h1>전선 사령부 <span style="font-family:\'Shippori Mincho\',serif;font-weight:700;color:#b8402c;font-size:.62em;vertical-align:.18em">日本</span></h1>')
