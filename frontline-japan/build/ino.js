@@ -26,6 +26,22 @@
     const chs = [...txt]; const h = chs.length * fs * (gap || 1.08); let yy = y - h / 2 + fs / 2;
     for (const ch of chs) { c.fillText(ch, x, yy); yy += fs * (gap || 1.08); }
   }
+  function inoContours(M) {
+    if (M._ct !== undefined) return M._ct;
+    const R = M.raw; let src = R.contours; if (typeof src === 'string') src = MAPDATA[src] && MAPDATA[src].contours;
+    if (!src || !src.length) return (M._ct = null);
+    const lv = R.clevels || [...new Set(src.map(a => a[0]))].sort((a, b) => a - b), n = lv.length;
+    const out = lv.map((v, i) => {
+      const t = n > 1 ? i / (n - 1) : 0; // 낮은 산은 녹청, 높은 산은 대자(代赭)로
+      const r = Math.round(118 + (128 - 118) * t), g = Math.round(142 + (100 - 142) * t), b = Math.round(86 + (62 - 86) * t);
+      return { lv: v, path: new Path2D(), fill: `rgba(${r},${g},${b},${(0.13 + 0.05 * t).toFixed(3)})` };
+    });
+    for (const a of src) {
+      const L = out[lv.indexOf(a[0])]; if (!L) continue;
+      L.path.moveTo(a[1] / 10, a[2] / 10); for (let k = 3; k < a.length; k += 2) L.path.lineTo(a[k] / 10, a[k + 1] / 10); L.path.closePath();
+    }
+    return (M._ct = out);
+  }
   function drawBaseIno() {
     const M = G.M, R = M.raw, P = TEX.pal, c = cB; c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     const pj = R.proj, D2R = Math.PI / 180;
@@ -65,29 +81,20 @@
     // 5) 땅
     c.save(); c.beginPath(); for (const r of M.land_) ringPath(c, r); c.clip();
     c.fillStyle = pat; c.save(); c.translate(V.ox % 256, V.oy % 256); c.fillRect(-256, -256, V.w + 512, V.h + 512); c.restore();
-    c.globalAlpha = 0.78; c.imageSmoothingEnabled = true; c.drawImage(TEX.terr, V.ox, V.oy, M.gw * M.cs * V.s, M.gh * M.cs * V.s); c.globalAlpha = 1;
+    c.globalAlpha = 0.5; c.imageSmoothingEnabled = true; c.drawImage(TEX.terr, V.ox, V.oy, M.gw * M.cs * V.s, M.gh * M.cs * V.s); c.globalAlpha = 1;
     // 이웃 나라 땅: 측량하지 않은 곳이라 비워 둔다
     if (M.neutral_.length) { c.fillStyle = 'rgba(236,228,206,.92)'; c.beginPath(); for (const r of M.neutral_) ringPath(c, r); c.fill(); }
-    // 산: 녹청 물감으로 칠한 봉우리
-    const cpx = M.cs * V.s; if (cpx >= 2.2) {
-      const step = cpx < 4 ? 2 : 1;
-      const [x0, y0] = toW(0, 0), [x1, y1] = toW(V.w, V.h);
-      const gx0 = Math.max(0, Math.floor(x0 / M.cs) - 1), gy0 = Math.max(0, Math.floor(y0 / M.cs) - 1), gx1 = Math.min(M.gw - 1, Math.ceil(x1 / M.cs) + 1), gy1 = Math.min(M.gh - 1, Math.ceil(y1 / M.cs) + 2);
-      for (let gy = gy0; gy <= gy1; gy += step) for (let gx = gx0 + ((gy / step) & 1 ? 1 : 0) * (step - 1); gx <= gx1; gx += step) {
-        const i = gy * M.gw + gx, g = M.grid[i]; if (g & SIM.F_WATER || M.reg[i]) continue; const t = g & 7;
-        if (t !== 3 && t !== 4 && t !== 7 && !(t === 1 && inoHash(i) > 0.55)) continue;
-        const hj = inoHash(i), hj2 = inoHash(i + 7919);
-        const sx = (gx + 0.5 + (hj - 0.5) * 0.5) * M.cs * V.s + V.ox, sy = (gy + 0.8 + (hj2 - 0.5) * 0.3) * M.cs * V.s + V.oy;
-        const big = t === 4 || t === 7, w = cpx * step * (big ? 1.45 : t === 1 ? 0.7 : 1.15) * (0.85 + hj * 0.3), h = w * (big ? 0.62 : t === 1 ? 0.3 : 0.42);
-        c.beginPath(); c.moveTo(sx - w / 2, sy);
-        c.bezierCurveTo(sx - w * 0.32, sy - h * 0.25, sx - w * 0.14, sy - h, sx + (hj - 0.5) * w * 0.1, sy - h);
-        c.bezierCurveTo(sx + w * 0.14, sy - h, sx + w * 0.32, sy - h * 0.25, sx + w / 2, sy); c.closePath();
-        c.fillStyle = big ? (t === 7 ? 'rgba(112,128,96,.92)' : 'rgba(126,148,98,.9)') : t === 1 ? 'rgba(150,168,108,.55)' : 'rgba(156,170,110,.82)'; c.fill();
-        if (cpx * step > 5) { c.beginPath(); c.moveTo(sx + (hj - 0.5) * w * 0.1, sy - h); c.bezierCurveTo(sx + w * 0.14, sy - h, sx + w * 0.32, sy - h * 0.25, sx + w / 2, sy); c.lineTo(sx + w * 0.05, sy); c.closePath(); c.fillStyle = 'rgba(60,72,40,.16)'; c.fill(); }
-        c.strokeStyle = big ? 'rgba(62,70,40,.75)' : 'rgba(80,90,50,.5)'; c.lineWidth = big ? 0.9 : 0.7;
-        c.beginPath(); c.moveTo(sx - w / 2, sy); c.bezierCurveTo(sx - w * 0.32, sy - h * 0.25, sx - w * 0.14, sy - h, sx + (hj - 0.5) * w * 0.1, sy - h); c.bezierCurveTo(sx + w * 0.14, sy - h, sx + w * 0.32, sy - h * 0.25, sx + w / 2, sy); c.stroke();
-        if (t === 7 && cpx > 5) { c.fillStyle = 'rgba(250,248,240,.85)'; c.beginPath(); c.moveTo(sx - w * 0.12, sy - h * 0.78); c.quadraticCurveTo(sx, sy - h * 1.02, sx + w * 0.12, sy - h * 0.78); c.closePath(); c.fill(); }
-      }
+    // 산: 등고선. 높이마다 닫힌 고리를 겹쳐 칠해(층별 채색) 높을수록 짙고, 고리마다 먹선을 긋는다
+    const CT = inoContours(M);
+    if (CT) {
+      c.setTransform(V.dpr * V.s, 0, 0, V.dpr * V.s, V.dpr * V.ox, V.dpr * V.oy);
+      CT.forEach((L, i) => { c.fillStyle = L.fill; c.fill(L.path, 'evenodd'); });
+      c.lineJoin = 'round';
+      CT.forEach((L, i) => {
+        const idx = i % 2 === 1; c.strokeStyle = idx ? 'rgba(98,70,40,.62)' : 'rgba(112,86,52,.42)';
+        c.lineWidth = (idx ? 1.0 : 0.6) * clamp(Math.sqrt(V.s), 0.8, 1.5) / V.s; c.stroke(L.path);
+      });
+      c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     }
     c.restore();
     // 6) 호수·해안선
@@ -116,6 +123,15 @@
       const [sx, sy] = toS(x, y), rr = r * V.s; if (rr < 3) continue;
       c.strokeStyle = 'rgba(45,40,32,.85)'; c.lineWidth = clamp(V.s * 0.9, 1.2, 2.6); c.beginPath(); c.arc(sx, sy, rr, 0, 6.283); c.stroke();
       c.beginPath(); for (let q = 0; q < 24; q++) { const a = q * Math.PI / 12; c.moveTo(sx + Math.cos(a) * rr, sy + Math.sin(a) * rr); c.lineTo(sx + Math.cos(a) * (rr + 4), sy + Math.sin(a) * (rr + 4)); } c.stroke();
+    }
+    // 9c) 이름난 산: 꼭대기 ▲와 한자 이름
+    if (R.peaks && V.s > (M.cs > 5 ? 0.55 : 0.9)) {
+      const fs = clamp(10.5 * Math.sqrt(V.s), 10, 15); c.font = `600 ${fs}px ${MINCHO}`; c.textAlign = 'left'; c.textBaseline = 'middle';
+      for (const [nm, x, y] of R.peaks) {
+        const [sx, sy] = toS(x, y); if (sx < -40 || sy < -20 || sx > V.w + 40 || sy > V.h + 20) continue; const t = clamp(3.2 * Math.sqrt(V.s), 3, 5.5);
+        c.fillStyle = 'rgba(70,48,28,.9)'; c.beginPath(); c.moveTo(sx, sy - t); c.lineTo(sx + t * 0.95, sy + t * 0.6); c.lineTo(sx - t * 0.95, sy + t * 0.6); c.closePath(); c.fill();
+        c.lineWidth = 2.4; c.strokeStyle = 'rgba(240,232,210,.8)'; c.strokeText(nm, sx + t + 3, sy); c.fillStyle = 'rgba(70,48,28,.92)'; c.fillText(nm, sx + t + 3, sy);
+      }
     }
     // 10) 천측점 ☆
     if (V.s > 0.5) {

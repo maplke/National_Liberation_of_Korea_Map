@@ -193,6 +193,76 @@ def dem_rivers(pr, land_polys, lake_polys, res, A1, A2):
         return lines
     return trace(A1), trace(A2), acc.reshape(h, w), m
 
+# ---------------------------------------------------------------- 고도 격자 (등고선·길 찾기용)
+def elev_grid(pr, land_polys, lake_polys, res):
+    from scipy import ndimage
+    w, h = int(pr.W / res) + 1, int(pr.H / res) + 1
+    m = np.asarray(raster(land_polys, w, h, 1 / res)) > 0
+    lk = np.asarray(raster(lake_polys, w, h, 1 / res)) > 0 if lake_polys else np.zeros_like(m)
+    ys, xs = np.mgrid[0:h, 0:w]
+    lon, lat = pr.L((xs + 0.5) * res, (ys + 0.5) * res)
+    el = np.maximum(DEM.sample(lon, lat).astype(np.float64), 0)
+    el = ndimage.gaussian_filter(el, 0.8)
+    return el, m, lk
+
+def contours(el, m, lk, res, levels, tol, min_len):
+    """등고선: 땅 위 고도를 levels마다 닫힌 고리로. [고도, x0*10, y0*10, …]"""
+    from skimage import measure
+    e = np.where(m & ~lk, el, -300.0)
+    e = np.pad(e, 1, constant_values=-300.0)
+    out, nv = [], 0
+    for lv in levels:
+        for cnt in measure.find_contours(e, lv):
+            pts = [((c - 1 + 0.5) * res, (r - 1 + 0.5) * res) for r, c in cnt]
+            if len(pts) < 4: continue
+            ls = LineString(pts)
+            if ls.length < min_len: continue
+            ls = ls.simplify(tol)
+            co = list(ls.coords)
+            if len(co) < 4: continue
+            co = chaikin(co, 1)
+            out.append([lv] + [int(round(v * 10)) for pt in co for v in pt]); nv += len(co)
+    return out, nv
+
+class Router:
+    """고개와 골짜기를 따라 길을 낸다: 경사가 급할수록, 높을수록 비싸고 물은 아주 비싸다(해협만 건넌다)"""
+    def __init__(self, el, m, lk, res, slope_k):
+        gy, gx = np.gradient(el, res)            # m/km
+        s = np.hypot(gx, gy)
+        cost = 1 + (s / slope_k) ** 2 + el / 900.0
+        cost = np.minimum(cost, 40)
+        cost[~m | lk] = 300                  # 물: 해협처럼 다른 길이 없을 때만 건넌다
+        self.cost, self.res, self.m = cost, res, m & ~lk
+        self.h, self.w = cost.shape
+    def cell(self, x, y): return min(self.h - 1, max(0, int(y / self.res))), min(self.w - 1, max(0, int(x / self.res)))
+    def snap(self, rc):
+        r, c = rc
+        if self.m[r, c]: return rc
+        for d in range(1, 12):
+            ys, xs = np.mgrid[max(0, r - d):min(self.h, r + d + 1), max(0, c - d):min(self.w, c + d + 1)]
+            ok = self.m[ys, xs]
+            if ok.any():
+                k = np.argmin(np.where(ok, (ys - r) ** 2 + (xs - c) ** 2, 1e9)); return int(ys.ravel()[k]), int(xs.ravel()[k])
+        return rc
+    def route(self, a, b):
+        from skimage.graph import MCP_Geometric
+        ra, rb = self.snap(self.cell(*a)), self.snap(self.cell(*b))
+        D = math.hypot(*(np.subtract(ra, rb)))
+        mg = int(max(12 / self.res, D * 0.4)) + 2
+        r0, r1 = max(0, min(ra[0], rb[0]) - mg), min(self.h, max(ra[0], rb[0]) + mg + 1)
+        c0, c1 = max(0, min(ra[1], rb[1]) - mg), min(self.w, max(ra[1], rb[1]) + mg + 1)
+        mcp = MCP_Geometric(self.cost[r0:r1, c0:c1])
+        mcp.find_costs([(ra[0] - r0, ra[1] - c0)], [(rb[0] - r0, rb[1] - c0)])
+        path = mcp.traceback((rb[0] - r0, rb[1] - c0))
+        return [((c + c0 + 0.5) * self.res, (r + r0 + 0.5) * self.res) for r, c in path]
+    def line(self, pts, tol):
+        out = [pts[0]]
+        for a, b in zip(pts[:-1], pts[1:]):
+            seg = self.route(a, b)
+            out += seg[1:-1] + [b]
+        co = list(LineString(out).simplify(tol).coords)
+        return chaikin(co, 2)
+
 # ---------------------------------------------------------------- 지도 하나 만들기
 def build(cfg):
     mid = cfg['id']; print(f'== {mid}', flush=True)
@@ -276,10 +346,15 @@ def build(cfg):
         stamp_line(ln, F_RIVER, cs / 2)
     # 길·철도
     proj_pts = lambda pts: [tuple(float(v) for v in pr.P(lo, la)) for lo, la in pts]
-    roads = [(c, proj_pts(p)) for c, p in cfg['roads']]
+    eg, em, elk = elev_grid(pr, polys_of(jp), polys_of(lake_u), cfg['cres'])
+    cont, nv = contours(eg, em, elk, cfg['cres'], cfg['levels'], cfg['cres'] * 0.45, cfg['cres'] * 6)
+    print('  등고선', len(cont), '고리', nv, '점', flush=True)
+    rt_road, rt_rail = Router(eg, em, elk, cfg['cres'], 70), Router(eg, em, elk, cfg['cres'], 28)
+    roads = [(c, rt_road.line(proj_pts(p), cfg['cres'] * 0.6)) for c, p in cfg['roads']]
     for c, p in roads: stamp_line(p, F_ROAD)
-    rails = [proj_pts(p) for p in cfg.get('rails', [])]
+    rails = [rt_rail.line(proj_pts(p), cfg['cres'] * 0.6) for p in cfg.get('rails', [])]
     for p in rails: stamp_line(p, F_RAIL)
+    peaks = [[nm] + [round(float(v), 1) for v in pr.P(lo, la)] for nm, lo, la in D.PEAKS if box(*cfg['bbox']).contains(box(lo, la, lo, la))]
     # 성곽: 반경 안의 칸에 요새 표시 (시나리오의 fortSide 쪽이 지킬 때 방어 보너스)
     fort_rings = []
     for lo, la, rk in cfg.get('forts', []):
@@ -339,6 +414,7 @@ def build(cfg):
         'regions': {}, 'ctry': b64(ctry), 'ctryCodes': codes, 'grid': b64(grid), 'reg': b64(reg),
         'land': land_r, 'lakes': lake_r, 'neutral': neu_r, 'rivers': rivers, 'roads': roads_e, 'rails': rails_e,
         'forts': [], 'fortRings': fort_rings, 'cities': cities, 'labels': [],
+        'contours': cont, 'clevels': cfg['levels'], 'peaks': peaks,
         'style': 'ino', 'kanji': kanji, 'castle': castle, 'stars': stars,
         'provinces': [[nm] + P2(lo, la) for nm, lo, la in cfg['provinces']],
         'seas': [[nm] + P2(lo, la) + [ang] for nm, lo, la, ang in cfg['seas']],
@@ -363,10 +439,12 @@ TERR_KY = dict(forest_r=110, forest_e=150, hills_r=230, hills_e=330, mount_r=460
 TITLE_JP = {'t': '大日本沿海輿地全圖', 's': '伊能忠敬 測 · 文政四年 上呈', 'at': None}
 CFGS = [
     dict(id='japan', name='일본 열도 (이노 소도)', bbox=[128.55, 30.95, 146.05, 45.62], cs=8, terr=TERR_JP, ezoWild=True,
+         cres=1.25, levels=[150, 400, 800, 1300, 2000, 2700],
          rres=1.0, A1=600, A2=2600, tol=0.35, minIsland=6,
          roads=D.ROADS_JP, cities=D.CITIES_JP, provinces=D.PROVINCES_JP, seas=D.SEAS_JP, compass=D.COMPASS_JP,
          title=dict(TITLE_JP, at=[142.2, 33.2]), forts=[(139.93, 37.49, 6.5)]),
     dict(id='kyushu', name='규슈 (이노 중도)', bbox=[129.50, 30.95, 132.10, 34.02], cs=3, terr=TERR_KY,
+         cres=0.45, levels=[60, 200, 400, 650, 950, 1300, 1650],
          rres=0.5, A1=120, A2=420, tol=0.15, minIsland=1.5,
          roads=D.ROADS_KY, cities=D.CITIES_KY, provinces=D.PROVINCES_KY, seas=D.SEAS_KY, compass=D.COMPASS_KY,
          title={'t': '大日本沿海輿地全圖', 's': '九州 · 伊能忠敬 測', 'at': [131.85, 31.25]}, forts=[(130.706, 32.806, 4.5)]),
@@ -379,6 +457,7 @@ if __name__ == '__main__':
     # 1945 규슈: 같은 지형에 철도만 더한다
     k45 = dict(CFGS[1]); k45['id'] = 'kyushu45'; k45['name'] = '규슈 (1945)'; k45['rails'] = D.RAILS_KY45; k45['forts'] = []
     out['kyushu45'] = build(k45)
+    out['kyushu45']['contours'] = 'kyushu'   # 같은 땅: 등고선은 규슈 지도 것을 쓴다
     js = 'const MAPDATA = ' + json.dumps(out, ensure_ascii=False, separators=(',', ':')) + ';\n'
     open(OUT, 'w', encoding='utf-8').write(js)
     print('출력', OUT, len(js) // 1024, 'KB')
