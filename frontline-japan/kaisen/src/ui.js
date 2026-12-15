@@ -471,7 +471,7 @@
     UI.modalDismiss = false;
     openModal(`<div class="sub2">${fmtDT(G.t)} · ${TERR[B.terr] || ''}${B.pass ? ' · 길목' : ''}</div><h1>${esc(B.nm)}</h1>
       <p>${own.map(a => esc(a.ldr)).join(' · ')} <b>${fmtMen(men(own))}</b> 대 ${foe.map(a => esc(a.ldr)).join(' · ')} <b>${roughMen(men(foe))}</b></p>
-      <p class="sub2">직접 지휘하면 전장이 펼쳐지고, 부대를 배치해 사격·돌격·측면 공격을 지휘합니다. 자동이면 전역 지도에서 시간 단위로 싸움이 이어집니다. 회전 정보 창의 [직접 지휘]로 나중에 들어갈 수도 있습니다.</p>
+      <p class="sub2">직접 지휘하면 전장이 펼쳐지고, 부대를 배치하고 전선·방어선·공세를 지휘합니다. 자동이면 전역 지도에서 시간 단위로 싸움이 이어집니다. 회전 정보 창의 [직접 지휘]로 나중에 들어갈 수도 있습니다.</p>
       <div class="row"><button class="btn" data-m="never">앞으로 묻지 않기</button><button class="btn" data-m="auto">자동으로</button><button class="btn pri" data-m="tac">직접 지휘</button></div>`,
       m => { closeModal(); if (m === 'tac') openTac(B); else if (m === 'never') { UI.tacAsk = false; UI.leftDirty = true; note('회전이 벌어져도 묻지 않습니다. 회전 정보 창에서 직접 지휘할 수 있습니다'); } });
   }
@@ -686,7 +686,7 @@
         if (G.player === s && L.some(a => cmdOK(a) && a.inPl < 0) && !B.over) h += `<div class="row" style="display:flex;gap:6px;margin-top:6px"><button class="btn" data-wd="all">모두 퇴각</button></div>`;
         h += '</div>';
       }
-      if (tacOK(B)) h += `<div class="blk"><button class="btn pri" data-tac="${B.id}" style="width:100%">직접 지휘 (전장 펼치기)</button><div class="sub" style="margin-top:6px;font-size:11.5px">부대를 배치하고 사격·돌격·측면 공격을 직접 지휘합니다.</div></div>`;
+      if (tacOK(B)) h += `<div class="blk"><button class="btn pri" data-tac="${B.id}" style="width:100%">직접 지휘 (전장 펼치기)</button><div class="sub" style="margin-top:6px;font-size:11.5px">부대를 배치하고 전선을 그어 직접 지휘합니다.</div></div>`;
       if (B.log.length) h += `<div class="blk"><h3>경과</h3><div class="log">${B.log.slice(-12).reverse().map(l => `<div><time>${fmtDT(l.t)}</time>${esc(l.msg)}</div>`).join('')}</div></div>`;
       if (B.over) h += `<div class="blk"><button class="btn pri" data-rep="${B.id}">전투 보고</button></div>`;
     }
@@ -770,12 +770,12 @@
       <tr><td>Shift·Ctrl+클릭</td><td>군세 더하기·빼기</td><td>Shift+끌기</td><td>범위 안 군세 모두 고르기</td></tr>
       <tr><td>Ctrl+A</td><td>성 밖의 내 군세 모두 고르기</td><td>같은 곳 다시 클릭</td><td>겹친 깃발·성 차례로 고르기</td></tr></table>
       <h2>회전</h2><p class="sub2">맞닥뜨린 첫 시간에는 진을 펼칩니다. 처음 두 시간은 철포와 포의 사격이, 그 뒤로는 창·검·기마의 돌격이 승패를 가릅니다. 사기가 무너진 군세는 패주하고, 상대에 기마가 많을수록 추격으로 크게 잃습니다. 회전 중에 다른 곳을 고르면 그쪽으로 물러납니다.</p>
-      <h2>회전 직접 지휘</h2><p class="sub2">아군이 낀 회전이 벌어지면 직접 지휘할지 묻습니다 (회전 정보 창의 [직접 지휘]로도 들어갑니다). 노란 구역에 부대를 배치하고 [전투 개시]를 누르십시오.</p><table>
+      <h2>회전 직접 지휘</h2><p class="sub2">아군이 낀 회전이 벌어지면 직접 지휘할지 묻습니다 (회전 정보 창의 [직접 지휘]로도 들어갑니다). 전장은 1칸 50m, 한 걸음이 1분인 작은 전선 사령부입니다. 땅마다 주인이 있고 붉은 선이 전선입니다. 노란 구역에 부대를 배치하고 [전투 개시]를 누르십시오.</p><table>
       <tr><td>클릭 · Shift+클릭</td><td>부대 고르기 · 더하기</td><td>Shift+끌기</td><td>범위 고르기</td></tr>
-      <tr><td>우클릭</td><td>이동 (적이면 공격)</td><td>우클릭 끌기</td><td>그은 선을 따라 횡대</td></tr>
-      <tr><td>R</td><td>달리기 (기마는 돌격)</td><td>H</td><td>멈춤</td></tr>
-      <tr><td>F</td><td>적을 향해 횡대</td><td>Space · 1–4</td><td>멈춤 · 속도</td></tr></table>
-      <p class="sub2">측면은 1.5배, 배후는 2.2배로 치고 사기도 크게 꺾습니다. 기마 돌격은 강하지만 정면의 창대에는 막힙니다. 높은 곳, 숲과 마을은 지키는 쪽을 돕고, 강은 여울로만 제대로 건넙니다. 본진(대장기)이 가까우면 사기가 잘 버티고, 본진이 무너지면 그 군세 전체가 흔들립니다. 휴대폰에서는 부대를 누른 뒤 땅이나 적을 누르면 명령합니다.</p>
+      <tr><td>우클릭</td><td>이동 (적이면 공격)</td><td>우클릭 끌기</td><td>그은 선에 늘어서기</td></tr>
+      <tr><td>L</td><td>선 긋기 모드</td><td>H</td><td>멈춤 (그 자리 지키기)</td></tr>
+      <tr><td>F</td><td>고른 부대로 화면 옮기기</td><td>Space · 1–4</td><td>멈춤 · 속도 (1·2·4·8배)</td></tr></table>
+      <p class="sub2"><b>편제</b> 창에서 군·진(좌익·우익·기마대·포대)을 골라 <b>방어선</b>(선을 그으면 그 선을 지킴), <b>공세</b>(목표를 찍으면 그쪽으로 밀고 나감), <b>AI에 맡기기</b>를 걸 수 있습니다. 싸움은 기세(조직력)가 먼저 꺾이는 쪽이 물러나는 방식이며, 철포·포는 시야가 트인 곳으로 멀리서 쏩니다. 기마는 달려 들어가면 돌격이 붙고, 적 땅으로 들어간 측면·포위 공격은 더 아픕니다. 높은 곳, 숲과 마을은 지키는 쪽을 돕고, 강은 여울로만 제대로 건넙니다. 본진(대장기) 곁의 부대는 강해지고, 본진이 무너지면 군세 전체가 흔들립니다. 보급선(아군 쪽 끝)에서 끊긴 부대는 점점 지치다 항복합니다. 해가 지면 요지를 더 많이 쥔 쪽이 이깁니다. 휴대폰에서는 부대를 누른 뒤 땅이나 적을 누르면 명령합니다.</p>
       <h2>깃발 표식</h2><p class="sub2"><b>待</b> 아직 명령을 따르지 않음 · <b>?</b> 마음이 흔들리는 장수 · <b>糧</b> 병량이 떨어짐 · <b>急</b> 강행군. 깃발 아래 숫자는 병력입니다 (적은 대략).</p>
       <div class="row"><button class="btn pri" data-m="ok">닫기</button></div>`, () => { closeModal(); setPaused(was); });
   }

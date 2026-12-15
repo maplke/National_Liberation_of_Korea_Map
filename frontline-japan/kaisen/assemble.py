@@ -25,11 +25,19 @@ mapdata = 'const MAPDATA = ' + json.dumps(data, ensure_ascii=False, separators=(
 ino = (HERE.parent / 'build' / 'ino.js').read_text(encoding='utf-8')
 ui = (SRC / 'ui.js').read_text(encoding='utf-8').replace('/*INO*/', ino)
 scen = '\n'.join((SRC / f).read_text(encoding='utf-8') for f in ('scen_sekigahara.js', 'scen_boshin.js', 'scen_seinan.js'))
+
+
+def fl_bundle():
+    """회전 전장: 「전선 사령부」 엔진·AI·작전 지시 (src/fl) 를 FL 하나로 묶는다. 전역 엔진은 CSIM 으로 받는다"""
+    body = '\n'.join((SRC / 'fl' / f).read_text(encoding='utf-8') for f in ('engine.js', 'ai.js', 'ops.js', 'battle.js'))
+    return '/* ===== fl (전선 사령부 엔진 · 회전) ===== */\nconst FL = ((CSIM) => {\n' + body + '\nreturn BAT;\n})(SIM);'
+
+
 parts = {
     '/*MAPDATA*/': mapdata,
     '/*ENGINE*/': (SRC / 'engine.js').read_text(encoding='utf-8'),
     '/*AI*/': (SRC / 'ai.js').read_text(encoding='utf-8'),
-    '/*TAC*/': (SRC / 'tactic.js').read_text(encoding='utf-8') + '\n' + (SRC / 'tacui.js').read_text(encoding='utf-8'),
+    '/*TAC*/': fl_bundle() + '\n' + (SRC / 'fbui.js').read_text(encoding='utf-8'),
     '/*SCEN*/': scen,
     '/*UI*/': ui,
 }
