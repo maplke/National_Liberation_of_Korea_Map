@@ -5,7 +5,7 @@
    ============================================================ */
 (() => {
   const D = 24;
-  const byTag = (G, t) => G.armies.find(a => a.tag === t && !a.dead);
+  const byTag = (G, t) => G.armies.find(a => !a.dead && (a.tag === t || (a.gens && a.gens.some(g => g.tag === t))));
   const own = (G, k) => G.PL[k] && G.PL[k].side;
   const NORTH = ['sendai', 'yonezawa', 'nagaoka', 'nihonmatsu', 'morioka', 'akita', 'sendai2'];
   const spawn = (G, d, msg) => { const a = SIM.addArmy(G, d); if (a && msg) SIM.say(G, msg, { kind: 'event', side: d.side, x: a.x, y: a.y }); return a; };
@@ -38,6 +38,7 @@
       ['구보타', 'castle', 2, 2, 2, 40], ['모리오카', 'castle', 2, 3, 2, 40],
       ['나가오카', 'castle', 2, 3, 4, 40], ['오지야', 'town', 2, 0, 1], ['가시와자키', 'town', 2, 0, 1], ['니가타', 'port', 2, 0, 3], ['시바타', 'castle', 2, 2, 1, 30],
     ],
+    subs: { aizuK: [['히지카타 도시조', 5, '誠']], nagaoka: [['야마모토 다테와키', 3, '山']] },
     armies: [
       // ---------- 신정부군 ----------
       { side: 1, tag: 'toba', nm: '사쓰마 번병 (도바)', ldr: '이지치 마사하루', mon: '薩', sk: 4, men: 2400, mix: 'rifle', q: 1.4, mor: 92, ent: 0.8, at: [135.745, 34.955] },

@@ -341,7 +341,7 @@
       if (best && SIM.order(G, a, best.v, { ord: 'enter' })) return `가장 가까운 ${best.nm}(으)로 들어갑니다`; return '들어갈 아군 성이 없습니다'; } },
     { k: 'leave', nm: '출성', key: 'O', ok: a => a.inPl >= 0 && a.bat < 0, run: a => { SIM.leavePlace(G, a); return '성을 나섭니다'; } },
     { k: 'assault', nm: '강습', key: 'A', ok: a => a.siege >= 0 && a.st === 'siege' && a.bat < 0, run: a => SIM.assault(G, a) ? `${G.places[a.siege] ? G.places[a.siege].nm : '성'}의 성벽에 오릅니다` : '' },
-    { k: 'split', nm: '분할', key: 'X', ok: a => a.bat < 0 && menOf(a) >= 1200 && a.st !== 'rout' && !isGroup(), run: a => { const b = SIM.split(G, a); return b ? `${fmtMen(menOf(b))}을(를) 떼어 냈습니다` : ''; } },
+    { k: 'split', nm: '편성', key: 'X', ok: a => a.bat < 0 && a.st !== 'rout' && (!isGroup() || reorgPair() !== null), once: true, run: () => { const pr = reorgPair(); if (pr) openReorg(pr[0], pr[1]); else openReorg(selArmy(), null); } },
     { k: 'merge', nm: '합류', key: 'J', ok: a => isGroup() ? groupMergeable() : !!mergeMate(a), once: true, run: () => mergeCmd() },
     { k: 'retreat', nm: '퇴각', key: 'R', ok: a => a.bat >= 0 && a.inPl < 0, run: a => { SIM.withdraw(G, a); return '회전에서 물러나 아군 거점으로 갑니다'; } },
   ];
@@ -371,6 +371,69 @@
       if (last) note(L.length > 1 ? `군세 ${L.length}개: ${C.nm}` : `${L[0].nm}: ${last}`);
     }
     UI.rightDirty = true; UI.leftDirty = true; UI.rightKey = '';
+  }
+
+  /* ---------------- 편성: 병력과 장수 나누기 ---------------- */
+  const mates = a => G.armies.filter(b => b !== a && !b.dead && b.side === a.side && cmdOK(b) && b.bat < 0 && b.st !== 'rout' && b.inPl === a.inPl && hyp(a.x - b.x, a.y - b.y) <= 2.5);
+  function reorgPair() { if (!isGroup()) return null; const L = group().filter(cmdOK); if (L.length !== 2) return null; return mates(L[0]).includes(L[1]) ? [L[0], L[1]] : null; }
+  let RG = null;
+  function openReorg(a, b) {
+    if (!a || !cmdOK(a) || a.bat >= 0 || a.st === 'rout') return;
+    const was = UI.paused; setPaused(true);
+    RG = { a, b, was, uB: {}, gA: a.gens.slice(), gB: b ? b.gens.slice() : [] };
+    resetUnits(b ? "keep" : "half"); UI.modalDismiss = false; renderReorg();
+  }
+  function rgKeys() { const ks = new Set([...Object.keys(RG.a.units), ...Object.keys(RG.b ? RG.b.units : {})]); return [...ks].filter(k => tot(k) >= 1); }
+  const tot = k => (RG.a.units[k] || 0) + (RG.b ? RG.b.units[k] || 0 : 0);
+  function resetUnits(how) {
+    const ks = new Set([...Object.keys(RG.a.units), ...Object.keys(RG.b ? RG.b.units : {})]);
+    for (const k of ks) RG.uB[k] = how === 'keep' ? Math.round(RG.b ? RG.b.units[k] || 0 : 0) : how === 'half' ? Math.floor(tot(k) / 2) : how === 'right' ? Math.round(tot(k)) : 0;
+  }
+  const sumB = () => rgKeys().reduce((t, k) => t + RG.uB[k], 0), sumA = () => rgKeys().reduce((t, k) => t + Math.round(tot(k)) - RG.uB[k], 0);
+  function genRow(g, i, side) {
+    return `<div class="rg-g"><span class="mon" style="background:${col(RG.a.side)};color:#fff;width:22px;height:26px;font-size:13px">${esc(g.mon)}</span><span><b>${esc(g.ldr)}</b> <span class="stars">${stars(g.sk)}</span>${g.hq ? ' <small>본진</small>' : ''}${i === 0 ? ' <small class="lead">지휘</small>' : ''}</span>
+      <span class="rg-act">${i > 0 ? `<button class="btn" data-rgc="${side}:${i}">지휘 맡기기</button>` : ''}<button class="btn" data-rgm="${side}:${i}" title="${side === 'A' ? '오른쪽으로' : '왼쪽으로'}">${side === 'A' ? '→' : '←'}</button></span></div>`;
+  }
+  function renderReorg() {
+    const { a, b } = RG, M = mates(a);
+    const opts = `<option value="0" ${!b ? 'selected' : ''}>새 군세 (떼어 내기)</option>` + M.map(x => `<option value="${x.id}" ${b === x ? 'selected' : ''}>${esc(x.nm)} · ${fmtMen(menOf(x))}</option>`).join('');
+    const rows = rgKeys().map(k => { const T = Math.round(tot(k)); return `<div class="rg-row"><span>${esc((G.ut[k] || { nm: k }).nm)}</span><b data-ra="${k}">${(T - RG.uB[k]).toLocaleString()}</b><input type="range" min="0" max="${T}" step="${T > 2000 ? 50 : 10}" value="${RG.uB[k]}" data-rk="${k}" aria-label="${esc((G.ut[k] || { nm: k }).nm)} 나누기"><b data-rb="${k}">${RG.uB[k].toLocaleString()}</b></div>`; }).join('');
+    openModal(`<h1>군세 편성</h1><p class="sub2" style="margin:2px 0 10px">2.5km 안에 함께 있는 군세끼리 병력과 장수를 나눕니다. 오른쪽을 '새 군세'로 두면 떼어 내어 새 군세를 만듭니다. 맨 위 장수가 지휘관이며, 지휘관의 통솔이 회전의 힘과 사기에 듭니다.</p>
+      <div class="rg-head"><div><b>${esc(a.nm)}</b><div class="sub2"><span id="rgSA">${fmtMen(sumA())}</span>명</div></div><span class="sub2">↔</span><div><select id="rgB">${opts}</select><div class="sub2"><span id="rgSB">${fmtMen(sumB())}</span>명</div></div></div>
+      <h2>병력</h2><div class="rg-q"><button class="btn" data-rgq="left">모두 왼쪽</button><button class="btn" data-rgq="half">반으로</button><button class="btn" data-rgq="right">모두 오른쪽</button>${b ? '<button class="btn" data-rgq="keep">처음대로</button>' : ''}</div>${rows}
+      <h2>장수</h2><div class="rg-gens"><div>${RG.gA.map((g, i) => genRow(g, i, 'A')).join('') || '<p class="sub2">장수 없음 · 부장이 이끕니다</p>'}</div><div>${RG.gB.map((g, i) => genRow(g, i, 'B')).join('') || `<p class="sub2">장수 없음 · ${esc(a.ldr)} 휘하 부장이 이끕니다</p>`}</div></div>
+      <p class="sub2" id="rgWarn" style="color:#9a3020;min-height:1.4em"></p>
+      <div class="row"><button class="btn" data-m="cancel">취소</button><button class="btn pri" data-m="ok">편성</button></div>`, m => { if (m === 'ok') applyReorg(); else { closeModal(); setPaused(RG.was); RG = null; } });
+    const card = $('mcard'); card.classList.add('wide');
+    card.querySelectorAll('[data-rk]').forEach(el => el.addEventListener('input', () => { const k = el.dataset.rk; RG.uB[k] = +el.value; card.querySelector(`[data-ra="${k}"]`).textContent = (Math.round(tot(k)) - RG.uB[k]).toLocaleString(); card.querySelector(`[data-rb="${k}"]`).textContent = RG.uB[k].toLocaleString(); $('rgSA').textContent = fmtMen(sumA()); $('rgSB').textContent = fmtMen(sumB()); warnReorg(); }));
+    $('rgB').addEventListener('change', e => { const id = +e.target.value; const nb = id ? G.A.get(id) : null; RG.gA = RG.a.gens.slice(); RG.b = nb; RG.gB = nb ? nb.gens.slice() : []; resetUnits(nb ? 'keep' : 'half'); renderReorg(); });
+    warnReorg();
+  }
+  function warnReorg() {
+    const A = sumA(), B = sumB(); let w = '';
+    if (!RG.b && B < 1) w = '새 군세에 줄 병력을 오른쪽으로 옮기십시오.';
+    else if ((A > 0 && A < 200) || (B > 0 && B < 200)) w = '한쪽 병력이 200명보다 적으면 군세를 이룰 수 없습니다.';
+    else if (A < 1) w = `${RG.a.nm}의 병력이 모두 옮겨 가 그 군세는 없어집니다.`;
+    else if (RG.b && B < 1) w = `${RG.b.nm}의 병력이 모두 옮겨 가 그 군세는 없어집니다.`;
+    const el = $('rgWarn'); if (el) el.textContent = w; return w;
+  }
+  $('mcard').addEventListener('click', e => {
+    if (!RG || !UI.modal) return;
+    const q = e.target.closest('[data-rgq]'); if (q) { resetUnits(q.dataset.rgq); renderReorg(); return; }
+    const c = e.target.closest('[data-rgc]'); if (c) { const [sd, i] = c.dataset.rgc.split(':'); const L = sd === 'A' ? RG.gA : RG.gB; const [g] = L.splice(+i, 1); L.unshift(g); renderReorg(); return; }
+    const mv = e.target.closest('[data-rgm]'); if (mv) { const [sd, i] = mv.dataset.rgm.split(':'); const [from, to] = sd === 'A' ? [RG.gA, RG.gB] : [RG.gB, RG.gA]; const [g] = from.splice(+i, 1); to.push(g); renderReorg(); }
+  });
+  function applyReorg() {
+    const A = sumA(), B = sumB();
+    if ((!RG.b && B < 1) || (A > 0 && A < 200) || (B > 0 && B < 200)) { warnReorg(); return; }
+    const uB = {}; for (const k of rgKeys()) uB[k] = RG.uB[k];
+    const r = SIM.reorg(G, RG.a, RG.b, uB, RG.gA, RG.gB);
+    closeModal(); setPaused(RG.was); RG = null;
+    if (!r) { note('편성할 수 없습니다 (회전 중이거나 자리가 떨어져 있습니다)'); return; }
+    const live = [r.a, r.b].filter(x => !x.dead);
+    if (live.length === 2) { selectMany(live.map(x => x.id)); note(`편성: ${r.a.nm} ${fmtMen(menOf(r.a))} · ${r.b.nm} ${fmtMen(menOf(r.b))}`); }
+    else { selectArmy(live[0].id); note(`${live[0].nm}(으)로 합쳤습니다 · ${fmtMen(menOf(live[0]))}`); }
+    UI.leftDirty = true;
   }
 
   /* ---------------- 진행 ---------------- */
@@ -542,6 +605,10 @@
       } else {
         h += `<div class="blk"><h3>정탐</h3><dl class="kv"><dt>병력</dt><dd>${roughMen(m)}</dd><dt>상태</dt><dd>${ST[a.st] || a.st}</dd><dt>사기</dt><dd>${a.mor >= 60 ? '높음' : a.mor >= 35 ? '보통' : '낮음'}</dd></dl>${a.waver ? '<div class="note">이 장수는 형세를 살피고 있다는 소문이 있습니다.</div>' : ''}</div>`;
       }
+      if (own || !G.player) {
+        const can = cmdOK(a) && a.bat < 0;
+        h += `<div class="blk"><h3>장수 · ${a.gens.length}</h3>${a.gens.map((g, i) => `<div class="gen"><span class="mon" style="background:${S.c};color:${S.ink};width:22px;height:26px;font-size:13px">${esc(g.mon)}</span><span>${esc(g.ldr)} <span class="stars">${stars(g.sk)}</span>${g.hq ? ' <span class="badge br">본진</span>' : ''}</span>${i === 0 ? '<span class="badge ok">지휘</span>' : can ? `<button class="badge br" data-cmdr="${i}" style="cursor:pointer;background:none">지휘 맡기기</button>` : ''}</div>`).join('')}${can ? `<div class="sub" style="margin-top:6px">[편성]으로 장수와 병력을 떼어 새 군세를 만들거나 곁의 군세와 주고받습니다.</div>` : ''}</div>`;
+      }
       if (own && G.player) {
         let why = '';
         if (lockedA(a)) why = a.lock.why || '아직 움직이지 않습니다.';
@@ -595,6 +662,7 @@
   $('pRb').addEventListener('click', e => {
     const c = e.target.closest('[data-cmd]'); if (c && !c.disabled) { runCmd(c.dataset.cmd); UI.rightKey = ''; renderRight(); return; }
     const gb = e.target.closest('[data-grp]'); if (gb) { selectMany(gb.dataset.grp.split(',').map(Number)); return; }
+    const cm = e.target.closest('[data-cmdr]'); if (cm) { const a = selArmy(); if (a && cmdOK(a)) { const g = a.gens[+cm.dataset.cmdr]; SIM.setCommander(G, a, +cm.dataset.cmdr); note(`${g.ldr}이(가) ${a.nm}을(를) 지휘합니다`); UI.rightKey = ''; UI.leftDirty = true; renderRight(); } return; }
     const pl = e.target.closest('[data-pl]'); if (pl) { selectPlace(+pl.dataset.pl); return; }
     const ps = e.target.closest('[data-pers]'); if (ps) { const a = G.A.get(+ps.dataset.pers); if (a && G.sc.persuade) { const r = G.sc.persuade(G, a); note(r.msg, r.ok ? 'event' : 'info'); UI.rightKey = ''; UI.leftDirty = true; renderRight(); } return; }
     const r = e.target.closest('[data-a]'); if (r) { if (e.shiftKey || e.ctrlKey || e.metaKey) toggleArmy(+r.dataset.a); else selectArmy(+r.dataset.a, !isGroup()); return; }
@@ -615,7 +683,7 @@
 
   /* ---------------- 모달 ---------------- */
   function openModal(html, onClick) { UI.modal = true; $('mcard').innerHTML = html; $('modal').hidden = false; UI.modalClick = onClick; const f = $('mcard').querySelector('.btn.pri'); if (f) f.focus(); }
-  function closeModal() { UI.modal = null; $('modal').hidden = true; UI.modalClick = null; }
+  function closeModal() { UI.modal = null; $('modal').hidden = true; UI.modalClick = null; $('mcard').classList.remove('wide'); }
   $('mcard').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b && UI.modalClick) UI.modalClick(b.dataset.m); });
   $('modal').addEventListener('click', e => { if (e.target === $('modal') && UI.modalDismiss) { closeModal(); } });
   function showReport(B) {
@@ -661,7 +729,7 @@
       <tr><td>M</td><td>이동</td><td>F</td><td>강행군 (빠르지만 피로)</td></tr>
       <tr><td>S</td><td>정지</td><td>E</td><td>진지 구축 (방어 +50%까지)</td></tr>
       <tr><td>I / O</td><td>입성 · 출성</td><td>A</td><td>강습</td></tr>
-      <tr><td>X / J</td><td>분할 · 합류</td><td>R</td><td>회전에서 퇴각</td></tr>
+      <tr><td>X / J</td><td>편성 (병력·장수 나누기) · 합류</td><td>R</td><td>회전에서 퇴각</td></tr>
       <tr><td>Tab</td><td>다음 아군 군세</td><td>Esc</td><td>선택 풀기</td></tr>
       <tr><td>Shift·Ctrl+클릭</td><td>군세 더하기·빼기</td><td>Shift+끌기</td><td>범위 안 군세 모두 고르기</td></tr>
       <tr><td>Ctrl+A</td><td>성 밖의 내 군세 모두 고르기</td><td>같은 곳 다시 클릭</td><td>겹친 깃발·성 차례로 고르기</td></tr></table>

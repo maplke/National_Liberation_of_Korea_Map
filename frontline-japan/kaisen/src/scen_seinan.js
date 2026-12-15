@@ -5,7 +5,7 @@
    ============================================================ */
 (() => {
   const D = 24;
-  const byTag = (G, t) => G.armies.find(a => a.tag === t && !a.dead);
+  const byTag = (G, t) => G.armies.find(a => !a.dead && (a.tag === t || (a.gens && a.gens.some(g => g.tag === t))));
   const own = (G, k) => G.PL[k] && G.PL[k].side;
   const spawn = (G, d) => SIM.addArmy(G, d);
   const gen = (G, side, nm, ldr, men, mix, q, keys) => { const k = keys.find(k => own(G, k) === side); return k ? SIM.addArmy(G, { side, nm, ldr, men, mix, q, at: k, sk: 3 }) : null; };
@@ -33,6 +33,7 @@
       ['미야코노조', 'town', 2, 0, 3], ['고바야시', 'town', 2, 0, 1], ['미야자키', 'town', 2, 0, 3], ['사도와라', 'town', 2, 0, 1], ['다카나베', 'town', 2, 0, 1], ['노베오카', 'town', 2, 0, 3],
       ['에노다케', 'pass', 2, 0, 1], ['마미하라', 'pass', 2, 0, 1], ['오비', 'town', 2, 0, 1], ['가노야', 'town', 2, 0, 1],
     ],
+    subs: { chindai: [['가바야마 스케노리', 3, '樺'], ['고다마 겐타로', 4, '児']], saigo: [['벳푸 신스케', 3, '別'], ['무라타 신파치', 4, '村']] },
     armies: [
       // ---------- 정부군 ----------
       { side: 1, tag: 'chindai', nm: '구마모토 진대', ldr: '다니 다테키', mon: '鎭', sk: 4, men: 3500, mix: 'gov', q: 1.0, at: '구마모토', inPl: true, gar: true, note: '가바야마 스케노리 · 고다마 겐타로 · 경시대 600' },

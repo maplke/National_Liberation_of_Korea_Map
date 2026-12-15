@@ -186,6 +186,9 @@ const SIM = (() => {
       kamon: d.kamon || '', col: d.col || '', men0: 0, bat: -1, dis: 0, routT: 0, tgt: -1, siege: -1, aiT: null, note: d.note || '', tag: d.tag || '', gar: !!d.gar, mon: d.mon || d.ldr ? [...(d.mon || d.ldr || d.nm)][0] : '', hq: !!d.hq, dead: false, killed: 0, fled: 0 };
     if (inPl >= 0) { a.x = G.places[inPl].x; a.y = G.places[inPl].y; }
     a.men0 = menOf(a);
+    // 장수 목록: 맨 앞이 지휘관. 시나리오 태그(사건·승패에 쓰는)는 장수를 따라다닌다
+    a.gens = [{ ldr: a.ldr, sk: a.sk, mon: a.mon, nm: a.nm, hq: a.hq, tag: a.tag }];
+    for (const [ldr, sk, mon] of (d.sub || (G.sc.subs && d.tag && G.sc.subs[d.tag]) || [])) a.gens.push({ ldr, sk, mon: mon || [...ldr][0], nm: ldr.split(' ')[0] + ' 군', hq: false, tag: '' });
     G.armies.push(a); G.A.set(a.id, a);
     if (G.started) G.sides[a.side].men0 += a.men0;
     return a;
@@ -234,12 +237,55 @@ const SIM = (() => {
     a.inPl = p.id; a.st = 'garrison'; a.path = null; a.prog = 0; a.v = p.v; a.x = p.x; a.y = p.y; a.ord = 'hold'; a.siege = -1; return true;
   }
   function leavePlace(G, a) { if (a.inPl < 0) return; a.inPl = -1; a.st = 'idle'; }
+  // 지휘관을 바꾼다 (장수 목록의 i 번째를 맨 앞으로)
+  function applyCmd(a) {
+    if (!a.gens || !a.gens.length) return; const g = a.gens[0];
+    a.ldr = g.ldr; a.sk = g.sk; a.mon = g.mon; a.nm = g.nm; a.hq = a.gens.some(x => x.hq);
+    const t = a.gens.find(x => x.tag); a.tag = t ? t.tag : '';
+  }
+  function setCommander(G, a, i) { if (!a.gens || i <= 0 || i >= a.gens.length) return false; const [g] = a.gens.splice(i, 1); a.gens.unshift(g); applyCmd(a); return true; }
+  const genericGen = (o, n) => ({ ldr: o.ldr + ' 휘하 부장', sk: Math.max(1, Math.min(3, o.sk - 1)), mon: o.mon, nm: o.nm.replace(/ 별동대.*$/, '') + ' 별동대' + (n > 1 ? ' ' + n : ''), hq: false, tag: '', gen: true });
+  // 재편성: a 와 b(없으면 새 군세) 사이에 병력과 장수를 나눈다.
+  // uB: b 쪽이 가질 병종별 수, gA·gB: 각 쪽 장수 목록 (맨 앞이 지휘관)
+  function reorg(G, a, b, uB, gA, gB) {
+    if (a.dead || a.bat >= 0 || a.st === 'rout' || (b && (b.dead || b.bat >= 0 || b.st === 'rout' || b.side !== a.side))) return null;
+    if (b && (b.inPl !== a.inPl || hyp(a.x - b.x, a.y - b.y) > 2.5)) return null;
+    const keys = new Set([...Object.keys(a.units), ...Object.keys(b ? b.units : {})]);
+    const tot = {}, nA = {}, nB = {}; let mA = 0, mB = 0;
+    for (const k of keys) { tot[k] = (a.units[k] || 0) + (b ? b.units[k] || 0 : 0); nB[k] = clamp(Math.round(uB[k] || 0), 0, Math.round(tot[k])); nA[k] = Math.max(0, tot[k] - nB[k]); mA += nA[k]; mB += nB[k]; }
+    const oldA = menOf(a), oldB = b ? menOf(b) : 0;
+    if (!b && mB < 1) return null;
+    // 새 군세
+    let nb = b;
+    if (!nb) {
+      nb = Object.assign({}, a, { id: G.nid++, units: {}, path: null, prog: 0, dest: -1, ord: 'hold', st: a.inPl >= 0 ? 'garrison' : 'idle', aiT: null, tgtA: 0, tgt: -1, siege: a.siege, lock: null, passive: false, waver: null, fixed: false, gar: false, men0: 0, gens: [], killed: 0, fled: 0, merged: 0, resting: false, aiHold: false });
+      G.armies.push(nb); G.A.set(nb.id, nb);
+    }
+    // 머무른 병력과 넘어온 병력으로 능력치를 섞는다
+    const F = ['q', 'mor', 'food', 'fat', 'ent'], snap = x => { const o = { men0: x.men0 }; for (const f of F) o[f] = x[f]; return o; };
+    const sA = snap(a), sB = b ? snap(b) : sA;
+    const mix = (x, xs, xOld, xUnits, os, oOld, newU) => {
+      let kept = 0, inn = 0; for (const k of keys) { const o = xUnits[k] || 0; kept += Math.min(o, newU[k]); inn += Math.max(0, newU[k] - o); }
+      const t = kept + inn; if (t <= 0) return;
+      for (const f of F) x[f] = (xs[f] * kept + os[f] * inn) / t;
+      x.men0 = kept * (xOld ? xs.men0 / xOld : 1) + inn * (oOld ? os.men0 / oOld : 1);
+    };
+    if (b) mix(b, sB, oldB, b.units, sA, oldA, nB); else nb.men0 = mB * (oldA ? sA.men0 / oldA : 1);
+    mix(a, sA, oldA, a.units, sB, oldB, nA);
+    a.units = nA; nb.units = nB;
+    a.gens = gA.slice(); nb.gens = gB.slice();
+    // 병력이 없는 쪽은 사라지고 장수는 남은 쪽으로
+    for (const [x, y, m] of [[a, nb, mA], [nb, a, mB]]) if (m < 1) { y.gens = y.gens.concat(x.gens.filter(g => !g.gen)); x.gens = []; x.units = {}; x.dead = true; x.merged = y.id; }
+    for (const [x, y] of [[a, nb], [nb, a]]) if (!x.dead && !x.gens.length) x.gens = [genericGen(y.gens[0] || { ldr: y.ldr, sk: y.sk, mon: y.mon, nm: y.nm }, G.armies.filter(z => !z.dead && z.side === x.side && /별동대/.test(z.nm)).length)];
+    applyCmd(a); applyCmd(nb);
+    return { a, b: nb };
+  }
+  // 반으로 나누기 (빠른 분할): 부장이 있으면 둘째 장수가 이끈다
   function split(G, a) {
     const m = menOf(a); if (m < 1200 || a.bat >= 0) return null;
-    const u2 = {}; for (const k in a.units) { const h = Math.floor(a.units[k] / 2); u2[k] = h; a.units[k] -= h; }
-    const b = Object.assign({}, a, { id: G.nid++, units: u2, path: null, prog: 0, dest: -1, ord: 'hold', st: a.inPl >= 0 ? 'garrison' : 'idle', nm: a.nm + ' 별동대', ldr: a.ldr + ' 휘하', sk: Math.max(1, a.sk - 1), hq: false, men0: 0, aiT: null });
-    b.men0 = menOf(b); a.men0 = Math.max(1, a.men0 - b.men0);
-    G.armies.push(b); G.A.set(b.id, b); return b;
+    const uB = {}; for (const k in a.units) uB[k] = Math.floor(a.units[k] / 2);
+    const gA = a.gens.slice(), gB = gA.length > 1 ? [gA.splice(1, 1)[0]] : [];
+    const r = reorg(G, a, null, uB, gA, gB); return r ? r.b : null;
   }
   function merge(G, a, b) {
     if (a.side !== b.side || a.dead || b.dead || a.bat >= 0 || b.bat >= 0) return false;
@@ -247,8 +293,11 @@ const SIM = (() => {
     const ma = menOf(a), mb = menOf(b);
     for (const k in b.units) a.units[k] = (a.units[k] || 0) + b.units[k];
     a.q = (a.q * ma + b.q * mb) / (ma + mb); a.mor = (a.mor * ma + b.mor * mb) / (ma + mb); a.food = (a.food * ma + b.food * mb) / (ma + mb); a.fat = Math.max(a.fat, b.fat);
-    if (b.sk > a.sk || b.hq) { a.ldr = b.ldr; a.sk = b.sk; a.nm = b.nm; a.hq = a.hq || b.hq; a.mon = b.mon; }
-    a.men0 += b.men0; b.dead = true; b.units = {}; b.merged = a.id; return true;
+    // 더 나은 장수가 지휘를 맡는다 (본진 장수가 우선)
+    const ga = a.gens[0], gb = b.gens[0];
+    a.gens = a.gens.concat(b.gens.filter(g => !g.gen || !a.gens.length));
+    if (gb && !gb.gen && (gb.hq && !ga.hq || (!ga.hq && gb.sk > ga.sk) || ga.gen)) setCommander(G, a, a.gens.indexOf(gb)); else applyCmd(a);
+    a.men0 += b.men0; b.dead = true; b.units = {}; b.gens = []; b.merged = a.id; return true;
   }
 
   /* ---------------- 이동 ---------------- */
@@ -422,7 +471,11 @@ const SIM = (() => {
   function destroy(G, a, why) {
     if (a.dead) return; a.dead = true; a.deadT = G.t; G.sides[a.side].lost += menOf(a); a.units = {};
     say(G, `${a.nm} (${a.ldr}) ${why}`, { side: a.side, kind: 'loss', x: a.x, y: a.y });
-    if (G.sc.onDestroy) G.sc.onDestroy(G, a);
+    if (G.sc.onDestroy) {
+      const tags = (a.gens || []).map(g => g.tag).filter(Boolean); const keep = a.tag;
+      if (!tags.length) G.sc.onDestroy(G, a); else for (const t of tags) { a.tag = t; G.sc.onDestroy(G, a); }
+      a.tag = keep;
+    }
   }
   // 가장 가까운 아군 거점으로 물러난다 (적이 가까운 꼭짓점은 피한다)
   function retreatTo(G, a, pref) {
@@ -642,6 +695,6 @@ const SIM = (() => {
 
   return { clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
     say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
-    vpOf, sideMen, supply, step, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
+    vpOf, sideMen, supply, step, reorg, setCommander, applyCmd, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
 })();
 if (typeof module !== 'undefined') module.exports = { SIM, SCEN };
