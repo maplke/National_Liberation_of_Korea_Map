@@ -77,6 +77,13 @@
   const battleOf = id => G.battles.find(B => B.id === id) || G.done.find(B => B.id === id) || null;
   const where = (x, y) => { const p = SIM.nearPlace(G, x, y, 10); if (p) return p.nm + ' 부근'; let best = null, bd = 18; for (const c of G.M.cities) { const d = hyp(c.x - x, c.y - y); if (d < bd) { bd = d; best = c; } } return best ? best.nm + ' 부근' : '들판'; };
   function stars(n) { return '★'.repeat(Math.max(0, n)) + '☆'.repeat(Math.max(0, 5 - n)); }
+  // 무장 능력치 한 줄: 통솔·무용·지략·정치, 성향, 의리, 특기
+  const PERNM = { bold: '용맹', calm: '침착', cautious: '신중', rash: '저돌' };
+  function genLine(g, full) {
+    const o = GEN.of(g.ldr, g.sk), v = (k, n) => `<span class="gv${n >= 80 ? ' hi' : n < 45 ? ' lo' : ''}" title="${k}">${k[0]}<b>${n}</b></span>`;
+    const tr = o.tr.map(k => `<span class="gtr" title="${esc(GEN.TR[k].nm)} — ${esc(GEN.TR[k].d)}">${k}${full ? ' ' + esc(GEN.TR[k].nm) : ''}</span>`).join('');
+    return `<span class="gl">${v('통솔', o.t)}${v('무용', o.w)}${v('지략', o.i)}${v('정치', o.p)}<span class="gper p-${o.per}" title="${esc(GEN.PER[o.per].d)}">${PERNM[o.per]}</span><span class="gloy${o.loy < 35 ? ' lo' : ''}" title="의리: 낮으면 회전에서 형세를 관망하고 이간에 넘어가기 쉽다">의리 ${o.loy}</span>${tr}</span>`;
+  }
   function quality(q) { return q >= 1.3 ? '정예' : q >= 1.1 ? '숙련' : q >= 0.9 ? '보통' : '약졸'; }
   function visibleXY(x, y) {
     if (!G.player) return true;
@@ -391,7 +398,7 @@
   }
   const sumB = () => rgKeys().reduce((t, k) => t + RG.uB[k], 0), sumA = () => rgKeys().reduce((t, k) => t + Math.round(tot(k)) - RG.uB[k], 0);
   function genRow(g, i, side) {
-    return `<div class="rg-g"><span class="mon" style="background:${col(RG.a.side)};color:#fff;width:22px;height:26px;font-size:13px">${esc(g.mon)}</span><span><b>${esc(g.ldr)}</b> <span class="stars">${stars(g.sk)}</span>${g.hq ? ' <small>본진</small>' : ''}${i === 0 ? ' <small class="lead">지휘</small>' : ''}</span>
+    return `<div class="rg-g"><span class="mon" style="background:${col(RG.a.side)};color:#fff;width:22px;height:26px;font-size:13px">${esc(g.mon)}</span><span><b>${esc(g.ldr)}</b>${g.hq ? ' <small>본진</small>' : ''}${i === 0 ? ' <small class="lead">지휘</small>' : ''}<br>${genLine(g)}</span>
       <span class="rg-act">${i > 0 ? `<button class="btn" data-rgc="${side}:${i}">지휘 맡기기</button>` : ''}<button class="btn" data-rgm="${side}:${i}" title="${side === 'A' ? '오른쪽으로' : '왼쪽으로'}">${side === 'A' ? '→' : '←'}</button></span></div>`;
   }
   function renderReorg() {
@@ -629,7 +636,7 @@
       const own = ownView(a.side), S = sideOf(a.side), m = menOf(a), ok = cmdOK(a);
       title = a.nm;
       const stt = a.inPl >= 0 ? `${G.places[a.inPl].nm} 주둔` : a.bat >= 0 ? `회전 중 · ${(battleOf(a.bat) || {}).nm || ''}` : a.st === 'siege' && a.siege >= 0 ? `${G.places[a.siege].nm} 포위` : a.st === 'rout' ? `패주 · ${where(a.x, a.y)}` : a.path ? `행군 · ${where(a.x, a.y)}` : `${a.ord === 'entrench' ? '진지 구축' : '대기'} · ${where(a.x, a.y)}`;
-      h += `<div class="blk"><div class="gh"><div class="mon" style="background:${S.c};color:${S.ink}">${esc(a.mon || '軍')}</div><div><b>${esc(a.ldr)}</b><small>${esc(S.nm)} · <span class="stars" title="통솔 ${a.sk}">${stars(a.sk)}</span></small></div></div><div class="sub" style="margin-top:8px">${esc(stt)}</div></div>`;
+      h += `<div class="blk"><div class="gh"><div class="mon" style="background:${S.c};color:${S.ink}">${esc(a.mon || '軍')}</div><div><b>${esc(a.ldr)}</b><small>${esc(S.nm)} · <span class="stars" title="장수 등급 ${a.sk}">${stars(a.sk)}</span></small></div></div><div style="margin-top:6px">${genLine(a.gens && a.gens[0] ? a.gens[0] : { ldr: a.ldr, sk: a.sk }, true)}</div><div class="sub" style="margin-top:8px">${esc(stt)}</div></div>`;
       if (own || !G.player) {
         const mc = a.mor >= 60 ? 'var(--ok)' : a.mor >= 35 ? 'var(--warn)' : 'var(--bad)';
         h += `<div class="blk"><h3>군세</h3>${meter('병력', m, Math.max(m, a.men0), fmtMen(m), '#c9b48a')}${meter('사기', a.mor, 100, Math.round(a.mor), mc)}${meter('피로', a.fat, 100, Math.round(a.fat), a.fat > 60 ? 'var(--bad)' : '#9d8f74')}${meter('병량', a.food, 15, a.food <= 0 ? '없음' : a.food.toFixed(0) + '일', a.food <= 2 ? 'var(--bad)' : '#9fb07a')}${a.ent > 0.05 ? meter('진지', a.ent, 1, Math.round(a.ent * 100) + '%', '#a8835a') : ''}`;
@@ -638,11 +645,12 @@
         if (a.routN || a.strag > 50) h += `<div class="note" style="margin-top:8px;border-color:#7b3a30">${a.routN ? `최근 패주 ${a.routN}번${a.routN >= 2 ? ' — 한 번 더 무너지면 군세가 흩어집니다' : ''}. ` : ''}${a.strag > 50 ? `흩어진 병사 약 ${fmtMen(a.strag)}명이 보급을 받으며 쉬면 조금씩 돌아옵니다.` : ''}</div>`;
         h += `<div class="ut" style="margin-top:10px">${Object.keys(a.units).filter(k => a.units[k] >= 1).map(k => `<span>${esc((G.ut[k] || { nm: k }).nm)}</span><span>${fmtMen(a.units[k])}</span>`).join('')}</div></div>`;
       } else {
-        h += `<div class="blk"><h3>정탐</h3><dl class="kv"><dt>병력</dt><dd>${roughMen(m)}</dd><dt>상태</dt><dd>${ST[a.st] || a.st}</dd><dt>사기</dt><dd>${a.mor >= 60 ? '높음' : a.mor >= 35 ? '보통' : '낮음'}</dd></dl>${a.waver ? '<div class="note">이 장수는 형세를 살피고 있다는 소문이 있습니다.</div>' : ''}</div>`;
+        h += `<div class="blk"><h3>정탐</h3><dl class="kv"><dt>병력</dt><dd>${roughMen(m)}</dd><dt>상태</dt><dd>${ST[a.st] || a.st}</dd><dt>사기</dt><dd>${a.mor >= 60 ? '높음' : a.mor >= 35 ? '보통' : '낮음'}</dd><dt>장수</dt><dd>${(a.gens || []).length}명</dd></dl>${a.waver ? '<div class="note">이 장수는 형세를 살피고 있다는 소문이 있습니다.</div>' : ''}</div>`;
       }
       if (own || !G.player) {
         const can = cmdOK(a) && a.bat < 0;
-        h += `<div class="blk"><h3>장수 · ${a.gens.length}</h3>${a.gens.map((g, i) => `<div class="gen"><span class="mon" style="background:${S.c};color:${S.ink};width:22px;height:26px;font-size:13px">${esc(g.mon)}</span><span>${esc(g.ldr)} <span class="stars">${stars(g.sk)}</span>${g.hq ? ' <span class="badge br">본진</span>' : ''}</span>${i === 0 ? '<span class="badge ok">지휘</span>' : can ? `<button class="badge br" data-cmdr="${i}" style="cursor:pointer;background:none">지휘 맡기기</button>` : ''}</div>`).join('')}${can ? `<div class="sub" style="margin-top:6px">[편성]으로 장수와 병력을 떼어 새 군세를 만들거나 곁의 군세와 주고받습니다.</div>` : ''}</div>`;
+        const ab = GEN.army(a), lent = ab.tr.filter(k => !ab.own.includes(k));
+        h += `<div class="blk"><h3>장수 · ${a.gens.length}</h3>${lent.length ? `<div class="sub" style="margin:-2px 0 6px">휘하 장수의 특기도 군세 전체에 쓰입니다: ${lent.map(k => `<span class="gtr">${k} ${esc(GEN.TR[k].nm)}</span>`).join(' ')}</div>` : ''}${a.gens.map((g, i) => `<div class="gen"><span class="mon" style="background:${S.c};color:${S.ink};width:22px;height:26px;font-size:13px">${esc(g.mon)}</span><span>${esc(g.ldr)}${g.hq ? ' <span class="badge br">본진</span>' : ''}<br>${genLine(g)}</span>${i === 0 ? '<span class="badge ok">지휘</span>' : can ? `<button class="badge br" data-cmdr="${i}" style="cursor:pointer;background:none">지휘 맡기기</button>` : ''}</div>`).join('')}${can ? `<div class="sub" style="margin-top:6px">지휘관의 통솔은 전투력·사기, 무용은 근접, 지략은 사격·계략, 정치는 현지 조달·병사 수습에 쓰입니다. [편성]으로 장수와 병력을 떼어 새 군세를 만들거나 곁의 군세와 주고받습니다.</div>` : ''}</div>`;
       }
       if (own && G.player) {
         let why = '';
@@ -777,7 +785,13 @@
       <tr><td>우클릭</td><td>이동 (적이면 공격)</td><td>우클릭 끌기</td><td>그은 선에 늘어서기</td></tr>
       <tr><td>L</td><td>선 긋기 모드</td><td>H</td><td>멈춤 (그 자리 지키기)</td></tr>
       <tr><td>F</td><td>고른 부대로 화면 옮기기</td><td>Space · 1–4</td><td>멈춤 · 속도 (1·2·4·8배)</td></tr></table>
-      <p class="sub2"><b>편제</b> 창에서 군·진(좌익·우익·기마대·포대)을 골라 <b>방어선</b>(선을 그으면 그 선을 지킴), <b>공세</b>(목표를 찍으면 그쪽으로 밀고 나감), <b>AI에 맡기기</b>를 걸 수 있습니다. 싸움은 기세(조직력)가 먼저 꺾이는 쪽이 물러나는 방식이며, 철포·포는 시야가 트인 곳으로 멀리서 쏩니다. 기마는 달려 들어가면 돌격이 붙고, 적 땅으로 들어간 측면·포위 공격은 더 아픕니다. 높은 곳, 숲과 마을은 지키는 쪽을 돕고, 강은 여울로만 제대로 건넙니다. 본진(대장기) 곁의 부대는 강해지고, 본진이 무너지면 군세 전체가 흔들립니다. 보급선(아군 쪽 끝)에서 끊긴 부대는 점점 지치다 항복합니다. 해가 지면 요지를 더 많이 쥔 쪽이 이깁니다. 휴대폰에서는 부대를 누른 뒤 땅이나 적을 누르면 명령합니다.</p>
+      <p class="sub2"><b>편제</b> 창에서 군·진(좌익·우익·기마대·포대)을 골라 <b>방어선</b>(선을 그으면 그 선을 지킴), <b>공세</b>(목표를 찍으면 그쪽으로 밀고 나감), <b>AI에 맡기기</b>를 걸 수 있습니다. 싸움은 기세(조직력)가 먼저 꺾이는 쪽이 물러나는 방식이며, 철포·포는 시야가 트인 곳으로 멀리서 쏩니다. 높은 곳, 숲과 마을은 지키는 쪽을 돕고, 강은 여울로만 제대로 건넙니다. 보급선(아군 쪽 끝)에서 끊긴 부대는 점점 지치다 항복합니다. 해가 지면 요지를 더 많이 쥔 쪽이 이깁니다. 휴대폰에서는 부대를 누른 뒤 땅이나 적을 누르면 명령합니다.</p>
+      <h2>총대장과 전령</h2><p class="sub2">플레이어는 총대장 본진에 있습니다. 금빛 점선 원(통솔이 높을수록 넓다) 안의 부대에는 명이 곧바로 닿고, 밖의 부대에는 <b>令</b> 전령이 달려가 거리만큼 늦게 닿습니다 (지략이 높으면 조금 빠름, 동요·공포에 빠진 부대는 더 늦음). 본진 말을 옮겨 지휘 자리를 바꿀 수 있습니다. 본진이 무너지면 전군이 흔들리고 명령이 크게 늦어집니다.</p>
+      <h2>병종</h2><p class="sub2"><b>기마</b>: 세 걸음 넘게 달려 들어가면 돌격 (사격대·포대에 특히 세고, 맞은 적은 기세가 꺾임). 숲·늪·마을에서는 돌격이 안 되고, 물러나는 적을 쫓아 크게 친다. <b>창</b>: 멈춰서 정면을 지키는 창대는 창벽으로 기마 돌격을 막고 되받아친다. <b>철포·소총</b>: 한동안 쏘지 않고 아껴 둔 첫 일제 사격이 세다. 근접에는 약하다. <b>활</b>: 아군 머리 위로 넘겨 쏜다. <b>포</b>: 옮긴 뒤 자리를 잡는 데 몇 분 걸리고, 가까운 적에게는 산탄. 근접에 짓밟힌다. <b>검대·사족</b>: 처음 부딪칠 때 발도 돌격이 세다.</p>
+      <h2>방향·측면·포위</h2><p class="sub2">부대 말 바깥의 작은 삼각이 바라보는 쪽입니다. 옆(60–120°)에서 치면 1.25배, 뒤에서 치면 1.5배이고, 맞는 쪽은 되받아치지 못하고 마음이 크게 흔들립니다. 옆구리를 계속 맞으면 천천히 돌아섭니다. 사방 여덟 방향 중 일곱이 적·험지로 막히면 <b>포위</b>(붉은 고리): 기세가 돌아오지 않고, 버티다 항복하기도 합니다.</p>
+      <h2>심리</h2><p class="sub2">병사들의 마음은 <b>昂</b> 고양 · 평정 · <b>揺</b> 동요 · <b>怯</b> 공포로 바뀝니다. 곁의 아군이 무너지거나, 장수 본진이 꺾이거나, 측면·배후를 맞거나, 포위되면 내려가고, 적이 무너지면 오릅니다. 바탕은 장수의 통솔·성향과 군세의 사기입니다. 고양된 부대는 세고, 공포에 질린 부대는 약해지며 나아가라는 명을 거부하고 끝내 무너집니다.</p>
+      <h2>무장</h2><p class="sub2">무장마다 <b>통솔</b>(전투력·사기·명령 반경), <b>무용</b>(근접), <b>지략</b>(사격·계략·척후·전령), <b>정치</b>(현지 조달·흩어진 병사 수습)와 <b>성향</b>, <b>의리</b>, <b>특기</b>가 있습니다. 날개·기마대·포대는 휘하 부장이 맡고, 부장의 성향대로 움직입니다: <b>저돌</b>·<b>용맹</b>한 부장은 명을 기다리지 않고 덤비기도 하고, <b>신중</b>한 부장은 일찍 질서 있게 물러나며, <b>침착</b>한 부장은 잘 흔들리지 않습니다. 의리가 낮은 장수는 <b>観</b> 형세를 관망하다 유리한 쪽에 가세하거나 떠납니다. 능력치는 이 게임을 위해 매긴 어림입니다.</p>
+      <h2>진형과 계략</h2><p class="sub2">배치 때 편제에서 군마다 진형을 고릅니다: 횡진(기본) · 학익(날개로 감싸기) · 어린(정면 돌파) · 봉시(좁고 깊은 돌격) · 방원(사방 방어) · 안행(사격·측면). 통솔이 높을수록 효과가 큽니다. <b>계략</b>: <b>伏 복병</b>(배치 때 숲·마을 안 부대를 숨김. 들고 일어나 치는 첫 타격이 매우 세다), <b>鼓 고무</b>(본진 둘레 부대의 마음과 기세를 끌어올림, 관망하는 장수를 다잡기도), <b>離 이간</b>(적 군세 하나를 한동안 멈추게 하거나 떠나게 함. 지략 차이와 상대의 의리로 성공률이 정해짐). 적장도 성향과 지략에 따라 진형·복병·계략을 씁니다.</p>
       <h2>깃발 표식</h2><p class="sub2"><b>待</b> 아직 명령을 따르지 않음 · <b>?</b> 마음이 흔들리는 장수 · <b>糧</b> 병량이 떨어짐 · <b>急</b> 강행군. 깃발 아래 숫자는 병력입니다 (적은 대략).</p>
       <div class="row"><button class="btn pri" data-m="ok">닫기</button></div>`, () => { closeModal(); setPaused(was); });
   }

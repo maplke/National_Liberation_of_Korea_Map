@@ -826,7 +826,7 @@ function step(G) {
     let blocker = null, bdist = 1e9;
     const rb = u.st === 'retreat' ? 3 : RBLOCK;
     for (const e of bySide[3 - u.side]) {
-      if (e.st === 'retreat') continue;
+      if (e.st === 'retreat' || (e.hid && u.st === 'retreat')) continue;
       const dn = hyp(e.x - nx, e.y - ny); if (dn > rb) continue;
       const d0 = hyp(e.x - u.x, e.y - u.y); if (dn < d0 && d0 < bdist) { bdist = d0; blocker = e; }
     }
@@ -867,7 +867,7 @@ function step(G) {
       if (d.st === 'retreat') tm *= 1.6;
       const av = TA.atk * (1 - TD.hard * (1 - TA.at));
       const am = sc.atkMul && sc.atkMul[a.side]; dmgD += eff(a) * av * tm * w * (typeof am === 'function' ? am(G.t / 24) : (am || 1)) * (1 + (a.planB > 0 && G.t - a.planT <= 4 ? a.planB : 0)); // 공세 계획 준비 보너스
-      ret.push(w * TD.def * (d.meleeK || 1) * (1 - TA.hard * (1 - TD.at)));
+      ret.push(w * TD.def * (d.meleeK || 1) * (1 - TA.hard * (1 - TD.at)) * (G.btl && G.btl.ret ? G.btl.ret(G, a, d) : 1));
     });
     const totRet = ed * (1 + 0.1 * (As.length - 1)) * (1 + 0.25 * d.ent) * (sc.cmb || 1); dmgD *= sc.cmb || 1;
     As.forEach((a, k) => {
@@ -907,7 +907,7 @@ function step(G) {
     const CA = G.capA || (G.capA = new Uint8Array(M.N)), CB = G.capB || (G.capB = new Uint8Array(M.N)); CA.fill(0); CB.fill(0);
     const gw = M.gw, cs = M.cs; const CTL = sc.ctlR || RCTL; const R = Math.ceil(CTL / cs);
     for (const u of alive) {
-      if (u.dead || u.st === 'rail' || isNav(u)) continue;
+      if (u.dead || u.st === 'rail' || isNav(u) || u.hid) continue;
       const arr = u.side === 1 ? DA : DB; const pen = u.st === 'retreat' ? 10 : 0;
       // 공세 중인 사단만 넓게 장악하고, 방어·대기 중인 사단은 자기 주변만 지킨다
       // 보급이 끊긴 사단은 땅을 넓혀 갈 수 없다 (자기가 선 자리만)
@@ -941,7 +941,7 @@ function step(G) {
     const T = UT[u.type];
     if (cs_ === 0) u.oos++; else u.oos = Math.max(0, u.oos - 6);
     const maxOrg = T.org * (u.oos > 96 ? 0.3 : u.oos > 48 ? 0.55 : 1);
-    if (!u.combat) {
+    if (!u.combat && !u.noRec) {
       if (u.st === 'ok') u.org = Math.min(maxOrg, u.org + T.org * (sc.orgRec || 0.028) * (0.25 + 0.75 * u.sup));
       else u.org = Math.min(maxOrg, u.org + T.org * (sc.orgRec ? sc.orgRec * 0.55 : 0.015));
       if (u.sup > 0.5 && u.hp < 100) u.hp = Math.min(100, u.hp + (sc.hpRec != null ? sc.hpRec : 0.09) * u.sup);

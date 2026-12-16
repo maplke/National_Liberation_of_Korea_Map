@@ -88,7 +88,7 @@ const AI = (() => {
     const M = G.M, R = SIM.navRange(G);
     const ships = G.units.filter(u => !u.dead && u.side === side && UT[u.type].naval && (autoOnly ? isAuto(G, u) : true));
     if (!ships.length) return;
-    const foes = G.units.filter(e => !e.dead && e.side !== side && e.st !== 'rail' && !UT[e.type].naval);
+    const foes = G.units.filter(e => !e.dead && e.side !== side && e.st !== 'rail' && !e.hid && !UT[e.type].naval);
     const friends = G.units.filter(u => !u.dead && u.side === side && !UT[u.type].naval);
     const cand = [];
     for (const e of foes) {
@@ -120,7 +120,7 @@ const AI = (() => {
     const mine = G.units.filter(u => !u.dead && u.side === side && u.st === 'ok' && !nav(u) && !u.pin && (autoOnly ? isAuto(G, u) : true)); // pin: 시나리오가 묶어 둔 농성 부대
     if (!mine.length) return;
     const all = G.units.filter(u => !u.dead && u.side === side && u.st !== 'rail' && !nav(u));
-    const enemies = G.units.filter(e => !e.dead && e.side !== side && e.st !== 'rail' && !nav(e));
+    const enemies = G.units.filter(e => !e.dead && e.side !== side && e.st !== 'rail' && !e.hid && !nav(e));
     const P = posture(G, side); const S = G.aiState[side]; S.posture = P;
     const sup = G.sup[side];
     const F = frontCells(G, side);

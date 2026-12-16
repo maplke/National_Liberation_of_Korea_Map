@@ -247,7 +247,11 @@ const SIM = (() => {
   }
   function leavePlace(G, a) { if (a.inPl < 0) return; a.inPl = -1; a.st = 'idle'; }
   // 지휘관을 바꾼다 (장수 목록의 i 번째를 맨 앞으로)
+  // 군세의 장수 능력치 (지휘관 + 휘하 장수의 특기). 지휘관이 바뀌면 다시 셈한다
+  const AB = a => a._ab || (a._ab = GEN.army(a));
+  const HAS = (a, k) => AB(a).tr.includes(k);
   function applyCmd(a) {
+    a._ab = null;
     if (!a.gens || !a.gens.length) return; const g = a.gens[0];
     a.ldr = g.ldr; a.sk = g.sk; a.mon = g.mon; a.nm = g.nm; a.hq = a.gens.some(x => x.hq);
     const t = a.gens.find(x => x.tag); a.tag = t ? t.tag : '';
@@ -306,7 +310,7 @@ const SIM = (() => {
     const ga = a.gens[0], gb = b.gens[0];
     a.gens = a.gens.concat(b.gens.filter(g => !g.gen || !a.gens.length));
     if (gb && !gb.gen && (gb.hq && !ga.hq || (!ga.hq && gb.sk > ga.sk) || ga.gen)) setCommander(G, a, a.gens.indexOf(gb)); else applyCmd(a);
-    a.men0 += b.men0; a.strag = (a.strag || 0) + (b.strag || 0); a.routN = Math.max(a.routN || 0, b.routN || 0); b.dead = true; b.units = {}; b.gens = []; b.merged = a.id; return true;
+    a._ab = null; a.men0 += b.men0; a.strag = (a.strag || 0) + (b.strag || 0); a.routN = Math.max(a.routN || 0, b.routN || 0); b.dead = true; b.units = {}; b.gens = []; b.merged = a.id; return true;
   }
 
   /* ---------------- 이동 ---------------- */
@@ -355,9 +359,16 @@ const SIM = (() => {
   const defenders = (G, p) => G.armies.filter(a => !a.dead && a.inPl === p.id);
 
   /* ---------------- 전력 ---------------- */
-  function rawPow(G, a, wF, wS) { const U = G.ut; let p = 0; for (const k in a.units) { const t = U[k]; if (t) p += a.units[k] * (t.f * wF + t.s * wS); } return p; }
+  function rawPow(G, a, wF, wS) {
+    const U = G.ut; let p = 0; const o = AB(a);
+    const kF = o.tr.includes('鐵') ? 1.12 : 1, kC = o.tr.includes('騎') ? 1.2 : 1, kP = o.tr.includes('槍') ? 1.1 : 1, kA = o.tr.includes('砲') ? 1.15 : 1;
+    for (const k in a.units) { const t = U[k]; if (!t) continue; let f = t.f * wF * (t.sg ? kA : kF), sh = t.s * wS * (t.p ? kC : t.f < 0.3 ? kP : 1); p += a.units[k] * (f + sh); }
+    return p;
+  }
+  // 장수: 통솔은 모두에, 무용은 근접에, 지략은 사격·지휘에
+  function ldrK(a, wF, wS) { const o = AB(a), tot = Math.max(0.01, wF + wS); return 1 + 0.16 * GEN.lead(o) + 0.05 * ((o.w - 60) / 40) * (wS / tot) + 0.04 * ((o.i - 60) / 40) * (wF / tot) + (o.per === 'rash' ? 0.02 : 0); }
   function powOf(G, a, wF = 0.85, wS = 0.85) {
-    return rawPow(G, a, wF, wS) * a.q * (0.45 + a.mor / 180) * (1 - a.fat / 320) * (1 + 0.07 * (a.sk - 3)) * (a.food <= 0 ? 0.8 : 1) * (G.pw ? G.pw[a.side] || 1 : 1);
+    return rawPow(G, a, wF, wS) * a.q * (0.45 + a.mor / 180) * (1 - a.fat / 320) * ldrK(a, wF, wS) * (a.food <= 0 ? 0.8 : 1) * (G.pw ? G.pw[a.side] || 1 : 1);
   }
   // AI 판단용 대략 전력
   const strength = (G, a) => a.dead ? 0 : powOf(G, a);
@@ -449,7 +460,7 @@ const SIM = (() => {
       B.s[s].lost += L; G.sides[s].lost += L; G.sides[3 - s].kills += L;
       for (const a of sides[i]) {
         const mm = menOf(a), la = L * mm / Math.max(1, mens[i]); takeLoss(a, la);
-        const ldr = 1 - 0.04 * (a.sk - 3);
+        const o = AB(a); const ldr = (1 - 0.12 * GEN.lead(o)) * (o.tr.includes('鼓') ? 0.9 : 1) * (o.per === 'calm' ? 0.95 : o.per === 'rash' ? 1.05 : 1);
         let dm = (100 * la / Math.max(1, mm) * 4 + 1.5 * clamp(R[i] - 1, 0, 3) + 1.4) * ldr;
         if (B.def === s && (B.assault >= 0 || a.ent > 0.5)) dm *= 0.8;
         a.mor = Math.max(0, a.mor - dm); a.fat = Math.min(100, a.fat + 2);
@@ -470,6 +481,8 @@ const SIM = (() => {
     let cav = 0, foe = 0; for (const b of inBattle(G, B, 3 - s)) { const mm = menOf(b); foe += mm; for (const k in b.units) if (G.ut[k] && G.ut[k].p) cav += b.units[k]; }
     const cr = cav / Math.max(1, foe);
     let f = clamp(0.08 + 0.6 * cr + 0.05 * clamp((R || 1) - 1, 0, 3), 0.06, 0.38);
+    if (inBattle(G, B, 3 - s).some(b => HAS(b, '追'))) f += 0.06; // 추격에 능한 장수
+    const rear = HAS(a, '殿'); if (rear) f *= 0.6;                  // 후퇴전에 능한 장수
     const failAs = B.assault >= 0 && B.def !== s; // 강습에 실패한 쪽: 성 앞에서 물러날 뿐 추격은 짧다
     if (B.assault >= 0 && B.def === s) f = 0.55; // 떨어진 성의 수비병은 거의 다 죽거나 붙잡힌다
     else if (failAs) f = 0.03;
@@ -477,7 +490,7 @@ const SIM = (() => {
     // 무너진 군세는 흩어진다: 병사들이 달아나 고향으로 돌아가고, 일부만 나중에 다시 모인다
     const rn = a.routN || 0;
     const df = clamp(0.2 + 0.3 * cr + 0.15 * rn + (a.q < 1 ? 0.1 : a.q >= 1.25 ? -0.06 : 0) + (a.food <= 0 ? 0.1 : 0), 0.12, 0.6);
-    const D = menOf(a) * df * (failAs ? 0.35 : 1); takeLoss(a, D); B.s[s].lost += D; G.sides[s].lost += D;
+    const D = menOf(a) * df * (failAs ? 0.35 : 1) * (rear ? 0.75 : 1) * (HAS(a, '鼓') ? 0.85 : 1); takeLoss(a, D); B.s[s].lost += D; G.sides[s].lost += D;
     a.strag = (a.strag || 0) + D * 0.3;
     a.routN = rn + 1; a.routT = G.t;
     a.bat = -1; a.st = 'rout'; a.mor = Math.max(a.mor, 8); a.ent = 0; a.dis = G.t + 6; a.avoid = { x: B.x, y: B.y, t: G.t + 96 };
@@ -596,7 +609,8 @@ const SIM = (() => {
       let sgp = 0; for (const a of bes) for (const k in a.units) if (G.ut[k] && G.ut[k].sg) sgp += a.units[k] * G.ut[k].sg;
       // 하루에 무너지는 몫: 에워싼 병력의 비(땅굴·해자 메우기·불화살)와 대포. 성벽이 높을수록 더디다
       const ratio = clamp(bm / (dm + 300), 0.3, 5);
-      const day = (0.06 * ratio + sgp / 5000) / (1 + p.walls * 0.8) * (G.sc.sgK || 1);
+      let day = (0.06 * ratio + sgp / 5000) / (1 + p.walls * 0.8) * (G.sc.sgK || 1);
+      if (bes.some(a => HAS(a, '攻'))) day *= 1.4; if (defs.some(a => HAS(a, '築'))) day *= 0.75;
       const was = p.sg.breach; p.sg.breach = clamp(p.sg.breach + day / 24, 0, 1);
       if (was < 1 && p.sg.breach >= 1) say(G, `${p.nm}: 성벽과 성문이 무너졌습니다`, { kind: 'siege', x: p.x, y: p.y, side: p.side });
       const br = p.sg.breach;
@@ -629,9 +643,10 @@ const SIM = (() => {
   function captureHour(G) {
     for (const p of G.places) {
       if (defenders(G, p).length) { p.hold = 0; continue; }
-      const here = G.armies.filter(a => fieldOK(a) && hyp(a.x - p.x, a.y - p.y) < CAP_R && a.bat < 0);
+      const major = p.vp >= 5 || p.big; // 도읍·큰 성은 직접 들어가 머물러야 한다
+      const here = G.armies.filter(a => fieldOK(a) && hyp(a.x - p.x, a.y - p.y) < (major ? 2.2 : CAP_R) && a.bat < 0);
       const foe = here.filter(a => a.side !== p.side && !(a.truce && a.truce === p.side) && !a.passive), fr = here.filter(a => a.side === p.side);
-      if (foe.length && !fr.length) { p.hold++; const need = p.kind === 'castle' ? 2 : 1; if (p.hold >= need) capture(G, p, foe[0].side, p.kind === 'castle' ? '빈 성에 입성' : '점령'); }
+      if (foe.length && !fr.length) { p.hold++; const need = major ? 3 : p.kind === 'castle' ? 2 : 1; if (p.hold >= need) capture(G, p, foe[0].side, p.kind === 'castle' ? '빈 성에 입성' : '점령'); }
       else p.hold = 0;
     }
     if (G.t % 6 === 0 && G.t > 72) yieldIsolated(G);
@@ -679,17 +694,17 @@ const SIM = (() => {
         a.food -= a.fm ? 1.4 : 1;
         fed = G.sup[a.side] && G.sup[a.side][a.v];
         if (fed) a.food = Math.min(15, a.food + 5);
-        else a.food += menOf(a) < 6000 ? 0.55 : menOf(a) < 15000 ? 0.35 : 0.2; // 현지 조달
+        else a.food += (menOf(a) < 6000 ? 0.55 : menOf(a) < 15000 ? 0.35 : 0.2) * (HAS(a, '政') ? 1.4 : 1) * (1 + (AB(a).p - 50) / 250); // 현지 조달
       }
       if (inP && inP.sg && inP.food <= 0) a.food = 0;
       if (a.food < 0) a.food = 0;
       if (a.food <= 0 && !(inP && inP.food > 0)) { takeLoss(a, menOf(a) * 0.02); a.mor = Math.max(0, a.mor - 6); a.fled += 1; }
       const rest = a.st !== 'march' && a.bat < 0 && a.st !== 'rout';
       const mx = Math.min(100, 70 + 25 * a.q);
-      if (a.bat < 0) a.mor = Math.min(mx, a.mor + (fed ? (rest ? 7 : 3) : (rest ? 2 : 0)) * (a.food > 0 ? 1 : 0));
+      if (a.bat < 0) a.mor = Math.min(mx, a.mor + (fed ? (rest ? 7 : 3) : (rest ? 2 : 0)) * (a.food > 0 ? 1 : 0) * (HAS(a, '鼓') ? 1.3 : 1));
       if (a.st === 'rout' && G.t - a.routT > 36) { a.st = 'idle'; }
       if (a.routN && G.t - a.routT > 24 * 12) { a.routN--; a.routT = G.t; }
-      if (a.strag > 1 && a.bat < 0 && a.st !== 'rout' && fed) { const back = Math.min(a.strag, a.strag * 0.2 + 30); a.strag -= back; const m0 = menOf(a); if (m0 > 0) for (const k in a.units) a.units[k] += back * a.units[k] / m0; G.sides[a.side].lost -= back; }
+      if (a.strag > 1 && a.bat < 0 && a.st !== 'rout' && fed) { const back = Math.min(a.strag, (a.strag * 0.2 + 30) * (HAS(a, '政') ? 1.5 : 1)); a.strag -= back; const m0 = menOf(a); if (m0 > 0) for (const k in a.units) a.units[k] += back * a.units[k] / m0; G.sides[a.side].lost -= back; }
       if (menOf(a) < 120) destroy(G, a, '흩어졌습니다');
     }
     // 성의 병량: 포위가 없으면 다시 채운다
@@ -720,7 +735,7 @@ const SIM = (() => {
     // 주둔지에서 정비, 진지 구축
     for (const a of G.armies) {
       if (a.dead) continue;
-      if (a.st === 'idle' && a.bat < 0 && !a.path) a.ent = Math.min(1, a.ent + (a.ord === 'entrench' ? 0.06 : 0.025));
+      if (a.st === 'idle' && a.bat < 0 && !a.path) a.ent = Math.min(1, a.ent + (a.ord === 'entrench' ? 0.06 : 0.025) * (HAS(a, '築') ? 1.6 : 1));
       if (a.st === 'rout' && !a.path) { a.st = 'idle'; }
     }
     for (const a of G.armies) if (!a.dead && a.tgtA && a.bat < 0 && a.st !== 'rout' && G.t % 2 === 0) {
@@ -755,6 +770,6 @@ const SIM = (() => {
 
   return { DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
     say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
-    vpOf, sideMen, supply, step, reorg, setCommander, applyCmd, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
+    vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
 })();
 if (typeof module !== 'undefined') module.exports = { SIM, SCEN };

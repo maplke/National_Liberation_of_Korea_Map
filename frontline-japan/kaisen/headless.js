@@ -5,8 +5,8 @@ vm.createContext(ctx);
 const run = f => vm.runInContext(fs.readFileSync(f, 'utf8').replace(/^const (MAPDATA|SCEN|SIM|AI) =/m, 'var $1 ='), ctx, { filename: f });
 run(process.argv[2]);
 const src = path.join(__dirname, 'src');
-for (const f of ['engine.js', 'ai.js', ...fs.readdirSync(src).filter(f => f.startsWith('scen_'))]) {
-  let t = fs.readFileSync(path.join(src, f), 'utf8').replace(/^const (SCEN|SIM|AI) =/m, 'var $1 =').replace(/^const SCEN = \[\];/m, 'var SCEN = [];');
+for (const f of ['gens.js', 'engine.js', 'ai.js', ...fs.readdirSync(src).filter(f => f.startsWith('scen_'))]) {
+  let t = fs.readFileSync(path.join(src, f), 'utf8').replace(/^const (SCEN|SIM|AI|GEN) =/m, 'var $1 =').replace(/^const SCEN = \[\];/m, 'var SCEN = [];');
   vm.runInContext(t, ctx, { filename: f });
 }
 vm.runInContext(`

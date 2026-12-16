@@ -180,7 +180,7 @@ const OPS = (() => {
     const d = f.dir; d.side = f.side; if (!d.len) lineGeom(G, d);
     const us = members(G, f).filter(u => u.st === 'ok');
     if (!us.length) return;
-    const enemies = G.units.filter(e => !e.dead && e.side !== f.side && e.st !== 'rail');
+    const enemies = G.units.filter(e => !e.dead && e.side !== f.side && e.st !== 'rail' && !e.hid);
     holdSeg(G, d, us, 0, d.len, enemies, d.reserve);
   }
 
@@ -404,7 +404,7 @@ const OPS = (() => {
     if (d.exec === false) d.plan = Math.min(1, (d.plan || 0) + 3 / 72); else d.plan = Math.max(0, (d.plan || 0) - 3 / 120);
     const pb = d.exec === false ? 0 : 0.3 * (d.plan || 0);
     const us = members(G, f).filter(u => u.st === 'ok'); if (!us.length) return;
-    const enemies = G.units.filter(e => !e.dead && e.side !== f.side && e.st !== 'rail');
+    const enemies = G.units.filter(e => !e.dead && e.side !== f.side && e.st !== 'rail' && !e.hid);
     const by = new Map(); for (const u of us) { let a = by.get(u.f); if (!a) by.set(u.f, a = []); a.push(u); }
     const all = [];
     for (const sc of layout(G, f, d)) {

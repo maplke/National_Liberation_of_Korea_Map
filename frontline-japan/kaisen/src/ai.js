@@ -42,8 +42,10 @@ const AI = (() => {
       const foeShaky = fmen > 0 && fm / fmen < 30;
       for (const a of own) {
         if (a.fixed || a.inPl >= 0) continue;
+        // 장수 성향: 신중하면 일찍 물러나고, 용맹·저돌이면 끝까지 버틴다
+        const per = SIM.AB(a).per, pk = per === 'cautious' ? 1.1 : per === 'rash' ? 0.9 : per === 'bold' ? 0.95 : 1;
         const hold = (a.aiHold && a.mor >= 30) || (foeShaky && a.mor >= 28 && r > 0.5);
-        const bad = (a.mor < 35 && r < 0.9) || (a.mor < 55 && r < 0.6) || r < 0.33;
+        const bad = (a.mor < 35 * pk && r < 0.9 * pk) || (a.mor < 55 * pk && r < 0.6 * pk) || r < 0.33 * pk;
         if ((night && r < 0.75 && !hold) || (B.hrs >= 3 && r < 0.45 && !hold) || bad && !hold) wd(G, a);
         else if (night && h === 22 && B.att === side && r < 1.1 && !hold) wd(G, a);
       }

@@ -210,13 +210,13 @@ const BAT = (() => {
     return out;
   }
   const short = s => String(s || '').split(/[ ·]/)[0];
-  function mkUnit(Bt, a, r, side, corps, x, y, gen) {
+  function mkUnit(Bt, a, r, side, corps, x, y, gen, cm) {
     const G = Bt.G, CG = Bt.CG, ty = r.ty, T = UT[ty];
     const nm = `${short(a.ldr)} ${r.t.nm}${r.cnt > 1 ? ' ' + r.idx : ''}`;
     const u = newUnit(G, side, { ty, nm, nat: 'J' + side }, x, y, corps);
     u.aid = a.id; u.k = r.k; u.men0 = r.men; u.ldr = a.ldr; u.anm = a.nm; u.mon = a.mon || ''; u.gen = !!gen; u.tnm = r.t.nm;
     const pw = CG.pw ? (CG.pw[side] || 1) : 1;
-    u.q = clamp((a.q || 1) * pw * (1 + ((a.sk || 50) - 50) / 400), 0.5, 1.8);
+    u.q = clamp((a.q || 1) * pw, 0.5, 1.8);
     u.org = T.org * clamp((a.mor == null ? 80 : a.mor) / 85, 0.45, 1.1) * (1 - clamp((a.fat || 0) - 30, 0, 70) / 220);
     u.org0 = u.org;
     u.ent = clamp((a.ent || 0) * 0.6, 0, 0.6) + (Bt.B.def === side ? 0.1 : 0);
@@ -225,6 +225,8 @@ const BAT = (() => {
     const fr = FIRE[r.k]; if (fr && (ty === 's' || ty === 'g' || (ty === 'i' && r.t.f >= 0.8))) { u.rng = r.k === 'art' && CG.era === 'mei' ? 50 : fr[0]; u.fire = fr[1] * (ty === 'i' ? 0.7 : 1); }
     u.ai = side !== Bt.ps || !Bt.cmdOK(a);
     u.sup = 1; u.stock = 1; u.supLine = 1;
+    TAC.initUnit(Bt, u, a, r, cm);
+    u.q = clamp(u.q, 0.5, 1.9);
     return u;
   }
   // 한 진영의 군세를 배치 구역에 늘어놓는다 (사격 앞, 창 둘째 줄, 기마 양 날개, 포 뒤)
@@ -240,12 +242,17 @@ const BAT = (() => {
       const rows = { s: [], i: [], c: [], g: [] }; for (const r of regs) rows[r.ty].push(r);
       const front = rows.s.length ? rows.s : rows.i, second = rows.s.length ? rows.i : [];
       const lineN = front.length + second.length;
-      const corpsList = [];
-      const mkC = nm => { const c = newForm(G, side, 'corps', nm, fa); c.cmdr = a.ldr; corpsList.push(c); return c; };
+      const corpsList = [], subs = TAC.subGens(a), main = { ldr: a.ldr, ...TAC.OF(a.ldr, a.sk) };
+      // 부장: 날개와 기마대·포대는 휘하 장수가 맡는다 (기마 특기가 있으면 기마대)
+      const takeSub = pref => { let i = pref ? subs.findIndex(g => g.tr.includes(pref)) : -1; if (i < 0) i = 0; return subs.length ? subs.splice(i, 1)[0] : null; };
+      const mkC = (nm, g) => { const c = newForm(G, side, 'corps', nm, fa); c.cmdr = (g || main).ldr; c.cm = g || main; corpsList.push(c); return c; };
       // 군단: 전열이 많으면 좌·우익으로 나눈다
-      const wings = lineN >= 7 ? [mkC(`${short(a.ldr)} 좌익`), mkC(`${short(a.ldr)} 우익`)] : [mkC(`${short(a.ldr)} 본대`)];
-      const cavC = rows.c.length >= 2 || (rows.c.length && lineN >= 4) ? mkC(`${short(a.ldr)} 기마대`) : null;
-      const artC = rows.g.length ? mkC(`${short(a.ldr)} 포대`) : null;
+      const cavSub = rows.c.length >= 2 || (rows.c.length && lineN >= 4) ? takeSub('騎') : null;
+      const w2 = lineN >= 7 ? takeSub() : null;
+      const wings = lineN >= 7 ? [mkC(`${short(a.ldr)} 좌익`, null), mkC(`${short((w2 || main).ldr)} 우익`, w2)] : [mkC(`${short(a.ldr)} 본대`, null)];
+      const cavC = rows.c.length >= 2 || (rows.c.length && lineN >= 4) ? mkC(`${short((cavSub || main).ldr)} 기마대`, cavSub) : null;
+      const artSub = rows.g.length ? takeSub('砲') : null;
+      const artC = rows.g.length ? mkC(`${short((artSub || main).ldr)} 포대`, artSub) : null;
       const lo = Math.min(xa, xb), hi = Math.max(xa, xb), cx = (lo + hi) / 2, half = Math.max(8, (hi - lo) / 2);
       const sp = clamp((half * 2 * 0.8) / Math.max(1, Math.max(front.length, second.length)), 6.5, 12);
       let genDone = false;
@@ -254,14 +261,14 @@ const BAT = (() => {
           const off = (i - (arr.length - 1) / 2) * sp; const x = clamp(cx + off, 4, Bt.M.W - 4);
           const c = wings.length === 2 ? (x < cx ? (up < 0 ? wings[0] : wings[1]) : (up < 0 ? wings[1] : wings[0])) : wings[0];
           const gen = !genDone && arr === (second.length ? second : front) && i === Math.floor(arr.length / 2); if (gen) genDone = true;
-          mkUnit(Bt, a, r, side, cA || c, x, y, gen);
+          mkUnit(Bt, a, r, side, cA || c, x, y, gen, gen ? main : (cA || c).cm);
         });
       };
       putRow(front, yF, null);
       putRow(second, yF - up * 9, null);
-      rows.c.forEach((r, i) => { const left = i % 2 === 0, k = Math.floor(i / 2); const x = clamp(left ? cx - half + 3 + k * 7 : cx + half - 3 - k * 7, 4, Bt.M.W - 4); mkUnit(Bt, a, r, side, cavC || wings[0], x, yF - up * 5, false); });
-      rows.g.forEach((r, i) => { const x = cx + (i - (rows.g.length - 1) / 2) * 8; mkUnit(Bt, a, r, side, artC, x, yF - up * 18, false); });
-      if (!genDone) { const us = SIM.formUnits(G, fa); if (us.length) us[0].gen = true; }
+      rows.c.forEach((r, i) => { const left = i % 2 === 0, k = Math.floor(i / 2); const x = clamp(left ? cx - half + 3 + k * 7 : cx + half - 3 - k * 7, 4, Bt.M.W - 4); mkUnit(Bt, a, r, side, cavC || wings[0], x, yF - up * 5, false, (cavC || wings[0]).cm); });
+      rows.g.forEach((r, i) => { const x = cx + (i - (rows.g.length - 1) / 2) * 8; mkUnit(Bt, a, r, side, artC, x, yF - up * 18, false, artC.cm); });
+      if (!genDone) { const us = SIM.formUnits(G, fa); if (us.length) { us[0].gen = true; us[0].cm = main; } }
       if (!Bt.cmdOK(a) || side !== Bt.ps) { fa.auto = true; for (const c of corpsList) c.auto = true; }
       xa = xb;
     }
@@ -329,6 +336,9 @@ const BAT = (() => {
     computeSupply(G, 1); computeSupply(G, 2); for (const u of G.units) u.sup = supAt(G, u);
     updateVP(G);
     Bt.zone = { [ps]: [M.H * 0.6, M.H - 2], [es]: [2, M.H * 0.4] };
+    Bt.A = A;
+    TAC.setup(Bt, A);
+    for (const u of G.units) { u.bx = null; }
     Bt.str0 = { 1: strength(Bt, 1), 2: strength(Bt, 2) };
     return Bt;
   }
@@ -339,48 +349,50 @@ const BAT = (() => {
     return {
       // 근접 피해 배율 (공격 a → 방어 d)
       mod(G, a, d, As) {
-        const TA = UT[a.type]; let k = a.meleeK || 1;
-        // 기마 돌격: 달려온 기마대의 첫 부딪힘. 창대 정면에는 약하다
-        if (TA.charge && (a.runN || 0) >= 3) { k *= d.type === 'i' ? 1 + (TA.charge - 1) * 0.3 : TA.charge; a.chgUse = (a.chgUse || 0) + 1; if (a.chgUse >= 3) { a.runN = 0; a.chgUse = 0; } a.chgT = G.t; }
-        // 측면·배후: 적 땅 안쪽(방어하는 쪽 땅)에서 치면
-        const ac = G.M.cell(a.x, a.y); if (G.own[ac] === d.side) k *= 1.3;
+        // 병종 기믹·방향 (측면·배후)·진형·복병: tac.js
+        let k = TAC.melee(Bt, a, d, As);
         // 여러 방향에서 둘러싸 치면
-        if (As.length >= 2) { let mn = 9, mx = -9; for (const b of As) { const an = Math.atan2(b.y - d.y, b.x - d.x); mn = Math.min(mn, an); mx = Math.max(mx, an); } const spr = Math.min(mx - mn, 2 * Math.PI - (mx - mn)); if (spr > 1.9) k *= 1.25; }
+        if (As.length >= 2) { let mn = 9, mx = -9; for (const b of As) { const an = Math.atan2(b.y - d.y, b.x - d.x); mn = Math.min(mn, an); mx = Math.max(mx, an); } const spr = Math.min(mx - mn, 2 * Math.PI - (mx - mn)); if (spr > 1.9) k *= 1.1; }
+        if (d.enc >= 7) k *= 1.15;
         // 높이: 위에서 치면 세고, 아래에서 올려 치면 약하다
         const dh = hAt(G, a) - hAt(G, d); k *= clamp(1 + dh * 0.012, 0.72, 1.25);
         return k;
       },
+      ret(G, a, d) { return TAC.ret(Bt, a, d); },
       // 사격: 사거리 안의 적을 고른다. 아군과 맞붙은 적, 패주하는 적을 먼저. 아군을 가로질러 쏘지 않는다 (포는 넘겨 쏜다)
       fire(G, u, bySide, eff) {
-        const T = UT[u.type]; if (u.st !== 'ok' || u.org < T.org * 0.12) return;
-        const R = u.rng || T.rng || 10, foes = bySide[3 - u.side], friends = bySide[u.side];
-        const art = u.type === 'g';
+        const T = UT[u.type]; if (u.st !== 'ok' || u.org < T.org * 0.12 || u.hid) return;
+        const R = u.rng || T.rng || 10, foes = bySide[3 - u.side].filter(e => !e.hid), friends = bySide[u.side];
+        const art = u.type === 'g' || u.bow; // 포와 활은 아군 머리 위로 넘겨 쏜다
         const clear = e => {
           const dx = e.x - u.x, dy = e.y - u.y, L = hyp(dx, dy) || 1;
           for (const f of friends) { if (f === u) continue; const t = ((f.x - u.x) * dx + (f.y - u.y) * dy) / (L * L); if (t <= 0.05 || t >= 1) continue; const px = u.x + dx * t, py = u.y + dy * t; if (hyp(f.x - px, f.y - py) < (art ? (t > 0.75 ? 4 : 0) : 3)) return false; }
           return true;
         };
         let tgt = null;
-        if (u.ord.ty === 'atk') { const e = G.U.get(u.ord.tgt); if (e && !e.dead && hyp(e.x - u.x, e.y - u.y) < R && clear(e)) tgt = e; }
-        if (!tgt && u.blockBy) { const e = G.U.get(u.blockBy); if (e && !e.dead && hyp(e.x - u.x, e.y - u.y) < R) tgt = e; }
+        if (u.ord.ty === 'atk') { const e = G.U.get(u.ord.tgt); if (e && !e.dead && !e.hid && hyp(e.x - u.x, e.y - u.y) < R && clear(e)) tgt = e; }
+        if (!tgt && u.blockBy) { const e = G.U.get(u.blockBy); if (e && !e.dead && !e.hid && hyp(e.x - u.x, e.y - u.y) < R) tgt = e; }
         if (!tgt) {
           let bs = 0;
-          for (const e of foes) { const d = hyp(e.x - u.x, e.y - u.y); if (d >= R || (art && d < 5)) continue; const s = (e.combat > 0 ? 1.6 : 1) * (e.st === 'retreat' ? 1.2 : 1) * (art && e.type === 'g' ? 1.3 : 1) / (1 + d / R); if (s > bs && clear(e)) { bs = s; tgt = e; } }
+          for (const e of foes) { const d = hyp(e.x - u.x, e.y - u.y); if (d >= R || (u.type === 'g' && d < 4)) continue; const s = (e.combat > 0 ? 1.6 : 1) * (e.st === 'retreat' ? 1.2 : 1) * (art && e.type === 'g' ? 1.3 : 1) / (1 + d / R); if (s > bs && clear(e)) { bs = s; tgt = e; } }
         }
         if (!tgt) return;
         const d = hyp(tgt.x - u.x, tgt.y - u.y); const g = G.M.grid[G.M.cell(tgt.x, tgt.y)];
         let tm = TERR[g & 7].def / (1 + 0.5 * tgt.ent); if (tgt.st === 'retreat') tm *= 1.4; if (tgt.type === 'c') tm *= 1.15; if (tgt.moved && !tgt.blockBy) tm *= 1.3; // 다가오는 적은 몸을 드러낸다
         const dh = hAt(G, u) - hAt(G, tgt); tm *= clamp(1 + dh * 0.006, 0.85, 1.15);
-        let dmg = eff(u) * u.fire * tm * (1 - 0.6 * d / R) * (G.sc.fireMul || 1) * (G.sc.cmb || 1);
+        const fk = TAC.fireK(Bt, u, tgt, d); if (!fk) return;
+        let dmg = eff(u) * u.fire * tm * (1 - 0.6 * d / R) * (G.sc.fireMul || 1) * (G.sc.cmb || 1) * fk;
         if (u.moved) dmg *= 0.45; if (u.combat && u.blockBy) dmg *= 0.6;
         dmg *= 2; tgt.org = Math.max(0, tgt.org - dmg * K_ORG); tgt.hp -= dmg * K_HP * 0.8; tgt.combat = Math.max(tgt.combat, 1); tgt.ent = Math.max(0, tgt.ent - 0.002);
         if (tgt.org <= UT[tgt.type].org * 0.08 && tgt.st === 'ok') startRetreat(G, tgt);
         u.fireT = G.t; u.fireAt = [tgt.x, tgt.y]; u.fireTgt = tgt.id; u.xp = Math.min(1, u.xp + 0.0008);
       },
       onRetreat(G, u) {
-        Bt.events.push({ t: G.t, kind: 'rout', id: u.id, side: u.side, msg: `${u.nm} 무너져 물러납니다` });
-        // 곁의 아군이 흔들린다
-        for (const v of G.units) if (v !== u && !v.dead && v.side === u.side && v.st === 'ok' && hyp(v.x - u.x, v.y - u.y) < 10) v.org = Math.max(0, v.org - UT[v.type].org * 0.05);
+        const orderly = !!u.calmRt;
+        if (!orderly && !u.panic) Bt.events.push({ t: G.t, kind: 'rout', id: u.id, side: u.side, msg: `${u.nm} 무너져 물러납니다` });
+        // 곁의 아군이 흔들린다 (질서 있게 물러나면 덜)
+        for (const v of G.units) if (v !== u && !v.dead && v.side === u.side && v.st === 'ok' && hyp(v.x - u.x, v.y - u.y) < 10) v.org = Math.max(0, v.org - UT[v.type].org * (orderly ? 0.02 : 0.05));
+        if (!orderly) TAC.onRout(Bt, u);
         if (u.gen && !u.genFell) {
           u.genFell = true;
           for (const v of G.units) if (!v.dead && v.aid === u.aid && v !== u) v.org = Math.max(0, v.org - UT[v.type].org * 0.16);
@@ -397,24 +409,27 @@ const BAT = (() => {
   function menNow(Bt, s) { let p = 0; for (const u of Bt.G.units) if (u.side === s && !u.dead) p += u.men0 * Math.max(0, u.hp) / 100; return p; }
   function tick(Bt) {
     const G = Bt.G; if (Bt.over) return;
-    if (Bt.phase === 'deploy') Bt.phase = 'fight';
+    if (Bt.phase === 'deploy') { Bt.phase = 'fight'; TAC.begin(Bt); }
     // 본진 곁 (300m) 부대는 기세가 오른다, 기마대 달린 거리
     const gens = G.units.filter(u => u.gen && !u.dead && u.st === 'ok');
     for (const u of G.units) {
       if (u.dead) continue;
       u.px = u.x; u.py = u.y;
       const g = gens.find(v => v.aid === u.aid);
-      u.cmdK = g ? (hyp(g.x - u.x, g.y - u.y) < 12 ? 1.08 : 1) : 0.92;
+      // 장수 곁의 부대는 기세가 오른다 (통솔이 높을수록 넓고 세게)
+      u.cmdK = g ? (hyp(g.x - u.x, g.y - u.y) < 8 + g.gs.t / 10 ? 1.04 + 0.05 * Math.max(0, (g.gs.t - 50) / 50) : 1) : 0.92;
       if (UT[u.type].charge) u.runN = u.moved && !u.combat ? (u.runN || 0) + 1 : u.combat ? (u.runN || 0) : 0;
     }
+    TAC.pre(Bt);
     const n0 = G.log.length;
     step(G);
+    TAC.post(Bt);
     // 패주병: 세 번 무너지면 자기 쪽 가장자리로 달아나 전장을 떠난다
     for (const u of G.units) {
       if (u.dead || !u.flee) continue;
       const edgeY = u.side === Bt.ps ? Bt.M.H : 0;
       u.st = 'retreat'; u.rpt = [u.x, u.side === Bt.ps ? Bt.M.H - 1 : 1]; u.rt = 5;
-      if (Math.abs(u.y - edgeY) < 6) { u.dead = true; u.fled = true; u.deadT = G.t; const f = G.F.get(u.f); if (f) f.kids = f.kids.filter(k => k !== u.id); cleanForms(G); Bt.events.push({ t: G.t, kind: 'fled', id: u.id, side: u.side, msg: `${u.nm} 전장을 떠났습니다` }); }
+      if (Math.abs(u.y - edgeY) < 6) { u.dead = true; u.fled = true; u.deadT = G.t; const f = G.F.get(u.f); if (f) f.kids = f.kids.filter(k => k !== u.id); cleanForms(G); if (!u.leave) Bt.events.push({ t: G.t, kind: 'fled', id: u.id, side: u.side, msg: `${u.nm} 전장을 떠났습니다` }); }
     }
     for (let i = n0; i < G.log.length; i++) { const e = G.log[i]; Bt.events.push({ t: G.t, kind: e.kind, side: e.side, msg: e.msg, big: e.kind === 'city' }); }
     G.toasts.length = 0;
@@ -444,6 +459,7 @@ const BAT = (() => {
     for (const u of G.units) {
       if (u.dead) continue; const a = CG.A.get(u.aid); if (!a || a.side === u.side) continue;
       u.side = a.side; u.nat = 'J' + a.side; u.ai = a.side !== Bt.ps || !Bt.cmdOK(a); u.flash = 6; u.path = null; u.ord = { ty: 'hold' }; u.blockBy = 0;
+      u.wait = 0; u.hid = false; delete u.pend; u.psy = Math.max(u.psy, 30); u.fa += Math.PI;
       const c = G.F.get(u.f); if (c) { c.side = a.side; c.auto = u.ai; const p = G.F.get(c.par); if (p) { p.side = a.side; p.auto = u.ai; } }
       // 둘레 땅도 넘어간다
       const M = Bt.M; const R = 5; const x0 = Math.floor(u.x / M.cs), y0 = Math.floor(u.y / M.cs);
@@ -457,8 +473,9 @@ const BAT = (() => {
     const okN = s => G.units.filter(u => !u.dead && u.side === s && u.st === 'ok').length;
     const brokeA = okN(Bt.ps) === 0 || a < Bt.str0[Bt.ps] * 0.16, brokeB = okN(Bt.es) === 0 || b < Bt.str0[Bt.es] * 0.16;
     if (brokeA && brokeB) return finish(Bt, 0, '양군이 모두 흩어졌습니다');
-    if (brokeA) return finish(Bt, Bt.es, '아군이 무너졌습니다');
-    if (brokeB) return finish(Bt, Bt.ps, '적이 무너져 달아났습니다');
+    const leftAll = s => { const us = G.units.filter(u => u.side === s); return us.length && us.filter(u => u.leave).length * 2 >= us.length; };
+    if (brokeA) return finish(Bt, Bt.es, leftAll(Bt.ps) ? '아군 장수들이 싸우지 않고 전장을 떠났습니다' : '아군이 무너졌습니다');
+    if (brokeB) return finish(Bt, Bt.ps, leftAll(Bt.es) ? '적장들이 싸우지 않고 전장을 떠났습니다' : '적이 무너져 달아났습니다');
     if (G.t >= Bt.tl) {
       const vp = G.vpHeld || [0, 0, 0], tot = G.vpTotal || 1;
       const fa = vp[Bt.ps] / tot, fb = vp[Bt.es] / tot;
@@ -483,10 +500,11 @@ const BAT = (() => {
       const perK = {};
       for (const u of list) {
         const hp = clamp(u.hp, 0, 100) / 100;
-        const left = u.fled ? u.men0 * hp * 0.8 : u.dead ? 0 : u.men0 * hp; // 괴멸·항복한 대는 흩어진다
+        const left = u.leave ? u.men0 * hp : u.fled ? u.men0 * hp * 0.8 : u.dead ? 0 : u.men0 * hp; // 괴멸·항복한 대는 흩어진다 (싸우지 않고 떠난 대는 그대로)
         perK[u.k] = perK[u.k] || [0, 0]; perK[u.k][0] += u.men0; perK[u.k][1] += left;
         const T = UT[u.type];
-        if (u.fled || u.st === 'retreat' || u.dead) { routMen += left; mor += Math.min(18, 100 * u.org / T.org) * left; }
+        if (u.leave) { okMen += left; mor += 45 * left; }
+        else if (u.fled || u.st === 'retreat' || u.dead) { routMen += left; mor += Math.min(18, 100 * u.org / T.org) * left; }
         else { okMen += left; mor += clamp(25 + 75 * u.org / T.org, 5, 100) * left; }
       }
       for (const k in perK) { const [z, n] = perK[k]; const f = z > 0 ? n / z : 1; const before = a.units[k] || 0; a.units[k] = Math.max(0, before * f); lost += before - a.units[k]; }
@@ -530,16 +548,19 @@ const BAT = (() => {
     if (!Bt.over) finish(Bt, 0, '해가 져서 양군이 칼을 거둡니다');
   }
   // 엔진 명령 (화면에서 부른다)
+  // 명령은 총대장 본진에서 전령이 가져간다 (본진 둘레는 곧바로)
   const cmd = {
-    move: (Bt, us, x, y) => { const G = Bt.G; const enemyGround = G.own[Bt.M.cell(x, y)] && G.own[Bt.M.cell(x, y)] !== us[0].side; return cmdMove(G, us, x, y, enemyGround ? 'off' : 'move'); },
-    attack: (Bt, us, e) => cmdAttackUnit(Bt.G, us, e),
-    line: (Bt, us, pts) => cmdLine(Bt.G, us, pts),
-    hold: (Bt, us) => cmdHold(Bt.G, us),
+    move: (Bt, us, x, y) => TAC.relay(Bt, us, () => { const G = Bt.G; const enemyGround = G.own[Bt.M.cell(x, y)] && G.own[Bt.M.cell(x, y)] !== us[0].side; return cmdMove(G, us, x, y, enemyGround ? 'off' : 'move'); }),
+    attack: (Bt, us, e) => TAC.relay(Bt, us, () => cmdAttackUnit(Bt.G, us, e)),
+    line: (Bt, us, pts) => TAC.relay(Bt, us, () => cmdLine(Bt.G, us, pts)),
+    hold: (Bt, us) => TAC.relay(Bt, us, () => cmdHold(Bt.G, us)),
   };
+  const relayDir = (Bt, f, fn) => TAC.relayDir(Bt, f, SIM.formUnits(Bt.G, f).filter(u => !u.dead), fn);
+  function formation(Bt, aid, key) { if (Bt.phase !== 'deploy') return; TAC.layout(Bt, aid, key); }
   // 배치 단계: 구역 안에서 곧바로 옮긴다
   function place(Bt, us, x, y) {
     const M = Bt.M, [y0, y1] = Bt.zone[Bt.ps]; let cx = 0, cy = 0; for (const u of us) { cx += u.x; cy += u.y; } cx /= us.length; cy /= us.length;
-    for (const u of us) { let nx = clamp(x + (u.x - cx), 3, M.W - 3), ny = clamp(y + (u.y - cy), y0, y1); const c = M.cell(nx, ny); if (!M.pass[c]) continue; u.x = u.px = u.hx = nx; u.y = u.py = u.hy = ny; u.path = null; u.ord = { ty: 'hold' }; }
+    for (const u of us) { let nx = clamp(x + (u.x - cx), 3, M.W - 3), ny = clamp(y + (u.y - cy), y0, y1); const c = M.cell(nx, ny); if (!M.pass[c]) continue; u.x = u.px = u.hx = nx; u.y = u.py = u.hy = ny; u.path = null; u.ord = { ty: 'hold' }; u.bx = null; if (u.hid && !TAC.coverOK(Bt, u)) u.hid = false; }
   }
   function placeLine(Bt, us, pts) {
     const M = Bt.M, [y0, y1] = Bt.zone[Bt.ps]; const n = us.length; if (n < 1 || pts.length < 2) return;
@@ -547,8 +568,8 @@ const BAT = (() => {
     const at = s => { for (let i = 0; i < seg.length; i++) { if (s <= seg[i] || i === seg.length - 1) { const f = seg[i] ? s / seg[i] : 0; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f]; } s -= seg[i]; } };
     const ax = pts[pts.length - 1][0] - pts[0][0], ay = pts[pts.length - 1][1] - pts[0][1];
     const sorted = us.slice().sort((a, b) => (a.x * ax + a.y * ay) - (b.x * ax + b.y * ay));
-    sorted.forEach((u, k) => { const [x, y] = at(L * (k + 0.5) / n); const nx = clamp(x, 3, M.W - 3), ny = clamp(y, y0, y1); if (!M.pass[M.cell(nx, ny)]) return; u.x = u.px = u.hx = nx; u.y = u.py = u.hy = ny; });
+    sorted.forEach((u, k) => { const [x, y] = at(L * (k + 0.5) / n); const nx = clamp(x, 3, M.W - 3), ny = clamp(y, y0, y1); if (!M.pass[M.cell(nx, ny)]) return; u.x = u.px = u.hx = nx; u.y = u.py = u.hy = ny; u.bx = null; if (u.hid && !TAC.coverOK(Bt, u)) u.hid = false; });
   }
 
-  return { build, tick, apply, runAuto, autoAll, withdraw, strength, menNow, place, placeLine, cmd, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI };
+  return { build, tick, apply, runAuto, autoAll, withdraw, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
 })();
