@@ -306,7 +306,7 @@ const SIM = (() => {
     const ga = a.gens[0], gb = b.gens[0];
     a.gens = a.gens.concat(b.gens.filter(g => !g.gen || !a.gens.length));
     if (gb && !gb.gen && (gb.hq && !ga.hq || (!ga.hq && gb.sk > ga.sk) || ga.gen)) setCommander(G, a, a.gens.indexOf(gb)); else applyCmd(a);
-    a.men0 += b.men0; b.dead = true; b.units = {}; b.gens = []; b.merged = a.id; return true;
+    a.men0 += b.men0; a.strag = (a.strag || 0) + (b.strag || 0); a.routN = Math.max(a.routN || 0, b.routN || 0); b.dead = true; b.units = {}; b.gens = []; b.merged = a.id; return true;
   }
 
   /* ---------------- 이동 ---------------- */
@@ -469,13 +469,22 @@ const SIM = (() => {
     // 추격: 상대 기마가 많을수록 크다
     let cav = 0, foe = 0; for (const b of inBattle(G, B, 3 - s)) { const mm = menOf(b); foe += mm; for (const k in b.units) if (G.ut[k] && G.ut[k].p) cav += b.units[k]; }
     const cr = cav / Math.max(1, foe);
-    let f = clamp(0.06 + 0.5 * cr + 0.04 * clamp((R || 1) - 1, 0, 3), 0.05, 0.32);
+    let f = clamp(0.08 + 0.6 * cr + 0.05 * clamp((R || 1) - 1, 0, 3), 0.06, 0.38);
+    const failAs = B.assault >= 0 && B.def !== s; // 강습에 실패한 쪽: 성 앞에서 물러날 뿐 추격은 짧다
     if (B.assault >= 0 && B.def === s) f = 0.55; // 떨어진 성의 수비병은 거의 다 죽거나 붙잡힌다
+    else if (failAs) f = 0.03;
     const L = m * f; takeLoss(a, L); B.s[s].lost += L; B.s[s].rout++; G.sides[s].lost += L; G.sides[3 - s].kills += L;
-    a.bat = -1; a.st = 'rout'; a.routT = G.t; a.mor = Math.max(a.mor, 8); a.ent = 0; a.dis = G.t + 6;
-    B.log.push({ t: G.t, msg: `${a.ldr} 패주 (−${Math.round(L).toLocaleString()})` });
+    // 무너진 군세는 흩어진다: 병사들이 달아나 고향으로 돌아가고, 일부만 나중에 다시 모인다
+    const rn = a.routN || 0;
+    const df = clamp(0.2 + 0.3 * cr + 0.15 * rn + (a.q < 1 ? 0.1 : a.q >= 1.25 ? -0.06 : 0) + (a.food <= 0 ? 0.1 : 0), 0.12, 0.6);
+    const D = menOf(a) * df * (failAs ? 0.35 : 1); takeLoss(a, D); B.s[s].lost += D; G.sides[s].lost += D;
+    a.strag = (a.strag || 0) + D * 0.3;
+    a.routN = rn + 1; a.routT = G.t;
+    a.bat = -1; a.st = 'rout'; a.mor = Math.max(a.mor, 8); a.ent = 0; a.dis = G.t + 6; a.avoid = { x: B.x, y: B.y, t: G.t + 96 };
+    B.log.push({ t: G.t, msg: `${a.ldr} 패주 (전사 −${Math.round(L).toLocaleString()} · 흩어짐 −${Math.round(D).toLocaleString()})` });
     if (a.inPl >= 0) { a.inPl = -1; if (B.assault >= 0) { destroy(G, a, '성이 무너지며 항복했습니다'); return; } }
-    if (menOf(a) < 300) { destroy(G, a, '흩어졌습니다'); return; }
+    if (a.routN >= 3) { destroy(G, a, '거듭 패주해 군세가 흩어졌습니다'); return; }
+    if (menOf(a) < Math.max(500, (a.men0 || 0) * 0.12)) { destroy(G, a, '흩어졌습니다'); return; }
     retreatTo(G, a);
   }
   function destroy(G, a, why) {
@@ -519,9 +528,16 @@ const SIM = (() => {
     if (a.bat < 0) return order(G, a, dest);
     const B = G.battles.find(B => B.id === a.bat); const h = hourOf(G);
     // 진을 펼치기 전(맞닥뜨린 첫 시간)이나 밤에는 싸움을 피해 빠져나가기 쉽다
-    const night = !daylight(h), fresh = !B || B.hrs === 0; const L = menOf(a) * (night ? 0.01 : fresh ? 0.015 : 0.045);
+    const night = !daylight(h), fresh = !B || B.hrs === 0;
+    a.wdH = (a.wdH || []).filter(t => G.t - t < 72); const n = a.wdH.length; a.wdH.push(G.t);
+    if (B && n >= 2) { // 사흘 안에 세 번째로 물러나면 군세가 버티지 못하고 무너진다
+      a.mor = Math.min(a.mor, 10); B.log.push({ t: G.t, msg: `${a.ldr} 거듭 물러나다 무너짐` });
+      rout(G, a, B, 1.5); return true;
+    }
+    const L = menOf(a) * (night ? 0.01 : fresh ? 0.015 : 0.045) * (1 + 1.2 * n);
     takeLoss(a, L); if (B) { B.s[a.side].lost += L; B.log.push({ t: G.t, msg: `${a.ldr} 퇴각` }); }
-    G.sides[a.side].lost += L; a.mor = Math.max(5, a.mor - (night ? 3 : fresh ? 4 : 10)); a.bat = -1; a.st = 'idle'; a.dis = G.t + 5; a.wdT = G.t + 4;
+    G.sides[a.side].lost += L; a.mor = Math.max(5, a.mor - (night ? 3 : fresh ? 4 : 10) - 8 * n); a.bat = -1; a.st = 'idle'; a.dis = G.t + 5; a.wdT = G.t + 12;
+    if (B) a.avoid = { x: B.x, y: B.y, t: G.t + 72 };
     if (dest != null && dest >= 0) order(G, a, dest, { force: true }); else retreatTo(G, a);
     return true;
   }
@@ -578,12 +594,21 @@ const SIM = (() => {
       p.food -= tight * (dm / base) / 24;
       // 포격: 대포가 있으면 성벽이 무너진다
       let sgp = 0; for (const a of bes) for (const k in a.units) if (G.ut[k] && G.ut[k].sg) sgp += a.units[k] * G.ut[k].sg;
-      sgp += bm * 0.004;
-      p.sg.breach = clamp(p.sg.breach + sgp / (1 + p.walls) / 24 / 2600 * (G.sc.sgK || 1), 0, 0.85);
-      for (const a of defs) a.mor = Math.max(0, a.mor - (p.food <= 0 ? 1.2 : 0.02) );
-      if (p.food <= 0) {
-        // 굶주림: 하루 한 번 항복을 따진다
-        if (hourOf(G) === 12 && G.rng() < 0.3 + (-p.food) * 0.05) { surrender(G, p, bes[0].side); }
+      // 하루에 무너지는 몫: 에워싼 병력의 비(땅굴·해자 메우기·불화살)와 대포. 성벽이 높을수록 더디다
+      const ratio = clamp(bm / (dm + 300), 0.3, 5);
+      const day = (0.06 * ratio + sgp / 5000) / (1 + p.walls * 0.8) * (G.sc.sgK || 1);
+      const was = p.sg.breach; p.sg.breach = clamp(p.sg.breach + day / 24, 0, 1);
+      if (was < 1 && p.sg.breach >= 1) say(G, `${p.nm}: 성벽과 성문이 무너졌습니다`, { kind: 'siege', x: p.x, y: p.y, side: p.side });
+      const br = p.sg.breach;
+      for (const a of defs) a.mor = Math.max(0, a.mor - (p.food <= 0 ? 1.2 : 0.02) - (br > 0.5 ? 0.45 * ((br - 0.5) / 0.5) ** 2 : 0));
+      // 여섯 시간마다 항복을 따진다: 굶주림, 무너진 성벽, 꺾인 기세
+      if (G.t % 6 === 0) {
+        let mm = 0; for (const a of defs) mm += a.mor * menOf(a); mm /= Math.max(1, dm);
+        let ch = 0;
+        if (p.food <= 0) ch = Math.max(ch, 0.3 + (-p.food) * 0.05);
+        if (br >= 1) ch = Math.max(ch, bm > dm * 3 ? 0.45 : mm < 35 ? 0.35 : 0.08);
+        if (mm < 15) ch = Math.max(ch, 0.5);
+        if (ch > 0 && G.rng() < ch) { surrender(G, p, bes[0].side); continue; }
       }
     }
   }
@@ -600,13 +625,35 @@ const SIM = (() => {
     if (G.sc.onCapture) G.sc.onCapture(G, p, old);
   }
   // 수비가 없는 거점은 적 군세가 머물면 넘어간다
+  const CAP_R = 3.5;
   function captureHour(G) {
     for (const p of G.places) {
       if (defenders(G, p).length) { p.hold = 0; continue; }
-      const here = G.armies.filter(a => fieldOK(a) && hyp(a.x - p.x, a.y - p.y) < 2.2 && a.bat < 0);
-      const foe = here.filter(a => a.side !== p.side && !(a.truce && a.truce === p.side)), fr = here.filter(a => a.side === p.side);
-      if (foe.length && !fr.length) { p.hold++; const need = p.kind === 'castle' ? 4 : 1; if (p.hold >= need) capture(G, p, foe[0].side, p.kind === 'castle' ? '빈 성에 입성' : '점령'); }
+      const here = G.armies.filter(a => fieldOK(a) && hyp(a.x - p.x, a.y - p.y) < CAP_R && a.bat < 0);
+      const foe = here.filter(a => a.side !== p.side && !(a.truce && a.truce === p.side) && !a.passive), fr = here.filter(a => a.side === p.side);
+      if (foe.length && !fr.length) { p.hold++; const need = p.kind === 'castle' ? 2 : 1; if (p.hold >= need) capture(G, p, foe[0].side, p.kind === 'castle' ? '빈 성에 입성' : '점령'); }
       else p.hold = 0;
+    }
+    if (G.t % 6 === 0 && G.t > 72) yieldIsolated(G);
+  }
+  // 지킬 군세도 없고 구원도 멀면, 적이 휩쓴 땅의 빈 성·마을은 사자를 보내 성문을 연다
+  function yieldIsolated(G) {
+    const field = G.armies.filter(a => (fieldOK(a) && !a.passive && a.bat < 0) || (!a.dead && a.inPl >= 0));
+    for (const p of G.places) {
+      if (p.sg || p.vp >= 5 || p.big || defenders(G, p).length) continue; // 도읍·큰 성은 직접 들어가야 한다
+      let eS = 0, fS = 0, eD = 1e9, fD = 1e9, taker = null;
+      for (const a of field) {
+        if (a.truce && a.truce === p.side) continue;
+        const d = hyp(a.x - p.x, a.y - p.y); if (d > 30) continue;
+        const m = menOf(a);
+        if (a.side === p.side) { fS += m; fD = Math.min(fD, d); }
+        else if (a.inPl < 0) { eS += m; if (d < eD) { eD = d; taker = a; } }
+      }
+      if (!taker || eD > 16 || fD < 22) continue;
+      if (eS < 1500 || eS < fS * 2.5) continue;
+      // 큰 성일수록 버틴다: 여섯 시간마다 조금씩
+      const ch = (p.kind === 'castle' ? 0.25 / (1 + p.walls * 0.5) : 0.3) / (1 + p.vp * 0.25);
+      if (G.rng() < ch) capture(G, p, taker.side, p.kind === 'castle' ? '성주가 성문을 열고 귀순' : '귀순');
     }
   }
 
@@ -641,6 +688,8 @@ const SIM = (() => {
       const mx = Math.min(100, 70 + 25 * a.q);
       if (a.bat < 0) a.mor = Math.min(mx, a.mor + (fed ? (rest ? 7 : 3) : (rest ? 2 : 0)) * (a.food > 0 ? 1 : 0));
       if (a.st === 'rout' && G.t - a.routT > 36) { a.st = 'idle'; }
+      if (a.routN && G.t - a.routT > 24 * 12) { a.routN--; a.routT = G.t; }
+      if (a.strag > 1 && a.bat < 0 && a.st !== 'rout' && fed) { const back = Math.min(a.strag, a.strag * 0.2 + 30); a.strag -= back; const m0 = menOf(a); if (m0 > 0) for (const k in a.units) a.units[k] += back * a.units[k] / m0; G.sides[a.side].lost -= back; }
       if (menOf(a) < 120) destroy(G, a, '흩어졌습니다');
     }
     // 성의 병량: 포위가 없으면 다시 채운다

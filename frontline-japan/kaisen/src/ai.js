@@ -358,6 +358,8 @@ const AI = (() => {
       let best = null, bs = -1; const sa = strength(G, a);
       for (const g of goals) {
         const d = armyD(G, a, g.f); if (!isFinite(d) || d > 500) continue;
+        // 막 지고 물러난 곳에는 훨씬 큰 힘이 모이기 전까지 다시 덤비지 않는다
+        if (a.avoid && G.t < a.avoid.t && hyp(g.p.x - a.avoid.x, g.p.y - a.avoid.y) < 15 && !g.hold && g.own + sa < g.foe * 1.8) continue;
         const need = g.hold ? g.threat * 0.8 : g.foe * massK;
         const lack = Math.max(0, need - g.own);
         const usef = g.hold ? (g.threat > 0 ? 1 : 0.3) : clamp((g.own + sa) / Math.max(1, need), 0.5, 1.3);

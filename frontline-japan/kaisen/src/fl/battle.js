@@ -501,8 +501,18 @@ const BAT = (() => {
     for (const r of res.armies) {
       const a = r.a; if (a.dead || a.bat !== B.id) continue;
       if (CSIM.menOf(a) < 300) { a.bat = -1; CSIM.destroy(CG, a, '회전에서 흩어졌습니다'); continue; }
-      const rout = () => { a.bat = -1; a.st = 'rout'; a.routT = CG.t; a.mor = Math.max(a.mor, 8); a.ent = 0; a.dis = CG.t + 6; a.wdT = CG.t + 4; B.s[a.side].rout++; B.log.push({ t: CG.t, msg: `${a.ldr} 패주` }); CSIM.retreatTo(CG, a); };
-      const back = () => { a.bat = -1; a.st = 'idle'; a.dis = CG.t + 5; a.wdT = CG.t + 4; B.log.push({ t: CG.t, msg: `${a.ldr} 퇴각` }); CSIM.retreatTo(CG, a); };
+      const rout = () => {
+        // 전역 엔진과 같은 규칙: 무너진 군세에서는 병사들이 흩어지고, 거듭 무너지면 군세가 사라진다
+        const rn = a.routN || 0, df = clamp(0.12 + 0.15 * rn + (r.rout - 0.45) * 0.4 + (a.q < 1 ? 0.08 : 0), 0.1, 0.5), D = CSIM.menOf(a) * df;
+        const m1 = CSIM.menOf(a); if (m1 > 0) for (const k in a.units) a.units[k] = Math.max(0, a.units[k] * (1 - D / m1));
+        B.s[a.side].lost += D; CG.sides[a.side].lost += D; a.strag = (a.strag || 0) + D * 0.3; a.routN = rn + 1;
+        a.bat = -1; a.st = 'rout'; a.routT = CG.t; a.mor = Math.max(a.mor, 8); a.ent = 0; a.dis = CG.t + 6; a.wdT = CG.t + 12; a.avoid = { x: B.x, y: B.y, t: CG.t + 96 };
+        B.s[a.side].rout++; B.log.push({ t: CG.t, msg: `${a.ldr} 패주 (흩어짐 −${Math.round(D).toLocaleString()})` });
+        if (a.routN >= 3) { CSIM.destroy(CG, a, '거듭 패주해 군세가 흩어졌습니다'); return; }
+        if (CSIM.menOf(a) < Math.max(500, (a.men0 || 0) * 0.12)) { CSIM.destroy(CG, a, '흩어졌습니다'); return; }
+        CSIM.retreatTo(CG, a);
+      };
+      const back = () => { a.bat = -1; a.st = 'idle'; a.dis = CG.t + 5; a.wdT = CG.t + 12; a.avoid = { x: B.x, y: B.y, t: CG.t + 72 }; (a.wdH = a.wdH || []).push(CG.t); B.log.push({ t: CG.t, msg: `${a.ldr} 퇴각` }); CSIM.retreatTo(CG, a); };
       if (W && a.side !== W) { if (r.rout > 0.45) rout(); else back(); }
       else if (W && a.side === W) a.mor = Math.min(100, a.mor + 5);
       else if (!W && r.rout > 0.6) rout();
