@@ -52,7 +52,7 @@
   function centerOn(x, y, s) { if (s) V.s = s; clampView(); const offX = V.w > 980 ? (300 - 350) / 2 : 0; V.ox = V.w / 2 + offX - x * V.s; V.oy = V.h / 2 + 20 - y * V.s; clampView(); UI.baseDirty = true; }
   const REL = () => V.s / V.minS;
   // 시나리오별 첫 시점 [경도, 위도, 배율(화면 맞춤 대비)]
-  const VIEW = { sk00: [136.62, 35.24, 12], bo68: [135.68, 34.88, 12], se77: [130.75, 32.55, 1.35] };
+  const VIEW = { hn82: [134.95, 34.95, 5], sk00: [136.62, 35.24, 12], bo68: [135.68, 34.88, 12], se77: [130.75, 32.55, 1.35] };
 
   /* ---------------- 도우미 ---------------- */
   const sideOf = s => (G.sc.sides[s] || { nm: '중립', kj: '中立', c: '#7a6e5a', ink: '#f4ecd8' });
@@ -744,6 +744,7 @@
       <div class="row"><button class="btn" data-m="go">전장 보기</button><button class="btn pri" data-m="ok">계속</button></div>`, m => { closeModal(); if (m === 'go') centerOn(B.x, B.y, Math.max(V.s, V.minS * 5)); });
   }
   function showEnd() {
+    if (!G || !G.over) return;
     const o = G.over, me = G.player, W = o.side;
     const head = me ? (W === me ? '승리' : '패배') : (W ? sideOf(W).nm + ' 승리' : '무승부');
     const rows = [1, 2].map(s => { const S = G.sides[s]; return `<tr><td><b style="color:${col(s)}">${esc(sideOf(s).nm)}</b></td><td class="n">${fmtMen(S.men0)}</td><td class="n">${fmtMen(S.lost)}</td><td class="n">${fmtMen(SIM.sideMen(G, s))}</td><td class="n">${S.won}</td><td class="n">${SIM.vpOf(G, s)}</td><td class="n">${Math.round(S.will)}</td></tr>`; }).join('');

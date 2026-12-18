@@ -24,7 +24,7 @@ mapdata = 'const MAPDATA = ' + json.dumps(data, ensure_ascii=False, separators=(
 
 ino = (HERE.parent / 'build' / 'ino.js').read_text(encoding='utf-8')
 ui = (SRC / 'ui.js').read_text(encoding='utf-8').replace('/*INO*/', ino)
-scen = '\n'.join((SRC / f).read_text(encoding='utf-8') for f in ('scen_sekigahara.js', 'scen_boshin.js', 'scen_seinan.js'))
+scen = '\n'.join((SRC / f).read_text(encoding='utf-8') for f in ('scen_honnoji.js', 'scen_sekigahara.js', 'scen_boshin.js', 'scen_seinan.js'))
 
 
 def fl_bundle():
