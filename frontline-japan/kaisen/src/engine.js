@@ -213,7 +213,19 @@ const SIM = (() => {
   const daylight = h => h >= 6 && h < 18;
 
   /* ---------------- 기록 ---------------- */
-  function say(G, msg, o = {}) { const e = { t: G.t, msg, side: o.side || 0, kind: o.kind || 'info', x: o.x, y: o.y, big: !!o.big }; G.log.push(e); G.toasts.push(e); if (G.log.length > 400) G.log.shift(); }
+  // 달력: 그레고리력 날짜와 (시나리오가 주면) 그 시절의 음력·연호
+  // sc.lunar: [[양력 연, 월, 일, 음력 월, 윤달?], ...] 음력 각 달 초하루의 양력 날짜
+  // sc.nengo: [[양력 연, 월, 일, '연호 n년'], ...] 그날부터 쓰는 연호
+  const dayKey = d => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  function lunarOf(sc, t) {
+    if (!sc.lunar) return null; const k = dayKey(dateOf(sc, t)); let best = null;
+    for (const a of sc.lunar) { const s = Date.UTC(a[0], a[1] - 1, a[2]); if (s <= k && (!best || s >= best[1])) best = [a, s]; }
+    return best ? { m: best[0][3], leap: !!best[0][4], d: Math.round((k - best[1]) / 864e5) + 1 } : null;
+  }
+  function eraOf(sc, t) { if (!sc.nengo) return ''; const k = dayKey(dateOf(sc, t)); let e = ''; for (const a of sc.nengo) if (Date.UTC(a[0], a[1] - 1, a[2]) <= k) e = a[3]; return e; }
+  const lunarTxt = (sc, t) => { const L = lunarOf(sc, t); return L ? `음력 ${L.leap ? '윤' : ''}${L.m}월 ${L.d}일` : ''; };
+  function dayTxt(sc, t) { const d = dateOf(sc, t), L = lunarTxt(sc, t); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일${L ? ` (${L})` : ''}`; }
+  function say(G, msg, o = {}) { if (typeof msg === 'string' && msg.includes('{D}')) msg = msg.split('{D}').join(dayTxt(G.sc, G.t)); const e = { t: G.t, msg, side: o.side || 0, kind: o.kind || 'info', x: o.x, y: o.y, big: !!o.big }; G.log.push(e); G.toasts.push(e); if (G.log.length > 400) G.log.shift(); }
 
   /* ---------------- 명령 ---------------- */
   // 목표 꼭짓점까지의 길을 낸다
@@ -433,6 +445,7 @@ const SIM = (() => {
     const h = hourOf(G);
     if (!daylight(h)) return; // 밤에는 칼을 거둔다
     if (G.t === B.t0) return;  // 맞닥뜨린 첫 시간: 진을 펼친다 (물러날 수도 있다)
+    if (B.calm != null && G.t < B.calm) return; // 직접 지휘로 치른 시간은 다시 싸우지 않는다
     B.hrs++;
     const sides = [1, 2].map(s => inBattle(G, B, s));
     if (!sides[0].length || !sides[1].length) return;
@@ -769,7 +782,7 @@ const SIM = (() => {
   }
 
   return { DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
-    say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
+    lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
     vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
 })();
 if (typeof module !== 'undefined') module.exports = { SIM, SCEN };

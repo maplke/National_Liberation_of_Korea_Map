@@ -509,7 +509,12 @@
         UI.tacOn = false; UI.baseDirty = true; resize();
         for (const a of G.armies) { a.px = a.x; a.py = a.y; }
         computeVis();
-        if (res) { const w = res.w; note(`${B.nm}: ${w === G.player ? '승리' : w ? '패배' : '승부 없음'} — ${res.why}`, 'battle'); }
+        if (res) {
+          const w = res.w; note(`${B.nm}: ${w === G.player ? '승리' : w ? '패배' : '승부 없음'} — ${res.why}`, 'battle');
+          // 회전에 흐른 시간(밤이었다면 동틀 때까지 기다린 시간 포함)만큼 전역 시계도 나아간다
+          const hrs = (res.wait || 0) + Math.round((res.min || 0) / 60);
+          if (hrs > 0) { B.calm = G.t + hrs; for (let i = 0; i < hrs && !G.over; i++) tickOnce(); note(`회전을 치르는 동안 ${hrs}시간이 흘렀습니다 (${fmtDT(G.t)})`); }
+        }
         // 결과를 곧바로 반영 (끝난 회전 정리)
         UI.selB = B.id; UI.rightKey = ''; UI.leftDirty = UI.rightDirty = true; renderLeft(); renderRight(); renderHud();
       } });
@@ -555,7 +560,9 @@
   function renderHud() {
     const d = SIM.dateOf(G.sc, G.t), h = d.getUTCHours();
     $('hDate').textContent = `${d.getUTCFullYear()}. ${d.getUTCMonth() + 1}. ${d.getUTCDate()}. ${String(h).padStart(2, '0')}시`;
-    $('hTod').textContent = `${tod(h)} · ${Math.floor(G.t / 24) + 1}일째 / ${G.sc.days}일`;
+    const cal = [SIM.eraOf(G.sc, G.t), SIM.lunarTxt(G.sc, G.t)].filter(Boolean).join(' ');
+    $('hTod').textContent = `${tod(h)}${cal ? ' · ' + cal : ''} · ${Math.floor(G.t / 24) + 1}일째 / ${G.sc.days}일`;
+    $('hTod').title = cal ? `양력 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 = ${cal}` : '';
     $('wills').innerHTML = [1, 2].map(s => { const S = G.sides[s], sd = sideOf(s), w = Math.round(S.will); return `<div class="wl"><span style="color:${s === G.player ? 'var(--ink)' : ''}">${esc(sd.nm)}</span><span class="bar" title="전의 ${w} · 승점 ${SIM.vpOf(G, s)}"><i style="width:${clamp(w, 0, 130) / 1.3}%;background:${sd.c};filter:brightness(1.5)"></i></span><b>${w}</b></div>`; }).join('');
   }
 

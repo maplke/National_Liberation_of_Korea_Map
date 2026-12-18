@@ -297,7 +297,8 @@ const BAT = (() => {
     const { M, hg } = mkMap(T, B.nm);
     const objs = objectives(T, M, B, rng);
     for (const ob of objs) { const c = { i: M.cities.length, nm: ob.nm, x: ob.x, y: ob.y, size: ob.vp, port: 0, cell: M.cell(ob.x, ob.y), kind: ob.kind }; M.cities.push(c); M.CITY[c.nm] = c; }
-    const hour0 = CSIM.hourOf(CG) < 6 || CSIM.hourOf(CG) >= 18 ? 6 : CSIM.hourOf(CG);
+    // 전장의 시계는 전역 시계에서 이어진다. 밤이면 날이 밝기를 기다려 06시에 싸운다
+    const h0 = CSIM.hourOf(CG), hour0 = h0 < 6 || h0 >= 18 ? 6 : h0, wait0 = h0 >= 18 ? 30 - h0 : h0 < 6 ? 6 - h0 : 0;
     const att = B.att || 0;
     const sc = {
       name: B.nm, year: 0, start: [2000, 1, 1, hour0], days: 99, attacker: att || es, sideNm: { 1: CG.sc.sides[1].nm, 2: CG.sc.sides[2].nm },
@@ -322,7 +323,7 @@ const BAT = (() => {
       aiSides: [es], aiState: { 1: {}, 2: {} }, toasts: [], diff: 0, srcCells: [null, [], []], infA: new Uint8Array(N), infB: new Uint8Array(N),
       dlMode: 'none', deadline: 1e9, dlExt: 0, vpLog: [], genNo: {}, hgt: hg,
     };
-    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm };
+    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm };
     Bt.tl = Math.max(150, Math.min(4, 18 - hour0) * 60); // 해 질 때까지 (분)
     G.btl = hooks(Bt);
     // 처음 땅: 가운데 선을 기준으로 위는 적, 아래는 아군
@@ -492,7 +493,7 @@ const BAT = (() => {
 
   /* ---------------- 결과를 전역으로 ---------------- */
   function apply(Bt) {
-    const CG = Bt.CG, B = Bt.B, G = Bt.G, W = Bt.over ? Bt.over.w : 0, res = { w: W, armies: [], why: Bt.over ? Bt.over.why : '' };
+    const CG = Bt.CG, B = Bt.B, G = Bt.G, W = Bt.over ? Bt.over.w : 0, res = { w: W, armies: [], why: Bt.over ? Bt.over.why : '', wait: Bt.wait0 || 0, min: G.t };
     const by = new Map(); for (const u of G.units) { if (u.aid == null) continue; if (!by.has(u.aid)) by.set(u.aid, []); by.get(u.aid).push(u); }
     for (const [aid, list] of by) {
       const a = CG.A.get(aid); if (!a || a.dead) continue;

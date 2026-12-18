@@ -809,7 +809,19 @@ const SIM = (() => {
   const daylight = h => h >= 6 && h < 18;
 
   /* ---------------- 기록 ---------------- */
-  function say(G, msg, o = {}) { const e = { t: G.t, msg, side: o.side || 0, kind: o.kind || 'info', x: o.x, y: o.y, big: !!o.big }; G.log.push(e); G.toasts.push(e); if (G.log.length > 400) G.log.shift(); }
+  // 달력: 그레고리력 날짜와 (시나리오가 주면) 그 시절의 음력·연호
+  // sc.lunar: [[양력 연, 월, 일, 음력 월, 윤달?], ...] 음력 각 달 초하루의 양력 날짜
+  // sc.nengo: [[양력 연, 월, 일, '연호 n년'], ...] 그날부터 쓰는 연호
+  const dayKey = d => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  function lunarOf(sc, t) {
+    if (!sc.lunar) return null; const k = dayKey(dateOf(sc, t)); let best = null;
+    for (const a of sc.lunar) { const s = Date.UTC(a[0], a[1] - 1, a[2]); if (s <= k && (!best || s >= best[1])) best = [a, s]; }
+    return best ? { m: best[0][3], leap: !!best[0][4], d: Math.round((k - best[1]) / 864e5) + 1 } : null;
+  }
+  function eraOf(sc, t) { if (!sc.nengo) return ''; const k = dayKey(dateOf(sc, t)); let e = ''; for (const a of sc.nengo) if (Date.UTC(a[0], a[1] - 1, a[2]) <= k) e = a[3]; return e; }
+  const lunarTxt = (sc, t) => { const L = lunarOf(sc, t); return L ? `음력 ${L.leap ? '윤' : ''}${L.m}월 ${L.d}일` : ''; };
+  function dayTxt(sc, t) { const d = dateOf(sc, t), L = lunarTxt(sc, t); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일${L ? ` (${L})` : ''}`; }
+  function say(G, msg, o = {}) { if (typeof msg === 'string' && msg.includes('{D}')) msg = msg.split('{D}').join(dayTxt(G.sc, G.t)); const e = { t: G.t, msg, side: o.side || 0, kind: o.kind || 'info', x: o.x, y: o.y, big: !!o.big }; G.log.push(e); G.toasts.push(e); if (G.log.length > 400) G.log.shift(); }
 
   /* ---------------- 명령 ---------------- */
   // 목표 꼭짓점까지의 길을 낸다
@@ -1029,6 +1041,7 @@ const SIM = (() => {
     const h = hourOf(G);
     if (!daylight(h)) return; // 밤에는 칼을 거둔다
     if (G.t === B.t0) return;  // 맞닥뜨린 첫 시간: 진을 펼친다 (물러날 수도 있다)
+    if (B.calm != null && G.t < B.calm) return; // 직접 지휘로 치른 시간은 다시 싸우지 않는다
     B.hrs++;
     const sides = [1, 2].map(s => inBattle(G, B, s));
     if (!sides[0].length || !sides[1].length) return;
@@ -1365,7 +1378,7 @@ const SIM = (() => {
   }
 
   return { DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
-    say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
+    lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
     vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
 })();
 if (typeof module !== 'undefined') module.exports = { SIM, SCEN };
@@ -1821,11 +1834,12 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     year: 1582, start: [1582, 7, 1, 9], days: 32, minDay: 4, cmb: 1, sgK: 0.8,
     sides: { 1: { nm: '하시바·오다군', kj: '織田方', c: '#8b2e2a', ink: '#fbf1e6' }, 2: { nm: '아케치군', kj: '明智方', c: '#3a5a7a', ink: '#eef2f8' } },
     dateNote: '그레고리력 환산. 덴쇼 10년 음력 6월 2일',
+    lunar: [[1582, 6, 30, 6], [1582, 7, 29, 7]], nengo: [[1582, 1, 1, '덴쇼 10년']],
     desc: '덴쇼 10년 (1582) 음력 6월 2일 새벽, 주고쿠로 가던 아케치 미쓰히데의 1만 3천이 길을 돌려 교토 혼노지를 에워쌌습니다. 오다 노부나가는 불길 속에 스스로 목숨을 끊었고, 니조 고쇼의 노부타다도 뒤를 따랐습니다. 오다 가의 큰 장수들은 모두 멀리 있습니다. 하시바 히데요시는 빗추 다카마쓰성을 물에 잠기게 하고 모리 군과 맞서고 있고, 시바타 가쓰이에는 엣추 우오즈에서 우에스기와 싸우는 중이며, 시코쿠로 건너가려던 오다 노부타카와 니와 나가히데의 군은 소식을 듣자 흩어지기 시작했습니다. 사카이를 구경하던 도쿠가와 이에야스는 몇 안 되는 가신과 함께 이가의 산길로 달아납니다.',
     goal: {
       1: '히데요시는 모리와 화의를 맺기 전까지 다카마쓰를 떠날 수 없습니다. 화의가 맺어지면 서둘러 히메지를 거쳐 아마가사키로 돌아오십시오. 히데요시가 셋쓰에 닿으면 이케다·나카가와·다카야마가 합류하고, 쓰쓰이 준케이도 마음을 돌립니다. 교토·사카모토·단바 가메야마를 되찾거나 미쓰히데를 쓰러뜨리면 이깁니다. 모리를 너무 오래 내버려 두거나 히데요시가 크게 지면, 모리 군이 화의를 깨고 뒤를 칩니다.',
       2: '오다의 장수들이 돌아오기 전에 기나이를 굳히십시오. 아즈치·나가하마·사와야마를 손에 넣으면 오미의 국인들이 따릅니다. 셋쓰의 장수들과 오사카의 노부타카는 아직 약합니다. 쓰쓰이 준케이는 미쓰히데의 요리키이고, 호소카와 후지타카는 아들 다다오키가 미쓰히데의 사위인 사돈이지만 둘 다 마음이 흔들립니다. [설득]으로 끌어들이십시오. 히데요시를 쓰러뜨리거나, 기한까지 교토와 사카모토를 지키면 이깁니다.' },
-    intro: '덴쇼 10년 6월 2일 아침, 혼노지가 불탔습니다. "적은 혼노지에 있다." 아케치 군이 교토를 장악했습니다.',
+    intro: '덴쇼 10년 6월 2일 (양력 7월 1일) 아침, 혼노지가 불탔습니다. "적은 혼노지에 있다." 아케치 군이 교토를 장악했습니다.',
     places: [
       // ---------- 아케치 ----------
       ['교토', 'town', 2, 0, 10, 0, { kj: '京' }],
@@ -1883,9 +1897,9 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       { side: 2, tag: 'kobaya', nm: '고바야카와 군', ldr: '고바야카와 다카카게', mon: '小', sk: 4, men: 10000, q: 1.0, at: '사루카케', passive: true, truce: 1, note: '화의를 지키자고 주장한다' },
       // ---------- 하시바·오다 ----------
       { side: 1, tag: 'hide', nm: '하시바 본대', ldr: '하시바 히데요시', mon: '瓢', sk: 5, men: 16000, q: 1.05, at: '비추 다카마쓰', hq: true, note: '구로다 간베에 · 하치스카 마사카쓰',
-        lock: { cond: G => G.flags.mouri && G.t >= G.flags.mouriT + 2 * D - 12, why: '모리와 화의를 맺고 (6월 4일) 모리 군이 물러나는 것을 확인한 뒤에야 진을 거둘 수 있습니다 (6월 6일 오후)' } },
+        lock: { cond: G => G.flags.mouri && G.t >= G.flags.mouriT + 2 * D + 2, why: '모리와 화의를 맺고 (7월 3일, 음력 6월 4일) 모리 군이 물러나는 것을 확인한 뒤에야 진을 거둘 수 있습니다 (7월 5일 오후, 음력 6월 6일)' } },
       { side: 1, tag: 'hidenaga', nm: '하시바 히데나가 군', ldr: '하시바 히데나가', mon: '瓢', sk: 4, men: 8000, q: 1.0, at: [133.860, 34.700], note: '호리 히데마사 · 나카무라 가즈우지',
-        lock: { cond: G => G.flags.mouri && G.t >= G.flags.mouriT + 2 * D - 14, why: '모리와의 화의가 맺어지고 모리 군이 물러나기를 기다립니다 (6월 6일)' } },
+        lock: { cond: G => G.flags.mouri && G.t >= G.flags.mouriT + 2 * D + 2, why: '모리와의 화의가 맺어지고 모리 군이 물러나기를 기다립니다 (7월 5일 오후, 음력 6월 6일)' } },
       { side: 1, tag: 'ukita', nm: '우키타 군', ldr: '우키타 다다이에', mon: '宇', sk: 3, men: 8000, q: 0.95, at: '오카야마', note: '어린 히데이에를 대신한 우키타 가의 원로. 모리를 막는다' },
       { side: 1, tag: 'himeji', nm: '히메지 수비대', ldr: '하시바 가신단', mon: '瓢', sk: 2, men: 1000, q: 0.85, at: '히메지', inPl: true, gar: true },
       { side: 1, tag: 'nobutaka', nm: '오다 노부타카 군', ldr: '오다 노부타카', mon: '織', sk: 3, men: 4000, q: 0.85, at: '오사카', note: '시코쿠 원정군. 병사의 절반이 달아났다' },
@@ -1900,12 +1914,12 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       { side: 1, tag: 'gamo', nm: '가모 군', ldr: '가모 가타히데', mon: '蒲', sk: 3, men: 1500, q: 1.0, at: '히노', inPl: true, gar: true, note: '노부나가의 처자를 지킨다' },
       { side: 1, tag: 'azuchi', nm: '아즈치 루스이', ldr: '오다 가신단', mon: '織', sk: 2, men: 600, q: 0.75, at: '아즈치', inPl: true, gar: true },
       { side: 1, tag: 'nobukatsu', nm: '오다 노부카쓰 군', ldr: '오다 노부카쓰', mon: '織', sk: 2, men: 6000, q: 0.9, at: '마쓰가시마',
-        lock: { until: 5 * D, why: '이세에서 군을 모으고 있습니다 (6월 7일)' } },
+        lock: { until: 5 * D, why: '이세에서 군을 모으고 있습니다 (7월 6일, 음력 6월 7일 출진)' } },
       { side: 1, tag: 'shibata', nm: '시바타 군', ldr: '시바타 가쓰이에', mon: '柴', sk: 5, men: 15000, q: 1.1, at: '우오즈', note: '사쿠마 모리마사 · 마에다 도시이에',
-        lock: { until: 9 * D, why: '엣추에서 우에스기 군과 맞서고 있습니다. 6월 11일에야 군을 돌릴 수 있습니다' } },
+        lock: { until: 9 * D, why: '엣추에서 우에스기 군과 맞서고 있습니다. 7월 10일 (음력 6월 11일)에야 군을 돌릴 수 있습니다' } },
       { side: 1, tag: 'sassa', nm: '삿사 군', ldr: '삿사 나리마사', mon: '佐', sk: 4, men: 4000, q: 1.0, at: '도야마', fixed: true, note: '우에스기를 막으려 엣추에 남는다' },
       { side: 1, tag: 'ieyasu', nm: '도쿠가와 군', ldr: '도쿠가와 이에야스', mon: '葵', sk: 5, men: 8000, q: 1.1, at: '오카자키', note: '이가를 넘어 오카자키로 돌아왔다 · 혼다 다다카쓰 · 사카이 다다쓰구',
-        lock: { until: 11 * D, why: '이가 넘기로 오카자키에 돌아와 군을 모으고 있습니다 (6월 13일 출진)' } },
+        lock: { until: 11 * D, why: '이가 넘기로 오카자키에 돌아와 군을 모으고 있습니다 (7월 12일, 음력 6월 13일 출진)' } },
     ],
     init: G => {
       for (const t of ['sakamoto', 'fukuchi', 'himeji', 'yamaoka', 'gamo', 'azuchi']) { const a = byTag(G, t); if (a) a.gar = true; }
@@ -1913,16 +1927,16 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       const n = byTag(G, 'nobutaka'); if (n) n.mor = Math.min(n.mor, 55);
     },
     events: [
-      { id: 'gamo', at: 1 * D + 10, side: 1, msg: '6월 3일: 아즈치성의 가모 가타히데가 노부나가의 처자를 모시고 히노성으로 물러났습니다. 아즈치에는 루스이 몇백만 남습니다.' },
-      { id: 'news', at: 1 * D + 13, side: 1, msg: '6월 3일 밤: 아케치가 모리에게 보낸 밀사가 하시바 진에 붙잡혔습니다. 히데요시는 노부나가의 죽음을 알고, 소식을 감춘 채 모리와 화의를 서두릅니다.' },
-      { id: 'mouri', at: 2 * D + 2, msg: '6월 4일: 빗추 다카마쓰성주 시미즈 무네하루가 성병의 목숨을 대신해 배 위에서 할복했습니다. 하시바와 모리의 화의가 맺어졌습니다.',
+      { id: 'gamo', at: 1 * D + 10, side: 1, msg: '{D}: 아즈치성의 가모 가타히데가 노부나가의 처자를 모시고 히노성으로 물러났습니다. 아즈치에는 루스이 몇백만 남습니다.' },
+      { id: 'news', at: 1 * D + 13, side: 1, msg: '{D} 밤: 아케치가 모리에게 보낸 밀사가 하시바 진에 붙잡혔습니다. 히데요시는 노부나가의 죽음을 알고, 소식을 감춘 채 모리와 화의를 서두릅니다.' },
+      { id: 'mouri', at: 2 * D + 2, msg: '{D}: 빗추 다카마쓰성주 시미즈 무네하루가 성병의 목숨을 대신해 배 위에서 할복했습니다. 하시바와 모리의 화의가 맺어졌습니다.',
         run: G => { G.flags.mouri = true; G.flags.mouriT = G.t; } },
-      { id: 'tsuda', at: 3 * D + 6, side: 1, msg: '6월 5일: 오다 노부타카와 니와 나가히데가 오사카성 센칸야구라의 쓰다 노부즈미를 쳤습니다. 미쓰히데의 사위라 의심받은 탓입니다. 흩어지던 병사들이 조금 돌아옵니다.',
+      { id: 'tsuda', at: 3 * D + 6, side: 1, msg: '{D}: 오다 노부타카와 니와 나가히데가 오사카성 센칸야구라의 쓰다 노부즈미를 쳤습니다. 미쓰히데의 사위라 의심받은 탓입니다. 흩어지던 병사들이 조금 돌아옵니다.',
         run: G => { const n = byTag(G, 'nobutaka'); if (n) { n.mor = Math.min(90, n.mor + 12); for (const k in n.units) n.units[k] *= 1.15; n.men0 *= 1.15; } } },
-      { id: 'court', when: G => G.t >= 6 * D && own(G, '교토') === 2 && own(G, '아즈치') === 2, side: 2, msg: '6월 9일 무렵: 조정과 교토의 사찰이 미쓰히데를 맞았습니다. 미쓰히데는 은자를 바치고 교토의 세금을 덜어 줍니다.',
+      { id: 'court', when: G => G.t >= 6 * D && own(G, '교토') === 2 && own(G, '아즈치') === 2, side: 2, msg: '{D}: 조정과 교토의 사찰이 미쓰히데를 맞았습니다. 미쓰히데는 은자를 바치고 교토의 세금을 덜어 줍니다.',
         run: G => { G.sides[2].adj += 6; } },
-      { id: 'shibataGo', at: 9 * D, side: 1, msg: '6월 11일: 시바타 가쓰이에가 우오즈를 내주고 엣추에서 군을 돌립니다. 기타노쇼를 거쳐 오미로 향합니다.' },
-      { id: 'ieyasuGo', at: 11 * D, side: 1, msg: '6월 13일 무렵: 도쿠가와 이에야스가 오카자키를 나서 오와리 나루미로 군을 냅니다.' },
+      { id: 'shibataGo', at: 9 * D, side: 1, msg: '{D}: 시바타 가쓰이에가 우오즈를 내주고 엣추에서 군을 돌립니다. 기타노쇼를 거쳐 오미로 향합니다.' },
+      { id: 'ieyasuGo', at: 11 * D, side: 1, msg: '{D}: 도쿠가와 이에야스가 오카자키를 나서 오와리 나루미로 군을 냅니다.' },
     ],
     tick: G => {
       const F = G.flags, hide = byTag(G, 'hide');
@@ -2105,6 +2119,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     year: 1600, start: [1600, 9, 21, 6], days: 70, minDay: 5, cmb: 1, sgK: 0.7,
     sides: { 1: { nm: '동군', kj: '東軍', c: '#2c4d78', ink: '#eef2f8' }, 2: { nm: '서군', kj: '西軍', c: '#8b2e2a', ink: '#fbf1e6' } },
     dateNote: '양력. 게이초 5년 음력 8월 14일',
+    lunar: [[1600, 9, 8, 8], [1600, 10, 7, 9], [1600, 11, 6, 10]], nengo: [[1600, 1, 1, '게이초 5년']],
     desc: '게이초 5년 (1600) 여름, 우에스기 정벌에 나섰던 도쿠가와 이에야스는 이시다 미쓰나리의 거병 소식을 듣고 오야마에서 군을 돌렸습니다. 후쿠시마 마사노리를 비롯한 동군 선봉 5만이 기요스성에 모였고, 서군은 오가키성을 거점으로 미노를 지킵니다. 후시미성은 이미 떨어졌고, 아노쓰와 단고 다나베는 포위되어 있습니다. 에도의 이에야스는 아직 움직이지 않았고, 히데타다의 3만 8천은 우쓰노미야에서 나카센도로 나설 채비를 합니다.',
     goal: {
       1: '기후성을 떨어뜨리면 이에야스가 에도를 떠납니다. 이에야스 본대가 아카사카에 닿으면 사와야마와 오사카로 나아가십시오. 서군이 길을 막으면 회전으로 깨뜨리고, 사와야마를 빼앗으면 오사카의 모리 데루모토가 성을 내놓을 수 있습니다. 고바야카와·와키자카는 형세가 동군에 기울면 돌아섭니다.',
@@ -2148,8 +2163,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     armies: [
       // ---------- 동군 ----------
       { side: 1, tag: 'ieyasu', nm: '도쿠가와 본대', ldr: '도쿠가와 이에야스', mon: '葵', sk: 5, men: 30000, mix: 'senC', q: 1.1, at: '에도', hq: true,
-        lock: { cond: G => G.flags.gifu || G.t >= 16 * D, why: '기후성이 떨어지거나 10월 7일이 되면 에도를 나섭니다' } },
-      { side: 1, tag: 'hidetada', nm: '히데타다 군', ldr: '도쿠가와 히데타다', mon: '葵', sk: 2, men: 38000, mix: 'senC', q: 1.0, at: '우쓰노미야', lock: { until: 9 * D, why: '9월 30일 우쓰노미야를 떠납니다' } },
+        lock: { cond: G => G.flags.gifu || G.t >= 16 * D, why: '기후성이 떨어지거나 10월 7일 (음력 9월 1일)이 되면 에도를 나섭니다' } },
+      { side: 1, tag: 'hidetada', nm: '히데타다 군', ldr: '도쿠가와 히데타다', mon: '葵', sk: 2, men: 38000, mix: 'senC', q: 1.0, at: '우쓰노미야', lock: { until: 9 * D, why: '9월 30일 (음력 8월 23일) 우쓰노미야를 떠납니다' } },
       { side: 1, tag: 'yuki', nm: '유키 군', ldr: '유키 히데야스', mon: '結', sk: 3, men: 10000, q: 1.0, at: '우쓰노미야' },
       { side: 1, tag: 'fuku', nm: '후쿠시마 군', ldr: '후쿠시마 마사노리', mon: '福', sk: 4, men: 14000, q: 1.05, at: '기요스', note: '후쿠시마 · 호소카와 다다오키 · 가토 요시아키' },
       { side: 1, tag: 'ikeda', nm: '이케다 군', ldr: '이케다 데루마사', mon: '池', sk: 4, men: 11000, q: 1.0, at: '기요스', note: '이케다 · 아사노 요시나가' },
@@ -2198,9 +2213,9 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       for (const t of ['tomita', 'yusai', 'edo', 'hasedo', 'ogaki', 'oda', 'inuyama', 'kuwana', 'sawa', 'fushimi', 'kyogokuT', 'sanada', 'honjo', 'niwa', 'aoki']) { const a = byTag(G, t); if (a) a.gar = true; }
     },
     events: [
-      { id: 'kyogoku', at: 18 * D + 4, side: 1, msg: '10월 9일 (음력 9월 3일): 오쓰성의 교고쿠 다카쓰구가 서군을 버리고 동군으로 돌아섰습니다. 오쓰성이 문을 닫아겁니다.',
+      { id: 'kyogoku', at: 18 * D + 4, side: 1, msg: '{D}: 오쓰성의 교고쿠 다카쓰구가 서군을 버리고 동군으로 돌아섰습니다. 오쓰성이 문을 닫아겁니다.',
         run: G => { const p = G.PL['오쓰'], a = byTag(G, 'kyogokuT'); if (p) p.side = 1; if (a) { a.side = 1; a.gar = true; } } },
-      { id: 'tanabe2', when: G => G.t >= 28 * D && G.PL['다나베'].side === 1 && !!G.PL['다나베'].sg, msg: '10월 19일 (음력 9월 13일): 칙명으로 다나베성이 화의를 맺고 성문을 엽니다. 호소카와 유사이는 성을 떠납니다.',
+      { id: 'tanabe2', when: G => G.t >= 28 * D && G.PL['다나베'].side === 1 && !!G.PL['다나베'].sg, msg: '{D}: 칙명으로 다나베성이 화의를 맺고 성문을 엽니다. 호소카와 유사이는 성을 떠납니다.',
         run: G => { const p = G.PL['다나베'], a = byTag(G, 'yusai'); if (a) { a.dead = true; a.units = {}; } SIM.capture(G, p, 2, '칙명 화의'); } },
       { id: 'moriBlock', when: G => { const m = byTag(G, 'mori'); return G.t >= 12 * D && (!m || near(G, m, '다루이', 12) || G.t >= 26 * D); }, side: 1,
         msg: '깃카와 히로이에가 은밀히 동군과 맺은 약속대로 난구산 앞을 막아섭니다. 모리 히데모토와 그 뒤의 조소카베·나쓰카·안코쿠지는 움직이지 못합니다.',
@@ -2371,6 +2386,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     year: 1868, start: [1868, 1, 27, 6], days: 300, minDay: 20, cmb: 1, sgK: 1,
     sides: { 1: { nm: '신정부군', kj: '官軍', c: '#8b2e2a', ink: '#fbf1e6' }, 2: { nm: '구막부·열번', kj: '舊幕府', c: '#2c4d78', ink: '#eef2f8' } },
     dateNote: '양력. 게이오 4년 음력 정월 3일',
+    lunar: [[1868, 1, 25, 1], [1868, 2, 23, 2], [1868, 3, 24, 3], [1868, 4, 23, 4], [1868, 5, 22, 4, 1], [1868, 6, 20, 5], [1868, 7, 20, 6], [1868, 8, 18, 7], [1868, 9, 16, 8], [1868, 10, 16, 9], [1868, 11, 14, 10]],
+    nengo: [[1868, 1, 1, '게이오 4년'], [1868, 10, 23, '메이지 원년']],
     desc: '게이오 4년 정월 3일 (1868년 1월 27일), 오사카성을 나선 구막부군 1만 5천이 도바 가도와 후시미 가도로 교토를 향합니다. 교토를 지키는 사쓰마·조슈의 신정부군은 그 절반도 되지 않습니다. 그러나 이쪽에는 양식 소총과 대포, 그리고 곧 내걸릴 비단 깃발이 있습니다.',
     goal: {
       1: '처음 며칠 교토를 지키면 비단 깃발이 오르고 요시노부가 오사카를 떠납니다. 그 뒤 동해도·동산도·북륙도로 동쪽을 치고 에도를 받아내십시오. 여름에는 오우에쓰 열번 동맹이 일어섭니다. 시라카와와 나가오카를 넘어 아이즈 쓰루가성을 떨어뜨리면 이깁니다.',
@@ -2416,9 +2433,9 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       { side: 2, tag: 'akita', nm: '아키타 번병', ldr: '사타케 요시타카', mon: '秋', sk: 2, men: 2000, mix: 'old', q: 0.7, at: '구보타', lock: { cond: G => G.flags.alliance, why: '열번 동맹이 맺어지기 전에는 움직이지 않습니다' } },
     ],
     events: [
-      { id: 'nishiki', at: 3 * D, msg: '1월 30일: 닌나지노미야가 정토 대장군에 올라 비단 깃발을 내걸었습니다. 요도 번이 구막부군에 성문을 닫습니다.',
+      { id: 'nishiki', at: 3 * D, msg: '{D}: 닌나지노미야가 정토 대장군에 올라 비단 깃발을 내걸었습니다. 요도 번이 구막부군에 성문을 닫습니다.',
         run: G => { if (own(G, '교토') === 1) { G.sides[1].adj += 8; G.sides[2].adj -= 10; const p = G.PL['요도']; if (p && !SIM.defenders(G, p).length) p.side = 1; for (const a of G.armies) if (!a.dead && a.side === 2 && a.bat >= 0) a.mor = Math.max(0, a.mor - 15); } } },
-      { id: 'flight', when: G => G.t >= 4 * D + 12 && own(G, '교토') === 1 && own(G, '오사카') === 2, msg: '1월 31일 밤: 도쿠가와 요시노부가 오사카성을 빠져나가 군함 가이요마루로 에도에 돌아갔습니다. 버려진 오사카성이 관군에 넘어가고, 막부 병력은 배로 에도로 물러납니다.',
+      { id: 'flight', when: G => G.t >= 4 * D + 12 && own(G, '교토') === 1 && own(G, '오사카') === 2, msg: '{D}: 도쿠가와 요시노부가 오사카성을 빠져나가 군함 가이요마루로 에도에 돌아갔습니다. 버려진 오사카성이 관군에 넘어가고, 막부 병력은 배로 에도로 물러납니다.',
         run: G => {
           const osaka = G.PL['오사카'];
           for (const a of G.armies) if (!a.dead && a.side === 2 && SIM.hyp(a.x - osaka.x, a.y - osaka.y) < 70) { a.dead = true; a.units = {}; G.sides[2].lost += 0; }
@@ -2428,16 +2445,16 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
         } },
       { id: 'flightBack', when: G => G.flags.flight && G.t >= G.flags.flight + 14 * D && own(G, '에도') === 2, msg: '오사카에서 돌아온 막부 보병과 아이즈·구와나 병력이 에도에 다시 모였습니다.',
         run: G => { spawn(G, { side: 2, tag: 'bkret', nm: '귀환 막부 보병', ldr: '마쓰다이라 마사타다', mon: '葵', sk: 2, men: 5000, mix: 'mixed', q: 0.8, at: '에도' }); } },
-      { id: 'tokai', at: 30 * D, side: 1, msg: '3월 초: 동정 대총독 아리스가와노미야가 교토를 떠납니다. 사이고 다카모리의 동해도 선봉, 이타가키의 동산도 선봉, 북륙도 선봉이 잇달아 동쪽으로 나아갑니다.',
+      { id: 'tokai', at: 30 * D, side: 1, msg: '{D}: 동정 대총독부가 꾸려졌습니다. 사이고 다카모리의 동해도 선봉, 이타가키의 동산도 선봉, 북륙도 선봉이 잇달아 동쪽으로 나아갑니다.',
         run: G => {
           spawn(G, { side: 1, tag: 'tokaido', nm: '동해도 선봉 총독부', ldr: '사이고 다카모리', mon: '薩', sk: 5, men: 8000, mix: 'rifle', q: 1.2, at: '교토' });
           spawn(G, { side: 1, tag: 'tosando', nm: '동산도 선봉 총독부', ldr: '이타가키 다이스케', mon: '土', sk: 4, men: 6000, mix: 'rifle', q: 1.1, at: '오가키' });
           spawn(G, { side: 1, tag: 'hokuriku', nm: '북륙도 선봉 총독부', ldr: '야마가타 아리토모', mon: '長', sk: 4, men: 5000, mix: 'rifle', q: 1.15, at: '후쿠이' });
           const t = byTag(G, 'tosa'); if (t) { t.tag = 'tosa0'; }
         } },
-      { id: 'submit', at: 40 * D, side: 1, msg: '3월: 오와리·가가·마쓰모토 등 길목의 여러 번이 잇달아 신정부에 귀순합니다.',
+      { id: 'submit', at: 40 * D, side: 1, msg: '{D}: 오와리·가가·마쓰모토 등 길목의 여러 번이 잇달아 신정부에 귀순합니다.',
         run: G => { for (const p of G.places) { const [lon] = G.M.LL(p.x, p.y); if (p.side !== 1 && lon < 138.5 && !SIM.defenders(G, p).length) p.side = 1; } } },
-      { id: 'koyo', at: 52 * D, side: 2, msg: '3월 25일: 곤도 이사미가 고요 진부대를 이끌고 고후성을 향합니다.',
+      { id: 'koyo', at: 57 * D, side: 2, msg: '{D}: 곤도 이사미가 고요 진부대를 이끌고 고후성을 향합니다.',
         run: G => { spawn(G, { side: 2, tag: 'koyo', nm: '고요 진부대', ldr: '곤도 이사미', mon: '誠', sk: 3, men: 300, mix: 'sword', q: 1.0, at: [139.32, 35.66] }); } },
       { id: 'edoOpen', when: G => G.t >= 60 * D && own(G, '에도') === 2 && G.armies.some(a => !a.dead && a.side === 1 && SIM.hyp(a.x - G.PL['에도'].x, a.y - G.PL['에도'].y) < 30 && SIM.menOf(a) > 3000),
         msg: '에도 무혈 개성: 가쓰 가이슈와 사이고 다카모리의 담판 끝에 에도성이 신정부에 넘어갑니다. 오토리 게이스케의 전습대는 무기를 들고 북쪽으로 달아나고, 우에노의 쇼기타이가 버팁니다.',
@@ -2461,7 +2478,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
         run: G => { gen(G, 1, '히젠 번병 (암스트롱포)', '오쿠보 다다요시', 3500, { rifle: 2700, art: 800 }, 1.2, ['에도', '오다와라', '슨푸', '교토']); } },
       { id: 'echigo', at: 140 * D, side: 1, msg: '북월 방면 증원: 사쓰마·조슈 병력이 다카다로 들어옵니다.',
         run: G => { gen(G, 1, '북월 증원군', '구로다 기요타카', 5000, 'rifle', 1.15, ['다카다', '후쿠이', '교토']); } },
-      { id: 'akita', at: 207 * D, side: 1, msg: '8월 21일: 아키타 번이 동맹을 버리고 신정부 쪽으로 돌아섰습니다.',
+      { id: 'akita', at: 207 * D, side: 1, msg: '{D}: 아키타 번이 동맹을 버리고 신정부 쪽으로 돌아섰습니다.',
         run: G => { const a = byTag(G, 'akita'); if (a) { a.side = 1; a.lock = null; } const p = G.PL['구보타']; if (p && p.side === 2) p.side = 1; G.sides[2].adj -= 5; } },
     ],
     tick: G => {
@@ -2529,6 +2546,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     year: 1877, start: [1877, 2, 15, 6], days: 230, minDay: 25, cmb: 1, sgK: 1, grit: { 2: 0.55 },
     sides: { 1: { nm: '정부군', kj: '官軍', c: '#2c4d78', ink: '#eef2f8' }, 2: { nm: '사쓰마군', kj: '薩軍', c: '#8b2e2a', ink: '#fbf1e6' } },
     dateNote: '양력. 메이지 10년',
+    nengo: [[1877, 1, 1, '메이지 10년']],
     desc: '메이지 10년 (1877) 2월 15일, 눈 내리는 가고시마에서 사이고 다카모리를 받든 사쓰마 사족 1만 3천이 북으로 출발합니다. "정부에 묻고자 하는 바가 있다." 첫 목표는 다니 다테키의 구마모토 진대가 지키는 구마모토성. 정부는 하카타와 고쿠라로 여단을 실어 나르고, 바다로 사쓰마군의 등 뒤를 노립니다.',
     goal: {
       1: '구마모토성은 50일 넘게 버틸 병량이 있습니다. 북쪽에서 다바루자카와 기치지 고개를 뚫고, 배로 히나구·야쓰시로에 상륙한 충배군과 함께 성을 구하십시오. 그 뒤 히토요시, 미야코노조, 미야자키, 노베오카를 거쳐 가고시마까지 사쓰마군을 몰아 사이고의 군을 꺾으면 이깁니다.',
@@ -2560,19 +2578,19 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       { side: 2, tag: 'murata', nm: '제3대대', ldr: '무라타 신파치', mon: '村', sk: 4, men: 2000, mix: 'sat', q: 1.25, at: '가고시마' },
     ],
     events: [
-      { id: 'kyodo', at: 7 * D, side: 2, msg: '2월 22일: 구마모토 협동대 1천 5백이 사쓰마군에 가세합니다.',
+      { id: 'kyodo', at: 7 * D, side: 2, msg: '{D}: 구마모토 협동대 1천 5백이 사쓰마군에 가세합니다.',
         run: G => { spawn(G, { side: 2, tag: 'kyodo', nm: '구마모토 협동대', ldr: '이케베 기치주로', mon: '協', sk: 3, men: 1500, mix: 'kyo', q: 1.0, at: '미후네' }); } },
-      { id: 'b12', at: 6 * D, side: 1, msg: '2월 21일: 노즈 시즈오의 제1여단, 미요시 시게오미의 제2여단이 하카타에 상륙합니다.',
+      { id: 'b12', at: 6 * D, side: 1, msg: '{D}: 노즈 시즈오의 제1여단, 미요시 시게오미의 제2여단이 하카타에 상륙합니다.',
         run: G => { spawn(G, { side: 1, tag: 'b1', nm: '제1여단', ldr: '노즈 시즈오', mon: '一', sk: 4, men: 4000, mix: 'gov', q: 1.0, at: '후쿠오카' }); spawn(G, { side: 1, tag: 'b2', nm: '제2여단', ldr: '미요시 시게오미', mon: '二', sk: 3, men: 4000, mix: 'gov', q: 1.0, at: '후쿠오카' }); } },
-      { id: 'b3', at: 15 * D, side: 1, msg: '3월 2일: 제3여단과 근위 보병이 도착합니다.',
+      { id: 'b3', at: 15 * D, side: 1, msg: '{D}: 제3여단과 근위 보병이 도착합니다.',
         run: G => { spawn(G, { side: 1, tag: 'b3', nm: '제3여단', ldr: '미우라 고로', mon: '三', sk: 3, men: 3500, mix: 'gov', q: 0.95, at: '후쿠오카' }); } },
-      { id: 'police', at: 26 * D, side: 1, msg: '3월 13일: 경시청 발도대가 다바루자카 전선에 투입됩니다. 사족 출신 순사들이 칼을 뽑고 돌격합니다.',
+      { id: 'police', at: 26 * D, side: 1, msg: '{D}: 경시청 발도대가 다바루자카 전선에 투입됩니다. 사족 출신 순사들이 칼을 뽑고 돌격합니다.',
         run: G => { spawn(G, { side: 1, tag: 'police', nm: '경시 발도대', ldr: '가와지 도시요시', mon: '警', sk: 4, men: 1500, mix: 'police', q: 1.2, at: '후쿠오카' }); } },
-      { id: 'shohai', at: 33 * D, side: 1, msg: '3월 19일: 구로다 기요타카의 충배군이 히나구에 상륙했습니다. 사쓰마군의 등 뒤가 열립니다.',
+      { id: 'shohai', at: 32 * D, side: 1, msg: '{D}: 구로다 기요타카의 충배군이 히나구에 상륙했습니다. 사쓰마군의 등 뒤가 열립니다.',
         run: G => { spawn(G, { side: 1, tag: 'bk1', nm: '별동 제2여단', ldr: '구로다 기요타카', mon: '黑', sk: 4, men: 3500, mix: 'gov', q: 1.0, at: '히나구' }); spawn(G, { side: 1, tag: 'bk2', nm: '별동 제1여단', ldr: '다카시마 도모노스케', mon: '高', sk: 3, men: 3000, mix: 'gov', q: 0.95, at: '히나구' }); } },
-      { id: 'shohai2', at: 45 * D, side: 1, msg: '3월 31일: 별동 제3·제4여단이 야쓰시로에 상륙합니다.',
+      { id: 'shohai2', at: 44 * D, side: 1, msg: '{D}: 별동 제3·제4여단이 야쓰시로에 상륙합니다.',
         run: G => { gen(G, 1, '별동 제3·4여단', '야마다 아키요시', 5000, 'gov', 1.0, ['야쓰시로', '히나구', '나가사키']); } },
-      { id: 'kago', at: 71 * D, side: 1, msg: '4월 27일: 가와무라 스미요시가 이끄는 군함과 병력이 가고시마에 상륙했습니다.',
+      { id: 'kago', at: 71 * D, side: 1, msg: '{D}: 가와무라 스미요시가 이끄는 군함과 병력이 가고시마에 상륙했습니다.',
         run: G => { if (own(G, '가고시마') === 2 && !SIM.defenders(G, G.PL['가고시마']).length) { spawn(G, { side: 1, tag: 'kago', nm: '가고시마 상륙대', ldr: '가와무라 스미요시', mon: '川', sk: 3, men: 3000, mix: 'gov', q: 0.95, at: [130.57, 31.58] }); } } },
       { id: 'relief', when: G => own(G, '구마모토') === 1 && !G.PL['구마모토'].sg && G.flags.kuSieged && !G.flags.relief && (G.t >= 40 * D || !G.armies.some(a => !a.dead && a.side === 2 && SIM.hyp(a.x - G.PL['구마모토'].x, a.y - G.PL['구마모토'].y) < 25)), side: 1, msg: G => `구마모토성의 포위가 풀렸습니다. 진대가 ${Math.max(1, Math.round((G.t - G.flags.kuSieged) / D))}일 동안 성을 지켜 냈습니다.`,
         run: G => { G.flags.relief = true; G.sides[1].adj += 10; G.sides[2].adj -= 12; } },
@@ -5302,7 +5320,8 @@ const BAT = (() => {
     const { M, hg } = mkMap(T, B.nm);
     const objs = objectives(T, M, B, rng);
     for (const ob of objs) { const c = { i: M.cities.length, nm: ob.nm, x: ob.x, y: ob.y, size: ob.vp, port: 0, cell: M.cell(ob.x, ob.y), kind: ob.kind }; M.cities.push(c); M.CITY[c.nm] = c; }
-    const hour0 = CSIM.hourOf(CG) < 6 || CSIM.hourOf(CG) >= 18 ? 6 : CSIM.hourOf(CG);
+    // 전장의 시계는 전역 시계에서 이어진다. 밤이면 날이 밝기를 기다려 06시에 싸운다
+    const h0 = CSIM.hourOf(CG), hour0 = h0 < 6 || h0 >= 18 ? 6 : h0, wait0 = h0 >= 18 ? 30 - h0 : h0 < 6 ? 6 - h0 : 0;
     const att = B.att || 0;
     const sc = {
       name: B.nm, year: 0, start: [2000, 1, 1, hour0], days: 99, attacker: att || es, sideNm: { 1: CG.sc.sides[1].nm, 2: CG.sc.sides[2].nm },
@@ -5327,7 +5346,7 @@ const BAT = (() => {
       aiSides: [es], aiState: { 1: {}, 2: {} }, toasts: [], diff: 0, srcCells: [null, [], []], infA: new Uint8Array(N), infB: new Uint8Array(N),
       dlMode: 'none', deadline: 1e9, dlExt: 0, vpLog: [], genNo: {}, hgt: hg,
     };
-    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm };
+    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm };
     Bt.tl = Math.max(150, Math.min(4, 18 - hour0) * 60); // 해 질 때까지 (분)
     G.btl = hooks(Bt);
     // 처음 땅: 가운데 선을 기준으로 위는 적, 아래는 아군
@@ -5497,7 +5516,7 @@ const BAT = (() => {
 
   /* ---------------- 결과를 전역으로 ---------------- */
   function apply(Bt) {
-    const CG = Bt.CG, B = Bt.B, G = Bt.G, W = Bt.over ? Bt.over.w : 0, res = { w: W, armies: [], why: Bt.over ? Bt.over.why : '' };
+    const CG = Bt.CG, B = Bt.B, G = Bt.G, W = Bt.over ? Bt.over.w : 0, res = { w: W, armies: [], why: Bt.over ? Bt.over.why : '', wait: Bt.wait0 || 0, min: G.t };
     const by = new Map(); for (const u of G.units) { if (u.aid == null) continue; if (!by.has(u.aid)) by.set(u.aid, []); by.get(u.aid).push(u); }
     for (const [aid, list] of by) {
       const a = CG.A.get(aid); if (!a || a.dead) continue;
@@ -7187,7 +7206,12 @@ const TACUI = (() => {
         UI.tacOn = false; UI.baseDirty = true; resize();
         for (const a of G.armies) { a.px = a.x; a.py = a.y; }
         computeVis();
-        if (res) { const w = res.w; note(`${B.nm}: ${w === G.player ? '승리' : w ? '패배' : '승부 없음'} — ${res.why}`, 'battle'); }
+        if (res) {
+          const w = res.w; note(`${B.nm}: ${w === G.player ? '승리' : w ? '패배' : '승부 없음'} — ${res.why}`, 'battle');
+          // 회전에 흐른 시간(밤이었다면 동틀 때까지 기다린 시간 포함)만큼 전역 시계도 나아간다
+          const hrs = (res.wait || 0) + Math.round((res.min || 0) / 60);
+          if (hrs > 0) { B.calm = G.t + hrs; for (let i = 0; i < hrs && !G.over; i++) tickOnce(); note(`회전을 치르는 동안 ${hrs}시간이 흘렀습니다 (${fmtDT(G.t)})`); }
+        }
         // 결과를 곧바로 반영 (끝난 회전 정리)
         UI.selB = B.id; UI.rightKey = ''; UI.leftDirty = UI.rightDirty = true; renderLeft(); renderRight(); renderHud();
       } });
@@ -7233,7 +7257,9 @@ const TACUI = (() => {
   function renderHud() {
     const d = SIM.dateOf(G.sc, G.t), h = d.getUTCHours();
     $('hDate').textContent = `${d.getUTCFullYear()}. ${d.getUTCMonth() + 1}. ${d.getUTCDate()}. ${String(h).padStart(2, '0')}시`;
-    $('hTod').textContent = `${tod(h)} · ${Math.floor(G.t / 24) + 1}일째 / ${G.sc.days}일`;
+    const cal = [SIM.eraOf(G.sc, G.t), SIM.lunarTxt(G.sc, G.t)].filter(Boolean).join(' ');
+    $('hTod').textContent = `${tod(h)}${cal ? ' · ' + cal : ''} · ${Math.floor(G.t / 24) + 1}일째 / ${G.sc.days}일`;
+    $('hTod').title = cal ? `양력 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 = ${cal}` : '';
     $('wills').innerHTML = [1, 2].map(s => { const S = G.sides[s], sd = sideOf(s), w = Math.round(S.will); return `<div class="wl"><span style="color:${s === G.player ? 'var(--ink)' : ''}">${esc(sd.nm)}</span><span class="bar" title="전의 ${w} · 승점 ${SIM.vpOf(G, s)}"><i style="width:${clamp(w, 0, 130) / 1.3}%;background:${sd.c};filter:brightness(1.5)"></i></span><b>${w}</b></div>`; }).join('');
   }
 

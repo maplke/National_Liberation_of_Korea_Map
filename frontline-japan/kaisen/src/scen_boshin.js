@@ -19,6 +19,8 @@
     year: 1868, start: [1868, 1, 27, 6], days: 300, minDay: 20, cmb: 1, sgK: 1,
     sides: { 1: { nm: '신정부군', kj: '官軍', c: '#8b2e2a', ink: '#fbf1e6' }, 2: { nm: '구막부·열번', kj: '舊幕府', c: '#2c4d78', ink: '#eef2f8' } },
     dateNote: '양력. 게이오 4년 음력 정월 3일',
+    lunar: [[1868, 1, 25, 1], [1868, 2, 23, 2], [1868, 3, 24, 3], [1868, 4, 23, 4], [1868, 5, 22, 4, 1], [1868, 6, 20, 5], [1868, 7, 20, 6], [1868, 8, 18, 7], [1868, 9, 16, 8], [1868, 10, 16, 9], [1868, 11, 14, 10]],
+    nengo: [[1868, 1, 1, '게이오 4년'], [1868, 10, 23, '메이지 원년']],
     desc: '게이오 4년 정월 3일 (1868년 1월 27일), 오사카성을 나선 구막부군 1만 5천이 도바 가도와 후시미 가도로 교토를 향합니다. 교토를 지키는 사쓰마·조슈의 신정부군은 그 절반도 되지 않습니다. 그러나 이쪽에는 양식 소총과 대포, 그리고 곧 내걸릴 비단 깃발이 있습니다.',
     goal: {
       1: '처음 며칠 교토를 지키면 비단 깃발이 오르고 요시노부가 오사카를 떠납니다. 그 뒤 동해도·동산도·북륙도로 동쪽을 치고 에도를 받아내십시오. 여름에는 오우에쓰 열번 동맹이 일어섭니다. 시라카와와 나가오카를 넘어 아이즈 쓰루가성을 떨어뜨리면 이깁니다.',
@@ -64,9 +66,9 @@
       { side: 2, tag: 'akita', nm: '아키타 번병', ldr: '사타케 요시타카', mon: '秋', sk: 2, men: 2000, mix: 'old', q: 0.7, at: '구보타', lock: { cond: G => G.flags.alliance, why: '열번 동맹이 맺어지기 전에는 움직이지 않습니다' } },
     ],
     events: [
-      { id: 'nishiki', at: 3 * D, msg: '1월 30일: 닌나지노미야가 정토 대장군에 올라 비단 깃발을 내걸었습니다. 요도 번이 구막부군에 성문을 닫습니다.',
+      { id: 'nishiki', at: 3 * D, msg: '{D}: 닌나지노미야가 정토 대장군에 올라 비단 깃발을 내걸었습니다. 요도 번이 구막부군에 성문을 닫습니다.',
         run: G => { if (own(G, '교토') === 1) { G.sides[1].adj += 8; G.sides[2].adj -= 10; const p = G.PL['요도']; if (p && !SIM.defenders(G, p).length) p.side = 1; for (const a of G.armies) if (!a.dead && a.side === 2 && a.bat >= 0) a.mor = Math.max(0, a.mor - 15); } } },
-      { id: 'flight', when: G => G.t >= 4 * D + 12 && own(G, '교토') === 1 && own(G, '오사카') === 2, msg: '1월 31일 밤: 도쿠가와 요시노부가 오사카성을 빠져나가 군함 가이요마루로 에도에 돌아갔습니다. 버려진 오사카성이 관군에 넘어가고, 막부 병력은 배로 에도로 물러납니다.',
+      { id: 'flight', when: G => G.t >= 4 * D + 12 && own(G, '교토') === 1 && own(G, '오사카') === 2, msg: '{D}: 도쿠가와 요시노부가 오사카성을 빠져나가 군함 가이요마루로 에도에 돌아갔습니다. 버려진 오사카성이 관군에 넘어가고, 막부 병력은 배로 에도로 물러납니다.',
         run: G => {
           const osaka = G.PL['오사카'];
           for (const a of G.armies) if (!a.dead && a.side === 2 && SIM.hyp(a.x - osaka.x, a.y - osaka.y) < 70) { a.dead = true; a.units = {}; G.sides[2].lost += 0; }
@@ -76,16 +78,16 @@
         } },
       { id: 'flightBack', when: G => G.flags.flight && G.t >= G.flags.flight + 14 * D && own(G, '에도') === 2, msg: '오사카에서 돌아온 막부 보병과 아이즈·구와나 병력이 에도에 다시 모였습니다.',
         run: G => { spawn(G, { side: 2, tag: 'bkret', nm: '귀환 막부 보병', ldr: '마쓰다이라 마사타다', mon: '葵', sk: 2, men: 5000, mix: 'mixed', q: 0.8, at: '에도' }); } },
-      { id: 'tokai', at: 30 * D, side: 1, msg: '3월 초: 동정 대총독 아리스가와노미야가 교토를 떠납니다. 사이고 다카모리의 동해도 선봉, 이타가키의 동산도 선봉, 북륙도 선봉이 잇달아 동쪽으로 나아갑니다.',
+      { id: 'tokai', at: 30 * D, side: 1, msg: '{D}: 동정 대총독부가 꾸려졌습니다. 사이고 다카모리의 동해도 선봉, 이타가키의 동산도 선봉, 북륙도 선봉이 잇달아 동쪽으로 나아갑니다.',
         run: G => {
           spawn(G, { side: 1, tag: 'tokaido', nm: '동해도 선봉 총독부', ldr: '사이고 다카모리', mon: '薩', sk: 5, men: 8000, mix: 'rifle', q: 1.2, at: '교토' });
           spawn(G, { side: 1, tag: 'tosando', nm: '동산도 선봉 총독부', ldr: '이타가키 다이스케', mon: '土', sk: 4, men: 6000, mix: 'rifle', q: 1.1, at: '오가키' });
           spawn(G, { side: 1, tag: 'hokuriku', nm: '북륙도 선봉 총독부', ldr: '야마가타 아리토모', mon: '長', sk: 4, men: 5000, mix: 'rifle', q: 1.15, at: '후쿠이' });
           const t = byTag(G, 'tosa'); if (t) { t.tag = 'tosa0'; }
         } },
-      { id: 'submit', at: 40 * D, side: 1, msg: '3월: 오와리·가가·마쓰모토 등 길목의 여러 번이 잇달아 신정부에 귀순합니다.',
+      { id: 'submit', at: 40 * D, side: 1, msg: '{D}: 오와리·가가·마쓰모토 등 길목의 여러 번이 잇달아 신정부에 귀순합니다.',
         run: G => { for (const p of G.places) { const [lon] = G.M.LL(p.x, p.y); if (p.side !== 1 && lon < 138.5 && !SIM.defenders(G, p).length) p.side = 1; } } },
-      { id: 'koyo', at: 52 * D, side: 2, msg: '3월 25일: 곤도 이사미가 고요 진부대를 이끌고 고후성을 향합니다.',
+      { id: 'koyo', at: 57 * D, side: 2, msg: '{D}: 곤도 이사미가 고요 진부대를 이끌고 고후성을 향합니다.',
         run: G => { spawn(G, { side: 2, tag: 'koyo', nm: '고요 진부대', ldr: '곤도 이사미', mon: '誠', sk: 3, men: 300, mix: 'sword', q: 1.0, at: [139.32, 35.66] }); } },
       { id: 'edoOpen', when: G => G.t >= 60 * D && own(G, '에도') === 2 && G.armies.some(a => !a.dead && a.side === 1 && SIM.hyp(a.x - G.PL['에도'].x, a.y - G.PL['에도'].y) < 30 && SIM.menOf(a) > 3000),
         msg: '에도 무혈 개성: 가쓰 가이슈와 사이고 다카모리의 담판 끝에 에도성이 신정부에 넘어갑니다. 오토리 게이스케의 전습대는 무기를 들고 북쪽으로 달아나고, 우에노의 쇼기타이가 버팁니다.',
@@ -109,7 +111,7 @@
         run: G => { gen(G, 1, '히젠 번병 (암스트롱포)', '오쿠보 다다요시', 3500, { rifle: 2700, art: 800 }, 1.2, ['에도', '오다와라', '슨푸', '교토']); } },
       { id: 'echigo', at: 140 * D, side: 1, msg: '북월 방면 증원: 사쓰마·조슈 병력이 다카다로 들어옵니다.',
         run: G => { gen(G, 1, '북월 증원군', '구로다 기요타카', 5000, 'rifle', 1.15, ['다카다', '후쿠이', '교토']); } },
-      { id: 'akita', at: 207 * D, side: 1, msg: '8월 21일: 아키타 번이 동맹을 버리고 신정부 쪽으로 돌아섰습니다.',
+      { id: 'akita', at: 207 * D, side: 1, msg: '{D}: 아키타 번이 동맹을 버리고 신정부 쪽으로 돌아섰습니다.',
         run: G => { const a = byTag(G, 'akita'); if (a) { a.side = 1; a.lock = null; } const p = G.PL['구보타']; if (p && p.side === 2) p.side = 1; G.sides[2].adj -= 5; } },
     ],
     tick: G => {

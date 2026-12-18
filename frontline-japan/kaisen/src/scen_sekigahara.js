@@ -17,6 +17,7 @@
     year: 1600, start: [1600, 9, 21, 6], days: 70, minDay: 5, cmb: 1, sgK: 0.7,
     sides: { 1: { nm: '동군', kj: '東軍', c: '#2c4d78', ink: '#eef2f8' }, 2: { nm: '서군', kj: '西軍', c: '#8b2e2a', ink: '#fbf1e6' } },
     dateNote: '양력. 게이초 5년 음력 8월 14일',
+    lunar: [[1600, 9, 8, 8], [1600, 10, 7, 9], [1600, 11, 6, 10]], nengo: [[1600, 1, 1, '게이초 5년']],
     desc: '게이초 5년 (1600) 여름, 우에스기 정벌에 나섰던 도쿠가와 이에야스는 이시다 미쓰나리의 거병 소식을 듣고 오야마에서 군을 돌렸습니다. 후쿠시마 마사노리를 비롯한 동군 선봉 5만이 기요스성에 모였고, 서군은 오가키성을 거점으로 미노를 지킵니다. 후시미성은 이미 떨어졌고, 아노쓰와 단고 다나베는 포위되어 있습니다. 에도의 이에야스는 아직 움직이지 않았고, 히데타다의 3만 8천은 우쓰노미야에서 나카센도로 나설 채비를 합니다.',
     goal: {
       1: '기후성을 떨어뜨리면 이에야스가 에도를 떠납니다. 이에야스 본대가 아카사카에 닿으면 사와야마와 오사카로 나아가십시오. 서군이 길을 막으면 회전으로 깨뜨리고, 사와야마를 빼앗으면 오사카의 모리 데루모토가 성을 내놓을 수 있습니다. 고바야카와·와키자카는 형세가 동군에 기울면 돌아섭니다.',
@@ -60,8 +61,8 @@
     armies: [
       // ---------- 동군 ----------
       { side: 1, tag: 'ieyasu', nm: '도쿠가와 본대', ldr: '도쿠가와 이에야스', mon: '葵', sk: 5, men: 30000, mix: 'senC', q: 1.1, at: '에도', hq: true,
-        lock: { cond: G => G.flags.gifu || G.t >= 16 * D, why: '기후성이 떨어지거나 10월 7일이 되면 에도를 나섭니다' } },
-      { side: 1, tag: 'hidetada', nm: '히데타다 군', ldr: '도쿠가와 히데타다', mon: '葵', sk: 2, men: 38000, mix: 'senC', q: 1.0, at: '우쓰노미야', lock: { until: 9 * D, why: '9월 30일 우쓰노미야를 떠납니다' } },
+        lock: { cond: G => G.flags.gifu || G.t >= 16 * D, why: '기후성이 떨어지거나 10월 7일 (음력 9월 1일)이 되면 에도를 나섭니다' } },
+      { side: 1, tag: 'hidetada', nm: '히데타다 군', ldr: '도쿠가와 히데타다', mon: '葵', sk: 2, men: 38000, mix: 'senC', q: 1.0, at: '우쓰노미야', lock: { until: 9 * D, why: '9월 30일 (음력 8월 23일) 우쓰노미야를 떠납니다' } },
       { side: 1, tag: 'yuki', nm: '유키 군', ldr: '유키 히데야스', mon: '結', sk: 3, men: 10000, q: 1.0, at: '우쓰노미야' },
       { side: 1, tag: 'fuku', nm: '후쿠시마 군', ldr: '후쿠시마 마사노리', mon: '福', sk: 4, men: 14000, q: 1.05, at: '기요스', note: '후쿠시마 · 호소카와 다다오키 · 가토 요시아키' },
       { side: 1, tag: 'ikeda', nm: '이케다 군', ldr: '이케다 데루마사', mon: '池', sk: 4, men: 11000, q: 1.0, at: '기요스', note: '이케다 · 아사노 요시나가' },
@@ -110,9 +111,9 @@
       for (const t of ['tomita', 'yusai', 'edo', 'hasedo', 'ogaki', 'oda', 'inuyama', 'kuwana', 'sawa', 'fushimi', 'kyogokuT', 'sanada', 'honjo', 'niwa', 'aoki']) { const a = byTag(G, t); if (a) a.gar = true; }
     },
     events: [
-      { id: 'kyogoku', at: 18 * D + 4, side: 1, msg: '10월 9일 (음력 9월 3일): 오쓰성의 교고쿠 다카쓰구가 서군을 버리고 동군으로 돌아섰습니다. 오쓰성이 문을 닫아겁니다.',
+      { id: 'kyogoku', at: 18 * D + 4, side: 1, msg: '{D}: 오쓰성의 교고쿠 다카쓰구가 서군을 버리고 동군으로 돌아섰습니다. 오쓰성이 문을 닫아겁니다.',
         run: G => { const p = G.PL['오쓰'], a = byTag(G, 'kyogokuT'); if (p) p.side = 1; if (a) { a.side = 1; a.gar = true; } } },
-      { id: 'tanabe2', when: G => G.t >= 28 * D && G.PL['다나베'].side === 1 && !!G.PL['다나베'].sg, msg: '10월 19일 (음력 9월 13일): 칙명으로 다나베성이 화의를 맺고 성문을 엽니다. 호소카와 유사이는 성을 떠납니다.',
+      { id: 'tanabe2', when: G => G.t >= 28 * D && G.PL['다나베'].side === 1 && !!G.PL['다나베'].sg, msg: '{D}: 칙명으로 다나베성이 화의를 맺고 성문을 엽니다. 호소카와 유사이는 성을 떠납니다.',
         run: G => { const p = G.PL['다나베'], a = byTag(G, 'yusai'); if (a) { a.dead = true; a.units = {}; } SIM.capture(G, p, 2, '칙명 화의'); } },
       { id: 'moriBlock', when: G => { const m = byTag(G, 'mori'); return G.t >= 12 * D && (!m || near(G, m, '다루이', 12) || G.t >= 26 * D); }, side: 1,
         msg: '깃카와 히로이에가 은밀히 동군과 맺은 약속대로 난구산 앞을 막아섭니다. 모리 히데모토와 그 뒤의 조소카베·나쓰카·안코쿠지는 움직이지 못합니다.',
