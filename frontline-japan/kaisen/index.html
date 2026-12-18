@@ -867,7 +867,7 @@ const SIM = (() => {
     // 새 군세
     let nb = b;
     if (!nb) {
-      nb = Object.assign({}, a, { id: G.nid++, units: {}, path: null, prog: 0, dest: -1, ord: 'hold', st: a.inPl >= 0 ? 'garrison' : 'idle', aiT: null, tgtA: 0, tgt: -1, siege: a.siege, lock: null, passive: false, waver: null, fixed: false, gar: false, men0: 0, gens: [], killed: 0, fled: 0, merged: 0, resting: false, aiHold: false });
+      nb = Object.assign({}, a, { id: G.nid++, units: {}, _undo: null, path: null, prog: 0, dest: -1, ord: 'hold', st: a.inPl >= 0 ? 'garrison' : 'idle', aiT: null, tgtA: 0, tgt: -1, siege: a.siege, lock: null, passive: false, waver: null, fixed: false, gar: false, men0: 0, gens: [], killed: 0, fled: 0, merged: 0, resting: false, aiHold: false });
       G.armies.push(nb); G.A.set(nb.id, nb);
     }
     // 머무른 병력과 넘어온 병력으로 능력치를 섞는다
@@ -4625,6 +4625,8 @@ const TAC = (() => {
   // 명령을 내리고, 본진에서 먼 대는 전령이 닿을 때까지 이전 명령을 그대로 따른다
   function relay(Bt, us, fn) {
     const G = Bt.G, old = us.map(u => [u.ord, u.path, u.pi]);
+    // 되돌리기: 같은 순간에 처음 내린 명령 앞의 상태를 기억한다
+    for (const u of us) if (!(u.undo && u.undo.t === G.t)) u.undo = { t: G.t, ord: u.ord, path: u.path, pi: u.pi, pend: u.pend };
     const r = fn();
     if (Bt.phase === 'deploy') return r;
     const h = hqUnit(Bt, Bt.ps); let maxD = 0;
@@ -4642,6 +4644,24 @@ const TAC = (() => {
     });
     Bt.lastDelay = maxD;
     return r;
+  }
+  // 명령 취소: (1) 시간이 흐르기 전이면 방금 내린 명령을 되돌린다 (2) 전령이 가는 중이면 불러들인다
+  // (3) 그 밖의 대는 rest로 돌려준다 (멈추라는 전령을 새로 보낼 대상)
+  function cancel(Bt, us) {
+    const G = Bt.G; let undo = 0, rec = 0; const rest = [];
+    for (const u of us) {
+      if (u.dead) continue;
+      if (u.undo && u.undo.t === G.t && u.st === 'ok') { const o = u.undo; u.ord = o.ord; u.path = o.path; u.pi = o.pi; if (o.pend) u.pend = o.pend; else delete u.pend; u.undo = null; undo++; }
+      else if (u.pend) { delete u.pend; rec++; }
+      else rest.push(u);
+    }
+    return { undo, rec, rest };
+  }
+  // 군·진 지시를 전하러 가던 전령 가운데 가장 늦게 보낸 것을 불러들인다
+  const pendDir = (Bt, f) => (Bt.q || []).filter(m => m.f === f.id).length;
+  function recallDir(Bt, f) {
+    const q = Bt.q || []; for (let j = q.length - 1; j >= 0; j--) if (q[j].f === f.id) { q.splice(j, 1); return true; }
+    return false;
   }
   // 복병이 들고 일어난다: 첫 타격이 세고, 둘레의 적이 놀란다
   function springAmb(Bt, u) {
@@ -4980,7 +5000,7 @@ const TAC = (() => {
     if (G.aiSides.includes(Bt.ps)) aiAmbush(Bt, Bt.ps);
     for (const s2 of [1, 2]) for (const u of G.units) if (!u.dead && u.side === s2 && u.wait === 'loy' && !Bt.waitMsg?.[u.aid]) { (Bt.waitMsg = Bt.waitMsg || {})[u.aid] = 1; ev(Bt, 'wait', s2, `${josaW(u.cm.ldr, '이', '가')} 싸움에 나서지 않고 형세를 관망합니다 (의리 ${u.cm.loy})`, s2 === Bt.ps, u.id); }
   }
-  return { FM, STRAT, MOOD, mood, psyK, initUnit, subGens, melee, ret, fireK, pre, post, onRout, relay, relayDir, springAmb, delay, cmdR, hqUnit, layout, setup, begin, canAmbush, setAmbush, coverOK, rally, rallyInfo, discord, discordInfo, discordChance, strength, OF };
+  return { FM, STRAT, MOOD, mood, psyK, initUnit, subGens, melee, ret, fireK, pre, post, onRout, relay, relayDir, cancel, recallDir, pendDir, springAmb, delay, cmdR, hqUnit, layout, setup, begin, canAmbush, setAmbush, coverOK, rally, rallyInfo, discord, discordInfo, discordChance, strength, OF };
 })();
 
 /* ============================================================
@@ -6106,6 +6126,19 @@ const TACUI = (() => {
     renderInfo(true); return true;
   }
   const relayTxt = () => S.Bt.lastDelay ? ` — 전령이 약 ${S.Bt.lastDelay}분 뒤 닿습니다` : '';
+  // 명령 취소: 방금 내린 명령 되돌리기 → 가는 중인 전령 불러들이기 → 멈추라는 전령 보내기
+  function doCancel() {
+    if (!S || S.Bt.phase === 'deploy') return;
+    const sf = S.selForm != null ? S.G.F.get(S.selForm) : null;
+    if (sf && TAC.recallDir(S.Bt, sf)) { note(`${sf.nm}: 지시를 전하러 가던 전령을 불러들였습니다`); renderOob(true); renderInfo(true); return; }
+    const us = selCmd(); if (!us.length) return;
+    const r = TAC.cancel(S.Bt, us), m = [];
+    if (r.undo) m.push(`방금 내린 명령을 거두었습니다${us.length > 1 ? ` (${r.undo}개 대)` : ''}`);
+    if (r.rec) m.push(`전령을 불러들였습니다${us.length > 1 ? ` (${r.rec}개 대)` : ''}. 하던 일을 계속합니다`);
+    if (r.rest.length) { FL.cmd.hold(S.Bt, r.rest); m.push(`${r.rest.length > 1 && us.length > 1 ? `${r.rest.length}개 대에 ` : ''}멈추라는 명을 보냅니다${relayTxt()}`); }
+    note((us.length === 1 ? us[0].nm + ': ' : '') + m.join(' · '));
+    renderInfo(true);
+  }
   function doDiscord(tgt) {
     S.mode = null; renderModeBar();
     const why = TAC.discord(S.Bt, S.Bt.ps, tgt.aid); if (why) note(`이간: ${why}`);
@@ -6180,6 +6213,7 @@ const TACUI = (() => {
     else if (k === 'Escape') { if (S.mode) { S.mode = null; renderModeBar(); } else { S.sel.clear(); S.selForm = null; renderInfo(true); renderOob(); } }
     else if ((k === 'a' || k === 'A') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); select(mine().filter(canCmd).map(u => u.id)); }
     else if (k === 'h' || k === 'H' || k === 's' || k === 'S') { const us = selCmd(); if (us.length && S.Bt.phase !== 'deploy') { FL.cmd.hold(S.Bt, us); renderInfo(true); } }
+    else if (k === 'z' || k === 'Z' || k === 'Backspace') { e.preventDefault(); doCancel(); }
     else if (k === 'l' || k === 'L') { if (selCmd().length) setMode({ kind: 'line' }); }
     else if (k === 'f' || k === 'F') { const u = selUnits()[0]; if (u) centerOn(u.x, u.y); }
   }
@@ -6291,10 +6325,10 @@ const TACUI = (() => {
       h += `<div class="to-a${sf === a ? ' sel' : ''}"><div class="to-ah" data-f="${a.id}"><span class="mon" style="background:${armyCol(ps, armyIdxOf(a))}">${esc(a.mon || (a.cmdr || '?')[0])}</span><div class="to-an"><b>${esc(a.nm)}</b><small>${esc(a.cmdr || '')} · ${fmtMen(men)}명</small></div>${dirTxt(a)}</div>`;
       if (S.Bt.phase === 'deploy' && !ai) h += `<div class="to-fm">${fmChips(a)}</div>`;
       else if (a.fm && a.fm !== 'yoko') h += `<div class="to-fm1">${TAC.FM[a.fm].kj} ${TAC.FM[a.fm].nm}</div>`;
-      if (!ai || a.auto) h += `<div class="to-btn"><button class="link" data-dl="${a.id}">방어선</button><button class="link" data-pl="${a.id}">공세</button><button class="link" data-ai="${a.id}">${a.auto ? 'AI 끄기' : 'AI에 맡기기'}</button>${a.dir && a.dir.active ? `<button class="link" data-cl="${a.id}">지시 해제</button>` : ''}</div>`;
+      if (!ai || a.auto) h += `<div class="to-btn"><button class="link" data-dl="${a.id}">방어선</button><button class="link" data-pl="${a.id}">공세</button><button class="link" data-ai="${a.id}">${a.auto ? 'AI 끄기' : 'AI에 맡기기'}</button>${a.dir && a.dir.active ? `<button class="link" data-cl="${a.id}">지시 해제</button>` : ''}${TAC.pendDir(S.Bt, a) ? `<button class="link" data-rc="${a.id}">전령 회수</button>` : ''}</div>`;
       for (const k of a.kids) {
         const c = G.F.get(k); if (!c || c.gone) continue; const cu = ESIM.formUnits(G, c); if (!cu.length) continue;
-        h += `<div class="to-c${sf === c ? ' sel' : ''}"><div class="to-ch" data-f="${c.id}"><b>${esc(c.nm)}</b>${dirTxt(c)}<span class="to-cb">${c.auto ? '' : `<button class="link" data-dl="${c.id}" title="방어선">線</button><button class="link" data-pl="${c.id}" title="공세">攻</button>`}</span></div>`;
+        h += `<div class="to-c${sf === c ? ' sel' : ''}"><div class="to-ch" data-f="${c.id}"><b>${esc(c.nm)}</b>${dirTxt(c)}<span class="to-cb">${c.auto ? '' : `<button class="link" data-dl="${c.id}" title="방어선">線</button><button class="link" data-pl="${c.id}" title="공세">攻</button>`}${TAC.pendDir(S.Bt, c) ? `<button class="link" data-rc="${c.id}" title="지시를 전하러 가던 전령을 불러들입니다">令✕</button>` : ''}</span></div>`;
         for (const u of cu) h += `<div class="to-u${S.sel.has(u.id) ? ' sel' : ''}${u.st === 'retreat' ? ' ret' : ''}" data-u="${u.id}">${ctrIcon(u)}<span class="to-un">${esc(u.nm)}${u.gen ? ' <em>本</em>' : ''}</span><span class="to-us">${statusTxt(u)}</span>${bars(u)}</div>`;
         h += `</div>`;
       }
@@ -6326,7 +6360,7 @@ const TACUI = (() => {
         ${psyRow(u)}
         ${genBlock(u.cm, u.tr, own)}
         <div class="ti-st">${statusTxt(u)}${u.ai && own ? ' · AI가 지휘' : ''}</div>
-        ${own && !u.ai ? `<div class="ti-b">${S.Bt.phase === 'deploy' ? `<button class="btn${u.hid ? ' on' : ''}" data-amb="${u.id}" title="${esc(TAC.canAmbush(S.Bt, u) || '숲·마을에 숨겨 두었다가 적이 다가오면 들고 일어납니다')}">${u.hid ? '복병 거두기' : '복병으로 숨기기'}</button>` : `<button class="btn" data-c="hold">멈춤 <kbd>H</kbd></button>`}<button class="btn" data-c="line">전선 배치 <kbd>L</kbd></button>${f ? `<button class="btn" data-f2="${f.id}">진 전체</button>` : ''}${a && S.Bt.phase === 'deploy' ? `<button class="btn" data-f2="${a.id}">군 전체 · 진형</button>` : ''}</div>` : ''}
+        ${own && !u.ai ? `<div class="ti-b">${S.Bt.phase === 'deploy' ? `<button class="btn${u.hid ? ' on' : ''}" data-amb="${u.id}" title="${esc(TAC.canAmbush(S.Bt, u) || '숲·마을에 숨겨 두었다가 적이 다가오면 들고 일어납니다')}">${u.hid ? '복병 거두기' : '복병으로 숨기기'}</button>` : `<button class="btn" data-c="hold">멈춤 <kbd>H</kbd></button><button class="btn" data-c="cancel" title="방금 내린 명령을 되돌리거나, 가는 중인 전령을 불러들입니다">${u.pend ? '전령 회수' : '명령 취소'} <kbd>Z</kbd></button>`}<button class="btn" data-c="line">전선 배치 <kbd>L</kbd></button>${f ? `<button class="btn" data-f2="${f.id}">진 전체</button>` : ''}${a && S.Bt.phase === 'deploy' ? `<button class="btn" data-f2="${a.id}">군 전체 · 진형</button>` : ''}</div>` : ''}
         ${!own && S.Bt.phase !== 'deploy' && stratState('discord').ok ? `<div class="ti-b"><button class="btn" data-dis="${u.id}">이간 — 성공 약 ${Math.round(100 * TAC.discordChance(S.Bt, S.Bt.ps, u.aid))}%</button></div>` : ''}`;
       return;
     }
@@ -6337,7 +6371,7 @@ const TACUI = (() => {
       <div class="ti-list">${us.slice(0, 12).map(u => `<span data-u="${u.id}">${ctrIcon(u)}</span>`).join('')}${us.length > 12 ? `<span class="m">+${us.length - 12}</span>` : ''}</div>
       ${sf ? genBlock(sf.cm || (sf.kind === 'army' ? (us.find(u => u.gen) || us[0]).cm : us[0].cm), us[0].tr) : ''}
       ${sf && sf.kind === 'army' && fo && S.Bt.phase === 'deploy' ? `<div class="ti-fm"><span class="m">진형 — ${esc((TAC.FM[sf.fm || 'yoko']).d)}</span>${fmChips(sf)}</div>` : ''}
-      ${own.length ? `<div class="ti-b"><button class="btn" data-c="hold">멈춤</button><button class="btn" data-c="line">전선 배치</button>${fo ? `<button class="btn" data-dl="${sf.id}">방어선</button><button class="btn" data-pl="${sf.id}">공세 목표</button><button class="btn" data-ai="${sf.id}">${sf.auto ? 'AI 끄기' : 'AI에 맡기기'}</button>${sf.dir && sf.dir.active ? `<button class="btn" data-cl="${sf.id}">지시 해제</button>` : ''}` : ''}</div>` : ''}`;
+      ${own.length ? `<div class="ti-b"><button class="btn" data-c="hold">멈춤</button>${S.Bt.phase !== 'deploy' ? `<button class="btn" data-c="cancel">${sf && TAC.pendDir(S.Bt, sf) ? '지시 전령 회수' : '명령 취소'} <kbd>Z</kbd></button>` : ''}<button class="btn" data-c="line">전선 배치</button>${fo ? `<button class="btn" data-dl="${sf.id}">방어선</button><button class="btn" data-pl="${sf.id}">공세 목표</button><button class="btn" data-ai="${sf.id}">${sf.auto ? 'AI 끄기' : 'AI에 맡기기'}</button>${sf.dir && sf.dir.active ? `<button class="btn" data-cl="${sf.id}">지시 해제</button>` : ''}` : ''}</div>` : ''}`;
     stack();
   }
   function note(msg, big) {
@@ -6416,11 +6450,13 @@ const TACUI = (() => {
     if (d.m === 'cancel') { S.mode = null; S.draft = null; renderModeBar(); return; }
     if (d.o === 'all') { select(mine().filter(canCmd).map(u => u.id)); return; }
     if (d.c === 'hold') { const us = selCmd(); if (us.length && S.Bt.phase !== 'deploy') FL.cmd.hold(S.Bt, us); renderInfo(true); return; }
+    if (d.c === 'cancel') { doCancel(); return; }
     if (d.c === 'line') { setMode({ kind: 'line' }); return; }
     const F = id => S.G.F.get(+id);
     if (d.dl) { const f = F(d.dl); if (f) { selectForm(f); setMode({ kind: 'dline', f: f.id }); } return; }
     if (d.pl) { const f = F(d.pl); if (f) { selectForm(f); setMode({ kind: 'plan', f: f.id }); } return; }
     if (d.ai) { const f = F(d.ai); if (f) { const on = !f.auto; f.auto = on; for (const c of (f.kind === 'army' ? f.kids.map(k => S.G.F.get(k)).filter(Boolean) : [])) c.auto = on; if (on && f.dir) OPS.clearDir(S.G, f); for (const u of ESIM.formUnits(S.G, f)) u.ai = on; note(`${f.nm}: ${on ? 'AI에 맡겼습니다' : '다시 직접 지휘합니다'}`); renderOob(true); renderInfo(true); } return; }
+    if (d.rc) { const f = F(d.rc); if (f && TAC.recallDir(S.Bt, f)) note(`${f.nm}: 지시를 전하러 가던 전령을 불러들였습니다`); renderOob(true); renderInfo(true); return; }
     if (d.cl) { const f = F(d.cl); if (f) { FL.relayDir(S.Bt, f, () => { OPS.clearDir(S.G, f); for (const u of ESIM.formUnits(S.G, f)) if (u.st === 'ok') { u.path = null; u.ord = { ty: 'hold' }; } }); if (S.Bt.lastDelay) note(`${f.nm}: 지시 해제${relayTxt()}`); renderOob(true); renderInfo(true); } return; }
     if (d.fm) { const f = F(d.fa); if (f && f.aid != null) { FL.formation(S.Bt, f.aid, d.fm); note(`${f.nm}: ${TAC.FM[d.fm].nm} (${TAC.FM[d.fm].kj})`); renderOob(true); renderInfo(true); } return; }
     if (d.st) { stratClick(d.st); return; }
@@ -6943,8 +6979,23 @@ const TACUI = (() => {
     if (h && h.t === 'battle') { const B = battleOf(h.id); return { v: B.v, battle: B }; }
     const [wx, wy] = toW(sx, sy); const v = G.M.nearV(wx, wy, Math.max(4, 30 / V.s + 2)); return v >= 0 ? { v } : null;
   }
+  // 명령 되돌리기: 시간이 흐르기 전에는 이 순간 처음 명령을 받기 전 상태로 돌아간다
+  const SNAPK = ['path', 'prog', 'dest', 'ord', 'tgt', 'tgtA', 'st', 'siege', 'ent', 'fm', 'inPl', 'v', 'x', 'y'];
+  function snap(a) { if (!a || a.dead || a.bat >= 0 || (a._undo && a._undo.t === G.t)) return; const o = {}; for (const k of SNAPK) o[k] = Array.isArray(a[k]) ? a[k].slice() : a[k]; a._undo = { t: G.t, o }; }
+  const canUndo = a => !!a._undo && a._undo.t === G.t && a.bat < 0 && !a.dead;
+  // 성을 나섰지만 아직 그 자리라면 도로 들어갈 수 있다
+  const backIn = a => { const u = a._undo; if (!u || a.inPl >= 0 || u.o.inPl < 0 || a.path || hyp(a.x - u.o.x, a.y - u.o.y) > 0.5) return null; const p = G.places[u.o.inPl]; return p && p.side === a.side ? p : null; };
+  const hasOrder = a => !!a.path || a.st === 'siege' || a.ord === 'entrench' || !!a.tgtA || !!backIn(a);
+  function cancelOrder(a) {
+    if (canUndo(a)) { const o = a._undo.o; for (const k of SNAPK) a[k] = Array.isArray(o[k]) ? o[k].slice() : o[k]; a.px = a.x; a.py = a.y; a._undo = null; return '방금 내린 명령을 거두었습니다'; }
+    const bp = backIn(a); if (bp && SIM.enterPlace(G, a, bp)) { a._undo = null; return `${bp.nm}에 도로 들어갑니다`; }
+    if (a.st === 'siege') { const p = G.places[a.siege]; SIM.stop(G, a); a.siege = -1; a.st = 'idle'; a.tgtA = 0; return `${p ? p.nm + '의 ' : ''}포위를 풀고 그 자리에 머뭅니다`; }
+    if (a.ord === 'entrench' && !a.path) { a.ord = 'hold'; return '진지 구축을 그만둡니다'; }
+    SIM.stop(G, a); a.tgtA = 0; return '명령을 거두고 그 자리에 멈춥니다';
+  }
   function orderOne(a, T) {
     if (a.bat >= 0) return SIM.withdraw(G, a, T.v) && 'wd';
+    snap(a);
     if (T.army && T.army.side !== a.side) return SIM.attackArmy(G, a, T.army) && 'atk';
     if (T.place && T.place.side === a.side && (T.place.kind === 'castle' || T.place.kind === 'fort')) return SIM.order(G, a, T.v, { ord: 'enter' }) && 'mv';
     return SIM.order(G, a, T.v, { ord: 'move' }) && 'mv';
@@ -6981,6 +7032,7 @@ const TACUI = (() => {
   const CMDS = [
     { k: 'move', nm: '이동', key: 'M', ok: a => a.st !== 'rout', once: true, run: () => { UI.mode = UI.mode === 'move' ? null : 'move'; UI.preview = null; if (UI.mode) pushToast({ msg: '지도에서 갈 곳을 고르십시오 (우클릭으로도 명령)', kind: 'info', hint: true }); } },
     { k: 'fm', nm: '강행군', key: 'F', ok: a => a.bat < 0 && a.inPl < 0, on: a => a.fm, run: (a, on) => { a.fm = on; return on ? '강행군 (빠르지만 지칩니다)' : '보통 행군'; } },
+    { k: 'cancel', nm: '명령 취소', key: 'Z', ok: a => a.bat < 0 && a.st !== 'rout' && (canUndo(a) || hasOrder(a)), nosnap: true, run: a => cancelOrder(a) },
     { k: 'stop', nm: '정지', key: 'S', ok: a => a.bat < 0 && a.st !== 'rout' && !!a.path, run: a => { SIM.stop(G, a); return '멈춥니다'; } },
     { k: 'ent', nm: '진지 구축', key: 'E', ok: a => a.bat < 0 && a.inPl < 0 && a.st !== 'rout' && a.st !== 'siege', on: a => a.ord === 'entrench', run: a => { SIM.stop(G, a); a.ord = 'entrench'; return '진지를 쌓습니다'; } },
     { k: 'enter', nm: '입성', key: 'I', ok: a => a.inPl < 0 && a.bat < 0 && a.st !== 'rout', run: a => {
@@ -7016,6 +7068,7 @@ const TACUI = (() => {
     if (C.once) C.run();
     else {
       const L = cmdArmies().filter(a => C.ok(a)), on = C.on ? !cmdOn(C) : undefined; let last = '';
+      if (!C.nosnap) for (const a of L) snap(a);
       for (const a of L) last = C.run(a, on) || last;
       if (last) note(L.length > 1 ? `군세 ${L.length}개: ${C.nm}` : `${L[0].nm}: ${last}`);
     }
@@ -7074,6 +7127,8 @@ const TACUI = (() => {
   });
   function applyReorg() {
     const A = sumA(), B = sumB();
+    // 편성은 되돌릴 수 없다: 이전 명령의 되돌리기 기록을 지운다
+    for (const a of G.armies) if (a._undo && a.side === RG.a.side) a._undo = null;
     if ((!RG.b && B < 1) || (A > 0 && A < 200) || (B > 0 && B < 200)) { warnReorg(); return; }
     const uB = {}; for (const k of rgKeys()) uB[k] = RG.uB[k];
     const r = SIM.reorg(G, RG.a, RG.b, uB, RG.gA, RG.gB);
@@ -7416,6 +7471,7 @@ const TACUI = (() => {
       <tr><td>스페이스</td><td>멈춤 · 계속</td><td>1–5</td><td>속도 (한 초에 1·3·6·12·24시간)</td></tr>
       <tr><td>M</td><td>이동</td><td>F</td><td>강행군 (빠르지만 피로)</td></tr>
       <tr><td>S</td><td>정지</td><td>E</td><td>진지 구축 (방어 +50%까지)</td></tr>
+      <tr><td>Z · Backspace</td><td colspan="3">명령 취소 — 시간이 흐르기 전이면 방금 내린 명령을 되돌리고 (성에서 나온 것·들어간 것까지), 흐른 뒤면 지금 하던 행군·공격·포위·진지 구축을 거두고 그 자리에 멈춥니다</td></tr>
       <tr><td>I / O</td><td>입성 · 출성</td><td>A</td><td>강습</td></tr>
       <tr><td>X / J</td><td>편성 (병력·장수 나누기) · 합류</td><td>R</td><td>회전에서 퇴각</td></tr>
       <tr><td>Tab</td><td>다음 아군 군세</td><td>Esc</td><td>선택 풀기</td></tr>
@@ -7427,6 +7483,7 @@ const TACUI = (() => {
       <tr><td>클릭 · Shift+클릭</td><td>부대 고르기 · 더하기</td><td>Shift+끌기</td><td>범위 고르기</td></tr>
       <tr><td>우클릭</td><td>이동 (적이면 공격)</td><td>우클릭 끌기</td><td>그은 선에 늘어서기</td></tr>
       <tr><td>L</td><td>선 긋기 모드</td><td>H</td><td>멈춤 (그 자리 지키기)</td></tr>
+      <tr><td>Z · Backspace</td><td colspan="3">명령 취소 — 멈춘 사이 방금 내린 명령은 바로 되돌리고, 전령이 가는 중이면 불러들여 하던 일을 계속하게 하며, 그 밖에는 멈추라는 전령을 보냅니다. 편제 창의 [전령 회수]로 군·진 지시도 거둘 수 있습니다</td></tr>
       <tr><td>F</td><td>고른 부대로 화면 옮기기</td><td>Space · 1–4</td><td>멈춤 · 속도 (1·2·4·8배)</td></tr></table>
       <p class="sub2"><b>편제</b> 창에서 군·진(좌익·우익·기마대·포대)을 골라 <b>방어선</b>(선을 그으면 그 선을 지킴), <b>공세</b>(목표를 찍으면 그쪽으로 밀고 나감), <b>AI에 맡기기</b>를 걸 수 있습니다. 싸움은 기세(조직력)가 먼저 꺾이는 쪽이 물러나는 방식이며, 철포·포는 시야가 트인 곳으로 멀리서 쏩니다. 높은 곳, 숲과 마을은 지키는 쪽을 돕고, 강은 여울로만 제대로 건넙니다. 보급선(아군 쪽 끝)에서 끊긴 부대는 점점 지치다 항복합니다. 해가 지면 요지를 더 많이 쥔 쪽이 이깁니다. 휴대폰에서는 부대를 누른 뒤 땅이나 적을 누르면 명령합니다.</p>
       <h2>총대장과 전령</h2><p class="sub2">플레이어는 총대장 본진에 있습니다. 금빛 점선 원(통솔이 높을수록 넓다) 안의 부대에는 명이 곧바로 닿고, 밖의 부대에는 <b>令</b> 전령이 달려가 거리만큼 늦게 닿습니다 (지략이 높으면 조금 빠름, 동요·공포에 빠진 부대는 더 늦음). 본진 말을 옮겨 지휘 자리를 바꿀 수 있습니다. 본진이 무너지면 전군이 흔들리고 명령이 크게 늦어집니다.</p>
@@ -7561,6 +7618,7 @@ const TACUI = (() => {
       e.preventDefault(); const L = G.armies.filter(a => !a.dead && (G.player ? a.side === G.player && cmdOK(a) : true)); if (!L.length) return;
       const i = L.findIndex(a => a.id === UI.sel); selectArmy(L[(i + 1) % L.length].id, true); return;
     }
+    if (e.key === 'Backspace') { e.preventDefault(); runCmd('cancel'); UI.rightKey = ''; renderRight(); return; }
     const C = CMDS.find(c => c.key.toLowerCase() === k); if (C) { runCmd(C.k); UI.rightKey = ''; renderRight(); }
   });
   $('mList').addEventListener('click', () => $('pL').classList.toggle('open'));

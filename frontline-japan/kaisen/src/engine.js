@@ -271,7 +271,7 @@ const SIM = (() => {
     // 새 군세
     let nb = b;
     if (!nb) {
-      nb = Object.assign({}, a, { id: G.nid++, units: {}, path: null, prog: 0, dest: -1, ord: 'hold', st: a.inPl >= 0 ? 'garrison' : 'idle', aiT: null, tgtA: 0, tgt: -1, siege: a.siege, lock: null, passive: false, waver: null, fixed: false, gar: false, men0: 0, gens: [], killed: 0, fled: 0, merged: 0, resting: false, aiHold: false });
+      nb = Object.assign({}, a, { id: G.nid++, units: {}, _undo: null, path: null, prog: 0, dest: -1, ord: 'hold', st: a.inPl >= 0 ? 'garrison' : 'idle', aiT: null, tgtA: 0, tgt: -1, siege: a.siege, lock: null, passive: false, waver: null, fixed: false, gar: false, men0: 0, gens: [], killed: 0, fled: 0, merged: 0, resting: false, aiHold: false });
       G.armies.push(nb); G.A.set(nb.id, nb);
     }
     // 머무른 병력과 넘어온 병력으로 능력치를 섞는다

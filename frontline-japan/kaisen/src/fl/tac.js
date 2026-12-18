@@ -193,6 +193,8 @@ const TAC = (() => {
   // 명령을 내리고, 본진에서 먼 대는 전령이 닿을 때까지 이전 명령을 그대로 따른다
   function relay(Bt, us, fn) {
     const G = Bt.G, old = us.map(u => [u.ord, u.path, u.pi]);
+    // 되돌리기: 같은 순간에 처음 내린 명령 앞의 상태를 기억한다
+    for (const u of us) if (!(u.undo && u.undo.t === G.t)) u.undo = { t: G.t, ord: u.ord, path: u.path, pi: u.pi, pend: u.pend };
     const r = fn();
     if (Bt.phase === 'deploy') return r;
     const h = hqUnit(Bt, Bt.ps); let maxD = 0;
@@ -210,6 +212,24 @@ const TAC = (() => {
     });
     Bt.lastDelay = maxD;
     return r;
+  }
+  // 명령 취소: (1) 시간이 흐르기 전이면 방금 내린 명령을 되돌린다 (2) 전령이 가는 중이면 불러들인다
+  // (3) 그 밖의 대는 rest로 돌려준다 (멈추라는 전령을 새로 보낼 대상)
+  function cancel(Bt, us) {
+    const G = Bt.G; let undo = 0, rec = 0; const rest = [];
+    for (const u of us) {
+      if (u.dead) continue;
+      if (u.undo && u.undo.t === G.t && u.st === 'ok') { const o = u.undo; u.ord = o.ord; u.path = o.path; u.pi = o.pi; if (o.pend) u.pend = o.pend; else delete u.pend; u.undo = null; undo++; }
+      else if (u.pend) { delete u.pend; rec++; }
+      else rest.push(u);
+    }
+    return { undo, rec, rest };
+  }
+  // 군·진 지시를 전하러 가던 전령 가운데 가장 늦게 보낸 것을 불러들인다
+  const pendDir = (Bt, f) => (Bt.q || []).filter(m => m.f === f.id).length;
+  function recallDir(Bt, f) {
+    const q = Bt.q || []; for (let j = q.length - 1; j >= 0; j--) if (q[j].f === f.id) { q.splice(j, 1); return true; }
+    return false;
   }
   // 복병이 들고 일어난다: 첫 타격이 세고, 둘레의 적이 놀란다
   function springAmb(Bt, u) {
@@ -548,5 +568,5 @@ const TAC = (() => {
     if (G.aiSides.includes(Bt.ps)) aiAmbush(Bt, Bt.ps);
     for (const s2 of [1, 2]) for (const u of G.units) if (!u.dead && u.side === s2 && u.wait === 'loy' && !Bt.waitMsg?.[u.aid]) { (Bt.waitMsg = Bt.waitMsg || {})[u.aid] = 1; ev(Bt, 'wait', s2, `${josaW(u.cm.ldr, '이', '가')} 싸움에 나서지 않고 형세를 관망합니다 (의리 ${u.cm.loy})`, s2 === Bt.ps, u.id); }
   }
-  return { FM, STRAT, MOOD, mood, psyK, initUnit, subGens, melee, ret, fireK, pre, post, onRout, relay, relayDir, springAmb, delay, cmdR, hqUnit, layout, setup, begin, canAmbush, setAmbush, coverOK, rally, rallyInfo, discord, discordInfo, discordChance, strength, OF };
+  return { FM, STRAT, MOOD, mood, psyK, initUnit, subGens, melee, ret, fireK, pre, post, onRout, relay, relayDir, cancel, recallDir, pendDir, springAmb, delay, cmdR, hqUnit, layout, setup, begin, canAmbush, setAmbush, coverOK, rally, rallyInfo, discord, discordInfo, discordChance, strength, OF };
 })();

@@ -301,8 +301,23 @@
     if (h && h.t === 'battle') { const B = battleOf(h.id); return { v: B.v, battle: B }; }
     const [wx, wy] = toW(sx, sy); const v = G.M.nearV(wx, wy, Math.max(4, 30 / V.s + 2)); return v >= 0 ? { v } : null;
   }
+  // 명령 되돌리기: 시간이 흐르기 전에는 이 순간 처음 명령을 받기 전 상태로 돌아간다
+  const SNAPK = ['path', 'prog', 'dest', 'ord', 'tgt', 'tgtA', 'st', 'siege', 'ent', 'fm', 'inPl', 'v', 'x', 'y'];
+  function snap(a) { if (!a || a.dead || a.bat >= 0 || (a._undo && a._undo.t === G.t)) return; const o = {}; for (const k of SNAPK) o[k] = Array.isArray(a[k]) ? a[k].slice() : a[k]; a._undo = { t: G.t, o }; }
+  const canUndo = a => !!a._undo && a._undo.t === G.t && a.bat < 0 && !a.dead;
+  // 성을 나섰지만 아직 그 자리라면 도로 들어갈 수 있다
+  const backIn = a => { const u = a._undo; if (!u || a.inPl >= 0 || u.o.inPl < 0 || a.path || hyp(a.x - u.o.x, a.y - u.o.y) > 0.5) return null; const p = G.places[u.o.inPl]; return p && p.side === a.side ? p : null; };
+  const hasOrder = a => !!a.path || a.st === 'siege' || a.ord === 'entrench' || !!a.tgtA || !!backIn(a);
+  function cancelOrder(a) {
+    if (canUndo(a)) { const o = a._undo.o; for (const k of SNAPK) a[k] = Array.isArray(o[k]) ? o[k].slice() : o[k]; a.px = a.x; a.py = a.y; a._undo = null; return '방금 내린 명령을 거두었습니다'; }
+    const bp = backIn(a); if (bp && SIM.enterPlace(G, a, bp)) { a._undo = null; return `${bp.nm}에 도로 들어갑니다`; }
+    if (a.st === 'siege') { const p = G.places[a.siege]; SIM.stop(G, a); a.siege = -1; a.st = 'idle'; a.tgtA = 0; return `${p ? p.nm + '의 ' : ''}포위를 풀고 그 자리에 머뭅니다`; }
+    if (a.ord === 'entrench' && !a.path) { a.ord = 'hold'; return '진지 구축을 그만둡니다'; }
+    SIM.stop(G, a); a.tgtA = 0; return '명령을 거두고 그 자리에 멈춥니다';
+  }
   function orderOne(a, T) {
     if (a.bat >= 0) return SIM.withdraw(G, a, T.v) && 'wd';
+    snap(a);
     if (T.army && T.army.side !== a.side) return SIM.attackArmy(G, a, T.army) && 'atk';
     if (T.place && T.place.side === a.side && (T.place.kind === 'castle' || T.place.kind === 'fort')) return SIM.order(G, a, T.v, { ord: 'enter' }) && 'mv';
     return SIM.order(G, a, T.v, { ord: 'move' }) && 'mv';
@@ -339,6 +354,7 @@
   const CMDS = [
     { k: 'move', nm: '이동', key: 'M', ok: a => a.st !== 'rout', once: true, run: () => { UI.mode = UI.mode === 'move' ? null : 'move'; UI.preview = null; if (UI.mode) pushToast({ msg: '지도에서 갈 곳을 고르십시오 (우클릭으로도 명령)', kind: 'info', hint: true }); } },
     { k: 'fm', nm: '강행군', key: 'F', ok: a => a.bat < 0 && a.inPl < 0, on: a => a.fm, run: (a, on) => { a.fm = on; return on ? '강행군 (빠르지만 지칩니다)' : '보통 행군'; } },
+    { k: 'cancel', nm: '명령 취소', key: 'Z', ok: a => a.bat < 0 && a.st !== 'rout' && (canUndo(a) || hasOrder(a)), nosnap: true, run: a => cancelOrder(a) },
     { k: 'stop', nm: '정지', key: 'S', ok: a => a.bat < 0 && a.st !== 'rout' && !!a.path, run: a => { SIM.stop(G, a); return '멈춥니다'; } },
     { k: 'ent', nm: '진지 구축', key: 'E', ok: a => a.bat < 0 && a.inPl < 0 && a.st !== 'rout' && a.st !== 'siege', on: a => a.ord === 'entrench', run: a => { SIM.stop(G, a); a.ord = 'entrench'; return '진지를 쌓습니다'; } },
     { k: 'enter', nm: '입성', key: 'I', ok: a => a.inPl < 0 && a.bat < 0 && a.st !== 'rout', run: a => {
@@ -374,6 +390,7 @@
     if (C.once) C.run();
     else {
       const L = cmdArmies().filter(a => C.ok(a)), on = C.on ? !cmdOn(C) : undefined; let last = '';
+      if (!C.nosnap) for (const a of L) snap(a);
       for (const a of L) last = C.run(a, on) || last;
       if (last) note(L.length > 1 ? `군세 ${L.length}개: ${C.nm}` : `${L[0].nm}: ${last}`);
     }
@@ -432,6 +449,8 @@
   });
   function applyReorg() {
     const A = sumA(), B = sumB();
+    // 편성은 되돌릴 수 없다: 이전 명령의 되돌리기 기록을 지운다
+    for (const a of G.armies) if (a._undo && a.side === RG.a.side) a._undo = null;
     if ((!RG.b && B < 1) || (A > 0 && A < 200) || (B > 0 && B < 200)) { warnReorg(); return; }
     const uB = {}; for (const k of rgKeys()) uB[k] = RG.uB[k];
     const r = SIM.reorg(G, RG.a, RG.b, uB, RG.gA, RG.gB);
@@ -774,6 +793,7 @@
       <tr><td>스페이스</td><td>멈춤 · 계속</td><td>1–5</td><td>속도 (한 초에 1·3·6·12·24시간)</td></tr>
       <tr><td>M</td><td>이동</td><td>F</td><td>강행군 (빠르지만 피로)</td></tr>
       <tr><td>S</td><td>정지</td><td>E</td><td>진지 구축 (방어 +50%까지)</td></tr>
+      <tr><td>Z · Backspace</td><td colspan="3">명령 취소 — 시간이 흐르기 전이면 방금 내린 명령을 되돌리고 (성에서 나온 것·들어간 것까지), 흐른 뒤면 지금 하던 행군·공격·포위·진지 구축을 거두고 그 자리에 멈춥니다</td></tr>
       <tr><td>I / O</td><td>입성 · 출성</td><td>A</td><td>강습</td></tr>
       <tr><td>X / J</td><td>편성 (병력·장수 나누기) · 합류</td><td>R</td><td>회전에서 퇴각</td></tr>
       <tr><td>Tab</td><td>다음 아군 군세</td><td>Esc</td><td>선택 풀기</td></tr>
@@ -785,6 +805,7 @@
       <tr><td>클릭 · Shift+클릭</td><td>부대 고르기 · 더하기</td><td>Shift+끌기</td><td>범위 고르기</td></tr>
       <tr><td>우클릭</td><td>이동 (적이면 공격)</td><td>우클릭 끌기</td><td>그은 선에 늘어서기</td></tr>
       <tr><td>L</td><td>선 긋기 모드</td><td>H</td><td>멈춤 (그 자리 지키기)</td></tr>
+      <tr><td>Z · Backspace</td><td colspan="3">명령 취소 — 멈춘 사이 방금 내린 명령은 바로 되돌리고, 전령이 가는 중이면 불러들여 하던 일을 계속하게 하며, 그 밖에는 멈추라는 전령을 보냅니다. 편제 창의 [전령 회수]로 군·진 지시도 거둘 수 있습니다</td></tr>
       <tr><td>F</td><td>고른 부대로 화면 옮기기</td><td>Space · 1–4</td><td>멈춤 · 속도 (1·2·4·8배)</td></tr></table>
       <p class="sub2"><b>편제</b> 창에서 군·진(좌익·우익·기마대·포대)을 골라 <b>방어선</b>(선을 그으면 그 선을 지킴), <b>공세</b>(목표를 찍으면 그쪽으로 밀고 나감), <b>AI에 맡기기</b>를 걸 수 있습니다. 싸움은 기세(조직력)가 먼저 꺾이는 쪽이 물러나는 방식이며, 철포·포는 시야가 트인 곳으로 멀리서 쏩니다. 높은 곳, 숲과 마을은 지키는 쪽을 돕고, 강은 여울로만 제대로 건넙니다. 보급선(아군 쪽 끝)에서 끊긴 부대는 점점 지치다 항복합니다. 해가 지면 요지를 더 많이 쥔 쪽이 이깁니다. 휴대폰에서는 부대를 누른 뒤 땅이나 적을 누르면 명령합니다.</p>
       <h2>총대장과 전령</h2><p class="sub2">플레이어는 총대장 본진에 있습니다. 금빛 점선 원(통솔이 높을수록 넓다) 안의 부대에는 명이 곧바로 닿고, 밖의 부대에는 <b>令</b> 전령이 달려가 거리만큼 늦게 닿습니다 (지략이 높으면 조금 빠름, 동요·공포에 빠진 부대는 더 늦음). 본진 말을 옮겨 지휘 자리를 바꿀 수 있습니다. 본진이 무너지면 전군이 흔들리고 명령이 크게 늦어집니다.</p>
@@ -919,6 +940,7 @@
       e.preventDefault(); const L = G.armies.filter(a => !a.dead && (G.player ? a.side === G.player && cmdOK(a) : true)); if (!L.length) return;
       const i = L.findIndex(a => a.id === UI.sel); selectArmy(L[(i + 1) % L.length].id, true); return;
     }
+    if (e.key === 'Backspace') { e.preventDefault(); runCmd('cancel'); UI.rightKey = ''; renderRight(); return; }
     const C = CMDS.find(c => c.key.toLowerCase() === k); if (C) { runCmd(C.k); UI.rightKey = ''; renderRight(); }
   });
   $('mList').addEventListener('click', () => $('pL').classList.toggle('open'));
