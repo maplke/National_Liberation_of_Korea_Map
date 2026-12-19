@@ -324,7 +324,11 @@ const BAT = (() => {
       dlMode: 'none', deadline: 1e9, dlExt: 0, vpLog: [], genNo: {}, hgt: hg,
     };
     const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm };
-    Bt.tl = Math.max(150, Math.min(4, 18 - hour0) * 60); // 해 질 때까지 (분)
+    // 시간 제한은 없다: 한쪽이 물러나기로 하거나, 무너지거나, 항복할 때까지 밤에도 싸운다
+    Bt.dusk = Math.max(0, (18 - hour0) * 60); Bt.lastFight = 0;
+    // 전역 지도에서 포위된 쪽은 물러날 수 없다 (그 편의 군세가 모두 포위되어 있으면)
+    Bt.trap = {}; Bt.trapWhy = {};
+    for (const s of [1, 2]) { const L = CSIM.inBattle(CG, B, s); const T = L.map(a => CSIM.trapInfo(CG, a)); Bt.trap[s] = L.length > 0 && T.every(t => t.trapped); Bt.trapWhy[s] = Bt.trap[s] ? T[0].why : ''; }
     G.btl = hooks(Bt);
     // 처음 땅: 가운데 선을 기준으로 위는 적, 아래는 아군
     for (let i = 0; i < N; i++) if (M.land[i]) G.own[i] = M.cy(i) > M.H * 0.5 ? ps : es;
@@ -477,19 +481,30 @@ const BAT = (() => {
     const leftAll = s => { const us = G.units.filter(u => u.side === s); return us.length && us.filter(u => u.leave).length * 2 >= us.length; };
     if (brokeA) return finish(Bt, Bt.es, leftAll(Bt.ps) ? '아군 장수들이 싸우지 않고 전장을 떠났습니다' : '아군이 무너졌습니다');
     if (brokeB) return finish(Bt, Bt.ps, leftAll(Bt.es) ? '적장들이 싸우지 않고 전장을 떠났습니다' : '적이 무너져 달아났습니다');
-    if (G.t >= Bt.tl) {
-      const vp = G.vpHeld || [0, 0, 0], tot = G.vpTotal || 1;
-      const fa = vp[Bt.ps] / tot, fb = vp[Bt.es] / tot;
-      // 요지를 더 쥐고 버티는 쪽, 또는 전력이 크게 앞서고 요지를 나눠 가진 쪽이 이긴 것으로 본다
-      const winA = (fa >= 0.6 && a > b * 0.85) || (a > b * 1.8 && fa >= 0.35), winB = (fb >= 0.6 && b > a * 0.85) || (b > a * 1.8 && fb >= 0.35);
-      if (winA && !winB) return finish(Bt, Bt.ps, fa >= 0.6 ? '해 질 녘, 아군이 전장의 요지를 쥐었습니다' : '해 질 녘, 적이 아군의 기세에 밀려 물러납니다');
-      if (winB && !winA) return finish(Bt, Bt.es, fb >= 0.6 ? '해 질 녘, 적이 전장의 요지를 쥐었습니다' : '해 질 녘, 아군이 적의 기세에 밀려 물러납니다');
-      return finish(Bt, 0, '해가 져서 양군이 칼을 거둡니다');
+    if (G.units.some(u => !u.dead && u.combat)) Bt.lastFight = G.t;
+    // AI가 지휘하는 편은 형세를 보고 물러나거나 (포위되었으면) 항복한다
+    if (G.t >= 30 && G.t % 10 === 0) for (const s of (G.aiSides || [Bt.es])) if (decide(Bt, s)) return;
+  }
+  // 물러남·항복 판단: 전력이 크게 밀리고 많이 잃었을 때. 오래 아무도 싸우지 않으면 약한 쪽이 물러난다
+  function decide(Bt, s) {
+    const G = Bt.G, o = 3 - s, ps = strength(Bt, s), po = strength(Bt, o), R = ps / Math.max(1, po);
+    const lost = 1 - menNow(Bt, s) / Math.max(1, Bt.men0[s]), mine = s === Bt.ps;
+    if (Bt.trap[s]) {
+      if (R < 0.3 && lost > 0.35) { surrender(Bt, s); return true; }
+      return false;
     }
+    const idle = G.t - Bt.lastFight > 180;
+    if ((R < 0.5 && lost > 0.25) || (R < 0.7 && lost > 0.45) || (idle && R < 1)) {
+      finish(Bt, o, mine ? (idle ? '맞서 버티기만 하다 아군이 먼저 진을 거두었습니다' : '아군이 형세를 보고 전장에서 물러났습니다') : (idle ? '대치 끝에 적이 먼저 진을 거두었습니다' : '적이 형세를 보고 전장에서 물러났습니다'));
+      Bt.over.wd = s; return true;
+    }
+    return false;
   }
   function finish(Bt, w, why) { Bt.over = { w, why }; Bt.G.over = true; }
-  // 아군 전군 퇴각
-  function withdraw(Bt) { finish(Bt, Bt.es, '아군이 전장에서 물러났습니다'); Bt.over.wd = Bt.ps; }
+  // 아군 전군 퇴각 (포위되었으면 할 수 없다)
+  function withdraw(Bt) { if (Bt.trap[Bt.ps]) return false; finish(Bt, Bt.es, '아군이 전장에서 물러났습니다'); Bt.over.wd = Bt.ps; return true; }
+  // 항복: 그 편의 군세가 모두 붙잡힌다
+  function surrender(Bt, s) { finish(Bt, 3 - s, s === Bt.ps ? '포위된 아군이 항복했습니다' : '포위된 적이 항복했습니다'); Bt.over.surr = s; }
 
   /* ---------------- 결과를 전역으로 ---------------- */
   function apply(Bt) {
@@ -532,11 +547,13 @@ const BAT = (() => {
         CSIM.retreatTo(CG, a);
       };
       const back = () => { a.bat = -1; a.st = 'idle'; a.dis = CG.t + 5; a.wdT = CG.t + 12; a.avoid = { x: B.x, y: B.y, t: CG.t + 72 }; (a.wdH = a.wdH || []).push(CG.t); B.log.push({ t: CG.t, msg: `${a.ldr} 퇴각` }); CSIM.retreatTo(CG, a); };
+      if (Bt.over && Bt.over.surr === a.side) { a.bat = -1; r.cap = true; B.log.push({ t: CG.t, msg: `${a.ldr} 항복` }); CSIM.destroy(CG, a, `포위된 채 항복했습니다 (${Math.round(CSIM.menOf(a)).toLocaleString()}명 포로)`); continue; }
+      if (W && a.side !== W && CSIM.trapped(CG, a)) { a.bat = -1; r.cap = true; B.log.push({ t: CG.t, msg: `${a.ldr} 항복` }); CSIM.destroy(CG, a, `포위된 채 무너져 항복했습니다 (${Math.round(CSIM.menOf(a)).toLocaleString()}명 포로)`); continue; }
       if (W && a.side !== W) { if (r.rout > 0.45) rout(); else back(); }
       else if (W && a.side === W) a.mor = Math.min(100, a.mor + 5);
       else if (!W && r.rout > 0.6) rout();
     }
-    if (Bt.over && Bt.over.wd) for (const r of res.armies) { const a = r.a; if (!a.dead && a.side === Bt.over.wd && a.bat === B.id) { a.bat = -1; a.st = 'idle'; a.dis = CG.t + 5; a.wdT = CG.t + 4; CSIM.retreatTo(CG, a); } }
+    if (Bt.over && Bt.over.wd) for (const r of res.armies) { const a = r.a; if (!a.dead && a.side === Bt.over.wd && a.bat === B.id) { a.bat = -1; a.st = 'idle'; a.dis = CG.t + 5; a.wdT = CG.t + 4; CSIM.retreatTo(CG, a, null, true); } }
     return res;
   }
 
@@ -544,9 +561,9 @@ const BAT = (() => {
   function autoAll(Bt, on) { for (const f of Bt.G.forms) if (f.side === Bt.ps) { f.auto = on; if (on && f.dir) OPS.clearDir(Bt.G, f); } for (const u of Bt.G.units) if (u.side === Bt.ps) u.ai = on || u.ai0 === true; }
   function runAuto(Bt, maxT) {
     autoAll(Bt, true); Bt.G.aiSides = [1, 2];
-    const lim = maxT || Bt.tl + 5;
+    const lim = maxT || Bt.G.t + 48 * 60;
     while (!Bt.over && Bt.G.t < lim) tick(Bt);
-    if (!Bt.over) finish(Bt, 0, '해가 져서 양군이 칼을 거둡니다');
+    if (!Bt.over) finish(Bt, 0, '이틀을 맞섰으나 승부가 나지 않아 양군이 진을 거둡니다');
   }
   // 엔진 명령 (화면에서 부른다)
   // 명령은 총대장 본진에서 전령이 가져간다 (본진 둘레는 곧바로)
@@ -572,5 +589,5 @@ const BAT = (() => {
     sorted.forEach((u, k) => { const [x, y] = at(L * (k + 0.5) / n); const nx = clamp(x, 3, M.W - 3), ny = clamp(y, y0, y1); if (!M.pass[M.cell(nx, ny)]) return; u.x = u.px = u.hx = nx; u.y = u.py = u.hy = ny; u.bx = null; if (u.hid && !TAC.coverOK(Bt, u)) u.hid = false; });
   }
 
-  return { build, tick, apply, runAuto, autoAll, withdraw, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
+  return { build, tick, apply, runAuto, autoAll, withdraw, surrender, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
 })();

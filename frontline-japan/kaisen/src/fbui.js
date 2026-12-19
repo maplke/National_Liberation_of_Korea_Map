@@ -23,7 +23,7 @@ const TACUI = (() => {
   const josa = (w, a, b) => { const c = String(w).charCodeAt(String(w).length - 1); return w + (c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? a : b); };
   const fmtMen = n => Math.round(n).toLocaleString('ko-KR');
   const cv = $('tcv'), ctx = cv.getContext('2d');
-  let S = null;
+  let S = null; window.__TB = () => S;
   const isOpen = () => !!S;
 
   /* ---------------- 색 ---------------- */
@@ -231,7 +231,8 @@ const TACUI = (() => {
   function clock() {
     const m = S.Bt.hour0 * 60 + S.G.t, hh = Math.floor(m / 60) % 24, mm = m % 60;
     const kk = KOKU[Math.floor(((hh + 1) % 24) / 2)];
-    return { koku: kk, hm: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, left: Math.max(0, S.Bt.tl - S.G.t) };
+    const night = hh >= 18 || hh < 6, mod = m % 1440, to = night ? ((6 * 60 - mod) % 1440 + 1440) % 1440 : 18 * 60 - mod;
+    return { koku: kk, hm: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, night, to };
   }
 
   /* ---------------- 그리기 ---------------- */
@@ -268,6 +269,7 @@ const TACUI = (() => {
     // 탁자 위 종이 그림자
     c.save(); c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = 26; c.shadowOffsetY = 6; c.fillStyle = '#e8dcc0'; c.fillRect(V.ox, V.oy, M.W * V.s, M.H * V.s); c.restore();
     c.imageSmoothingEnabled = true; c.drawImage(S.base.c, V.ox, V.oy, M.W * V.s, M.H * V.s);
+    if (TAC.isNight(S.Bt)) { c.fillStyle = 'rgba(12,18,44,.38)'; c.fillRect(V.ox, V.oy, M.W * V.s, M.H * V.s); }
     // 배치 구역
     if (S.Bt.phase === 'deploy') {
       const [y0, y1] = S.Bt.zone[S.Bt.ps]; const [ax, ay] = toS(0, y0), [, by] = toS(0, y1);
@@ -664,7 +666,7 @@ const TACUI = (() => {
   }
   function renderTopBtns() {
     const dep = S.Bt.phase === 'deploy';
-    $('tBtns').innerHTML = dep ? '' : `<button class="btn" data-a="aiall">${mine().every(u => u.ai) ? '직접 지휘로' : '아군 AI에 맡기기'}</button><button class="btn" data-a="auto">자동 결판</button><button class="btn warn" data-a="wd">전군 퇴각</button>`;
+    $('tBtns').innerHTML = dep ? '' : `<button class="btn" data-a="aiall">${mine().every(u => u.ai) ? '직접 지휘로' : '아군 AI에 맡기기'}</button><button class="btn" data-a="auto">자동 결판</button>${S.Bt.trap[S.Bt.ps] ? `<button class="btn warn" data-a="surr" title="${esc(S.Bt.trapWhy[S.Bt.ps])} 물러날 수 없습니다">${S.surrAsk ? '한 번 더 누르면 항복' : '포위됨 · 항복'}</button>` : `<button class="btn warn" data-a="wd">전군 퇴각</button>`}`;
   }
   function renderDeploy() {
     const el = $('tDeploy');
@@ -684,7 +686,7 @@ const TACUI = (() => {
       <div class="tb-bar" title="전력"><i style="width:${(100 * a / tot).toFixed(1)}%;background:${S.o.col(ps)}"></i><i style="width:${(100 * b / tot).toFixed(1)}%;background:${S.o.col(es)}"></i><u></u></div>
       <div class="tb-vp" title="요지: 아군 ${vp[ps]} · 적 ${vp[es]} / ${vt}">${objs}</div>`;
   }
-  function renderClock() { const k = clock(); $('tClk').innerHTML = `<span class="kk">${k.koku}の刻</span> ${k.hm}`; $('tSun').textContent = k.left > 0 ? `해 지기까지 ${Math.floor(k.left / 60) ? Math.floor(k.left / 60) + '시간 ' : ''}${k.left % 60}분` : '해가 집니다'; }
+  function renderClock() { const k = clock(); $('tClk').innerHTML = `<span class="kk">${k.koku}の刻</span> ${k.hm}`; const dur = n => `${Math.floor(n / 60) ? Math.floor(n / 60) + '시간 ' : ''}${n % 60}분`; $('tSun').textContent = k.night ? `밤 · 날이 밝기까지 ${dur(k.to)} (사격이 약함)` : `해 지기까지 ${dur(k.to)} · 시간 제한 없음`; }
   function ctrIcon(u) { return `<span class="tg-c" style="--c:${unitCol(u)};--b:${shade(S.o.col(u.side), -0.35)}">${GLY[u.k] || '兵'}</span>`; }
   function bars(u) { const T = UT[u.type], o = u.org / T.org; return `<span class="bars"><i style="width:${Math.round(clamp(u.hp, 0, 100))}%"></i><i class="o" style="width:${Math.round(100 * clamp(o, 0, 1))}%;background:${o > 0.5 ? '#86c06e' : o > 0.25 ? '#e0b04a' : '#e4705b'}"></i></span>`; }
   function dirTxt(f) { if (f.auto) return '<span class="dt ai">AI</span>'; const d = f.dir; if (!d || !d.active) return ''; return d.type === 'line' ? '<span class="dt">방어선</span>' : d.type === 'plan' ? `<span class="dt off">공세${d.done ? ' 끝' : ''}</span>` : ''; }
@@ -837,7 +839,7 @@ const TACUI = (() => {
     if (!S.applied) S.applied = FL.apply(S.Bt);
     const r = S.applied, ps = S.Bt.ps, w = r.w;
     const head = w === ps ? '승리' : w ? '패배' : '승부 없음';
-    const rows = r.armies.slice().sort((a, b) => a.side - b.side || b.m0 - a.m0).map(x => `<tr><td><span class="dot" style="background:${S.o.col(x.side)}"></span>${esc(x.a.ldr)}</td><td>${x.side === ps ? fmtMen(x.m0) : '약 ' + fmtMen(Math.round(x.m0 / 500) * 500)}</td><td>${x.side === ps ? '−' + fmtMen(x.lost) : '약 −' + fmtMen(Math.round(x.lost / 100) * 100)}</td><td>${x.a.dead ? '흩어짐' : x.rout > 0.45 ? '패주' : x.a.bat === -1 ? '퇴각' : '전장에 남음'}</td></tr>`).join('');
+    const rows = r.armies.slice().sort((a, b) => a.side - b.side || b.m0 - a.m0).map(x => `<tr><td><span class="dot" style="background:${S.o.col(x.side)}"></span>${esc(x.a.ldr)}</td><td>${x.side === ps ? fmtMen(x.m0) : '약 ' + fmtMen(Math.round(x.m0 / 500) * 500)}</td><td>${x.side === ps ? '−' + fmtMen(x.lost) : '약 −' + fmtMen(Math.round(x.lost / 100) * 100)}</td><td>${x.cap ? '항복·포로' : x.a.dead ? '흩어짐' : x.rout > 0.45 ? '패주' : x.a.bat === -1 ? '퇴각' : '전장에 남음'}</td></tr>`).join('');
     const k = clock();
     $('tEnd').innerHTML = `<div class="card"><div class="sub2">${esc(S.B.nm)} · ${k.hm}에 끝남 · ${Math.floor(S.G.t / 60)}시간 ${S.G.t % 60}분</div><h1 class="${w === ps ? 'win' : w ? 'lose' : ''}">${head}</h1><p>${esc(r.why)}</p>
       <table class="tt"><thead><tr><th>군세</th><th>처음</th><th>손실</th><th>뒤</th></tr></thead><tbody>${rows}</tbody></table>
@@ -859,7 +861,8 @@ const TACUI = (() => {
     if (d.a === 'go') { startFight(); return; }
     if (d.a === 'skip') { const s = S; s.applied = null; close(); return; }
     if (d.a === 'auto') { autoResolve(); return; }
-    if (d.a === 'wd') { FL.withdraw(S.Bt); S.endShown = true; showEnd(); return; }
+    if (d.a === 'wd') { if (!FL.withdraw(S.Bt)) { note('포위되어 물러날 수 없습니다'); return; } S.endShown = true; showEnd(); return; }
+    if (d.a === 'surr') { if (!S.surrAsk) { S.surrAsk = true; note(`${S.Bt.trapWhy[S.Bt.ps]} 끝까지 싸우거나 항복할 수 있습니다. 항복하면 이 회전의 아군 군세가 모두 붙잡힙니다`); renderTopBtns(); return; } FL.surrender(S.Bt, S.Bt.ps); S.endShown = true; showEnd(); return; }
     if (d.a === 'aiall') { const on = !mine().every(u => u.ai); FL.autoAll(S.Bt, on); note(on ? '아군 전부를 AI에 맡겼습니다' : '아군을 다시 직접 지휘합니다'); renderTopBtns(); renderOob(true); renderInfo(true); return; }
     if (d.a === 'close') { close(); return; }
     if (d.a === 'oob') { S.oobOpen = !S.oobOpen; $('tac').classList.toggle('oob-open', S.oobOpen); return; }

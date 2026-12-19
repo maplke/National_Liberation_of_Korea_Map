@@ -131,9 +131,12 @@ const TAC = (() => {
 
   /* ---------------- 사격 보정 ---------------- */
   // 쏘는 대 u 가 tgt 를 칠 때의 배율 (0 이면 쏘지 않는다)
+  // 밤: 해 진 뒤 (18–06시)
+  const isNight = Bt => { const h = Math.floor((Bt.hour0 * 60 + Bt.G.t) / 60) % 24; return h >= 18 || h < 6; };
   function fireK(Bt, u, tgt, d) {
     const G = Bt.G; let k = 1;
     if (u.hid) return 0;
+    if (isNight(Bt)) { if (d > 12) return 0; k *= 0.5; } // 어둠 속에서는 가까이서만, 반쯤 맞힌다
     if (u.type === 'g') {
       if (G.t - (u.setT || -99) < (hasT(u, '砲') ? 1 : 3)) return 0; // 포를 놓는 중
       if (d < 10) k *= 1.6; // 산탄
@@ -568,5 +571,5 @@ const TAC = (() => {
     if (G.aiSides.includes(Bt.ps)) aiAmbush(Bt, Bt.ps);
     for (const s2 of [1, 2]) for (const u of G.units) if (!u.dead && u.side === s2 && u.wait === 'loy' && !Bt.waitMsg?.[u.aid]) { (Bt.waitMsg = Bt.waitMsg || {})[u.aid] = 1; ev(Bt, 'wait', s2, `${josaW(u.cm.ldr, '이', '가')} 싸움에 나서지 않고 형세를 관망합니다 (의리 ${u.cm.loy})`, s2 === Bt.ps, u.id); }
   }
-  return { FM, STRAT, MOOD, mood, psyK, initUnit, subGens, melee, ret, fireK, pre, post, onRout, relay, relayDir, cancel, recallDir, pendDir, springAmb, delay, cmdR, hqUnit, layout, setup, begin, canAmbush, setAmbush, coverOK, rally, rallyInfo, discord, discordInfo, discordChance, strength, OF };
+  return { isNight, FM, STRAT, MOOD, mood, psyK, initUnit, subGens, melee, ret, fireK, pre, post, onRout, relay, relayDir, cancel, recallDir, pendDir, springAmb, delay, cmdR, hqUnit, layout, setup, begin, canAmbush, setAmbush, coverOK, rally, rallyInfo, discord, discordInfo, discordChance, strength, OF };
 })();

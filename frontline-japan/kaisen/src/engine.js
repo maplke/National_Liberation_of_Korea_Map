@@ -508,6 +508,7 @@ const SIM = (() => {
     a.routN = rn + 1; a.routT = G.t;
     a.bat = -1; a.st = 'rout'; a.mor = Math.max(a.mor, 8); a.ent = 0; a.dis = G.t + 6; a.avoid = { x: B.x, y: B.y, t: G.t + 96 };
     B.log.push({ t: G.t, msg: `${a.ldr} 패주 (전사 −${Math.round(L).toLocaleString()} · 흩어짐 −${Math.round(D).toLocaleString()})` });
+    if (a.inPl < 0 && trapped(G, a)) { B.log.push({ t: G.t, msg: `${a.ldr} 항복` }); destroy(G, a, `포위된 채 무너져 항복했습니다 (${Math.round(menOf(a)).toLocaleString()}명 포로)`); return; }
     if (a.inPl >= 0) { a.inPl = -1; if (B.assault >= 0) { destroy(G, a, '성이 무너지며 항복했습니다'); return; } }
     if (a.routN >= 3) { destroy(G, a, '거듭 패주해 군세가 흩어졌습니다'); return; }
     if (menOf(a) < Math.max(500, (a.men0 || 0) * 0.12)) { destroy(G, a, '흩어졌습니다'); return; }
@@ -523,35 +524,70 @@ const SIM = (() => {
     }
   }
   // 가장 가까운 아군 거점으로 물러난다 (적이 가까운 꼭짓점은 피한다)
-  function retreatTo(G, a, pref) {
-    const blk = enemyBlock(G, a.side, 4);
-    const r = dij(G, srcOf(G, a), { side: a.side, block: blk, max: 200 });
-    let best = null, bd = Infinity;
-    for (const p of G.places) if (p.side === a.side && isFinite(r.dist[p.v])) {
-      const en = nearestEnemyD(G, a.side, p.x, p.y);
-      const sc = r.dist[p.v] - (p.kind === 'castle' ? 8 + p.walls * 2 : 0) + (en < 12 ? 60 : en < 25 ? 20 : 0);
-      if (sc < bd && r.dist[p.v] > 0.5) { bd = sc; best = p; }
-    }
-    if (!best) { // 갈 곳이 없으면 적에게서 먼 쪽으로
-      let fv = -1, fd = -1; for (let i = 0; i < G.M.nv; i++) if (isFinite(r.dist[i]) && r.dist[i] < 30) { const e = nearestEnemyD(G, a.side, G.M.vx[i], G.M.vy[i]); if (e > fd) { fd = e; fv = i; } }
-      if (fv < 0) { destroy(G, a, '퇴로가 끊겨 항복했습니다'); return; }
+  function retreatTo(G, a, pref, wide) {
+    // 적 둘레를 막고 가장 가까운 아군 거점으로 간다. 스스로 물러날 때(wide)는 길이 없으면
+    // 막는 폭을 포위 판정과 같은 폭까지 좁혀 다시 찾는다 (그래도 없으면 그 자리에서 버틴다)
+    const steps = wide ? [[4, 0], [2, 0], [2, 4]] : [[4, 0]];
+    for (let k = 0; k < steps.length; k++) {
+      const [rad, nr] = steps[k], last = k === steps.length - 1;
+      const blk = enemyBlock(G, a.side, rad, nr ? { x: a.x, y: a.y, r: nr } : null);
+      const r = dij(G, srcOf(G, a), { side: a.side, block: blk, max: 200 });
+      let best = null, bd = Infinity;
+      for (const p of G.places) if (p.side === a.side && isFinite(r.dist[p.v])) {
+        const en = nearestEnemyD(G, a.side, p.x, p.y);
+        const sc = r.dist[p.v] - (p.kind === 'castle' ? 8 + p.walls * 2 : 0) + (en < 12 ? 60 : en < 25 ? 20 : 0);
+        if (sc < bd && r.dist[p.v] > 0.5) { bd = sc; best = p; }
+      }
+      if (best) { if (order(G, a, best.v, { force: true, ord: 'enter', block: blk })) return; if (last) { a.path = null; arrive(G, a); return; } continue; }
+      // 갈 성이 없으면 적에게서 먼 쪽으로
+      let fv = -1, fd = -1; for (let i = 0; i < G.M.nv; i++) if (isFinite(r.dist[i]) && r.dist[i] < 30 && (last || r.dist[i] > 0.5)) { const e = nearestEnemyD(G, a.side, G.M.vx[i], G.M.vy[i]); if (e > fd) { fd = e; fv = i; } }
+      if (fv < 0) { if (last) { destroy(G, a, '퇴로가 끊겨 항복했습니다'); return; } continue; }
       order(G, a, fv, { force: true, block: blk }); return;
     }
-    if (!order(G, a, best.v, { force: true, ord: 'enter', block: blk })) { a.path = null; arrive(G, a); }
   }
   function nearestEnemyD(G, side, x, y) { let d = 1e9; for (const b of G.armies) if (!b.dead && b.side !== side && b.inPl < 0 && !(b.truce === side)) d = Math.min(d, hyp(b.x - x, b.y - y)); return d; }
-  function enemyBlock(G, side, r) {
+  // near: {x, y, r} — 이 둘레 안의 적(지금 맞붙은 적)은 길을 막는 것으로 치지 않는다 (등을 돌려 물러나는 쪽)
+  function enemyBlock(G, side, r, near) {
     const blk = new Uint8Array(G.M.nv); const M = G.M;
     for (const b of G.armies) {
       if (b.dead || b.side === side || b.st === 'rout' || b.inPl >= 0 || b.truce === side) continue;
+      if (near && hyp(b.x - near.x, b.y - near.y) < near.r) continue;
       const R = Math.ceil(r / 4) + 1, cx = Math.floor(b.x / 4), cy = Math.floor(b.y / 4);
       for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) { const L = M.vg.get((cx + dx) * 4096 + cy + dy); if (L) for (const i of L) if (hyp(M.vx[i] - b.x, M.vy[i] - b.y) < r) blk[i] = 1; }
     }
     return blk;
   }
+  // 포위: 사방에 적이 있어 150° 넘게 트인 쪽이 없거나, 맞붙은 적 말고 다른 적이 길을 막아 안전한 곳(적에게서 10km)까지 갈 길이 없다
+  // 포위된 군세는 회전을 피하거나 물러날 수 없고, 무너지면 항복한다
+  function trapInfo(G, a) {
+    if (a._trapT === G.t && a._trap) return a._trap;
+    let r = { trapped: false, why: '' };
+    if (a.dead) r = { trapped: false, why: '' };
+    else if (a.inPl >= 0) r = { trapped: true, why: '성 안에 있어 성과 운명을 같이합니다' };
+    else {
+      const my = strength(G, a), ang = [];
+      for (const b of G.armies) {
+        if (b.dead || b.side === a.side || b.inPl >= 0 || b.st === 'rout' || b.truce === a.side || b.passive || b.waver) continue;
+        const dx = b.x - a.x, dy = b.y - a.y; if (hyp(dx, dy) > 12 || strength(G, b) < my * 0.15) continue;
+        ang.push(Math.atan2(dy, dx));
+      }
+      let gap = 2 * Math.PI;
+      if (ang.length >= 2) { ang.sort((p, q) => p - q); gap = 0; for (let i = 0; i < ang.length; i++) gap = Math.max(gap, (i + 1 < ang.length ? ang[i + 1] : ang[0] + 2 * Math.PI) - ang[i]); }
+      if (ang.length >= 3 && gap < Math.PI * 150 / 180) r = { trapped: true, why: '사방이 적에게 에워싸였습니다' };
+      else if (ang.length) {
+        const blk = enemyBlock(G, a.side, 2, { x: a.x, y: a.y, r: 4 }), d = dij(G, srcOf(G, a), { side: a.side, block: blk, max: 30 });
+        let out = false; for (let i = 0; i < G.M.nv && !out; i++) if (isFinite(d.dist[i]) && nearestEnemyD(G, a.side, G.M.vx[i], G.M.vy[i]) > 10) out = true;
+        if (!out) r = { trapped: true, why: '퇴로가 적에게 끊겼습니다' };
+      }
+    }
+    a._trapT = G.t; a._trap = r; return r;
+  }
+  const trapped = (G, a) => trapInfo(G, a).trapped;
   // 회전에서 물러난다 (명령)
-  function withdraw(G, a, dest) {
+  // wide: 플레이어가 명한 퇴각 — 막힌 길을 더 좁게 보고 빠져나갈 길을 다시 찾는다
+  function withdraw(G, a, dest, wide) {
     if (a.bat < 0) return order(G, a, dest);
+    if (trapped(G, a)) { const B0 = G.battles.find(B => B.id === a.bat); if (B0 && !(a._trapN === G.t)) { a._trapN = G.t; B0.log.push({ t: G.t, msg: `${a.ldr}: ${trapInfo(G, a).why} 물러날 수 없습니다` }); } return false; }
     const B = G.battles.find(B => B.id === a.bat); const h = hourOf(G);
     // 진을 펼치기 전(맞닥뜨린 첫 시간)이나 밤에는 싸움을 피해 빠져나가기 쉽다
     const night = !daylight(h), fresh = !B || B.hrs === 0;
@@ -564,7 +600,7 @@ const SIM = (() => {
     takeLoss(a, L); if (B) { B.s[a.side].lost += L; B.log.push({ t: G.t, msg: `${a.ldr} 퇴각` }); }
     G.sides[a.side].lost += L; a.mor = Math.max(5, a.mor - (night ? 3 : fresh ? 4 : 10) - 8 * n); a.bat = -1; a.st = 'idle'; a.dis = G.t + 5; a.wdT = G.t + 12;
     if (B) a.avoid = { x: B.x, y: B.y, t: G.t + 72 };
-    if (dest != null && dest >= 0) order(G, a, dest, { force: true }); else retreatTo(G, a);
+    if (dest != null && dest >= 0) order(G, a, dest, { force: true }); else retreatTo(G, a, null, !!wide);
     return true;
   }
   function endBattles(G) {
@@ -782,7 +818,7 @@ const SIM = (() => {
   }
 
   return { DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
-    lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
+    trapInfo, trapped, lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
     vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
 })();
 if (typeof module !== 'undefined') module.exports = { SIM, SCEN };

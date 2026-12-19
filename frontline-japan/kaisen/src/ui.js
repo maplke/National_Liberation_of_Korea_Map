@@ -366,7 +366,7 @@
     { k: 'assault', nm: '강습', key: 'A', ok: a => a.siege >= 0 && a.st === 'siege' && a.bat < 0, run: a => SIM.assault(G, a) ? `${G.places[a.siege] ? G.places[a.siege].nm : '성'}의 성벽에 오릅니다` : '' },
     { k: 'split', nm: '편성', key: 'X', ok: a => a.bat < 0 && a.st !== 'rout' && (!isGroup() || reorgPair() !== null), once: true, run: () => { const pr = reorgPair(); if (pr) openReorg(pr[0], pr[1]); else openReorg(selArmy(), null); } },
     { k: 'merge', nm: '합류', key: 'J', ok: a => isGroup() ? groupMergeable() : !!mergeMate(a), once: true, run: () => mergeCmd() },
-    { k: 'retreat', nm: '퇴각', key: 'R', ok: a => a.bat >= 0 && a.inPl < 0, run: a => { SIM.withdraw(G, a); return '회전에서 물러나 아군 거점으로 갑니다'; } },
+    { k: 'retreat', nm: '퇴각', key: 'R', ok: a => a.bat >= 0 && a.inPl < 0 && !SIM.trapped(G, a), run: a => SIM.withdraw(G, a, null, true) ? '회전에서 물러나 아군 거점으로 갑니다' : `${SIM.trapInfo(G, a).why} 물러날 수 없습니다` },
   ];
   // 고른 군세들 가운데 2.5km 안에 함께 있는 것끼리 합친다
   function mergePairs() {
@@ -494,12 +494,18 @@
     setPaused(true); UI.selB = B.id; UI.sel = 0; UI.multi = new Set(); UI.selP = -1; UI.rightDirty = true;
     const own = SIM.inBattle(G, B, G.player), foe = SIM.inBattle(G, B, 3 - G.player);
     const men = L => L.reduce((t, a) => t + menOf(a), 0);
+    const mine = own.filter(a => cmdOK(a)), free = mine.filter(a => !SIM.trapped(G, a)), caught = mine.filter(a => SIM.trapped(G, a));
+    const avoidTxt = !free.length ? `<p class="note lock">${esc(SIM.trapInfo(G, caught[0]).why)} 회전을 피할 수 없습니다. 끝까지 싸우거나, 무너지면 항복합니다.</p>`
+      : `<p class="sub2"><b>회전을 피함</b>: 진을 펼치기 전에 물러납니다. 병력 1–2%와 사기를 조금 잃고, 사흘 안에 거듭 물러나면 손실이 커집니다.${caught.length ? ` 포위된 ${caught.map(a => esc(a.ldr)).join(' · ')}은(는) 남아 싸웁니다.` : ''}</p>`;
     UI.modalDismiss = false;
     openModal(`<div class="sub2">${fmtDT(G.t)} · ${TERR[B.terr] || ''}${B.pass ? ' · 길목' : ''}</div><h1>${esc(B.nm)}</h1>
       <p>${own.map(a => esc(a.ldr)).join(' · ')} <b>${fmtMen(men(own))}</b> 대 ${foe.map(a => esc(a.ldr)).join(' · ')} <b>${roughMen(men(foe))}</b></p>
       <p class="sub2">직접 지휘하면 전장이 펼쳐지고, 부대를 배치하고 전선·방어선·공세를 지휘합니다. 자동이면 전역 지도에서 시간 단위로 싸움이 이어집니다. 회전 정보 창의 [직접 지휘]로 나중에 들어갈 수도 있습니다.</p>
-      <div class="row"><button class="btn" data-m="never">앞으로 묻지 않기</button><button class="btn" data-m="auto">자동으로</button><button class="btn pri" data-m="tac">직접 지휘</button></div>`,
-      m => { closeModal(); if (m === 'tac') openTac(B); else if (m === 'never') { UI.tacAsk = false; UI.leftDirty = true; note('회전이 벌어져도 묻지 않습니다. 회전 정보 창에서 직접 지휘할 수 있습니다'); } });
+      ${avoidTxt}
+      <div class="row"><button class="btn" data-m="never">앞으로 묻지 않기</button>${free.length ? `<button class="btn warn" data-m="avoid">회전을 피함</button>` : ''}<button class="btn" data-m="auto">자동으로</button><button class="btn pri" data-m="tac">직접 지휘</button></div>`,
+      m => { closeModal();
+        if (m === 'avoid') { let n = 0; for (const a of free) if (SIM.withdraw(G, a, null, true)) n++; note(n ? `${B.nm}: 회전을 피해 ${n}개 군세가 물러납니다` : '물러나지 못했습니다'); UI.leftDirty = UI.rightDirty = true; return; }
+        if (m === 'tac') openTac(B); else if (m === 'never') { UI.tacAsk = false; UI.leftDirty = true; note('회전이 벌어져도 묻지 않습니다. 회전 정보 창에서 직접 지휘할 수 있습니다'); } });
   }
   function openTac(B) {
     if (!tacOK(B)) return;
@@ -571,7 +577,7 @@
   function armyRow(a) {
     const m = menOf(a), sel = inSel(a), S = sideOf(a.side);
     let st = a.inPl >= 0 ? `${G.places[a.inPl].nm} 주둔` : a.bat >= 0 ? (battleOf(a.bat) || {}).nm || '회전 중' : a.st === 'siege' && a.siege >= 0 ? `${G.places[a.siege].nm} 포위` : a.st === 'rout' ? '패주' : a.path ? `행군 → ${where(G.M.vx[a.dest >= 0 ? a.dest : a.v], G.M.vy[a.dest >= 0 ? a.dest : a.v]).replace(' 부근', '')}` : (a.ord === 'entrench' ? '진지 구축 · ' : '대기 · ') + where(a.x, a.y);
-    const bdg = []; if (lockedA(a)) bdg.push('<span class="badge warn">대기 명령</span>'); if (a.passive) bdg.push('<span class="badge">소극</span>'); if (a.waver) bdg.push('<span class="badge warn">흔들림</span>'); if (a.fixed) bdg.push('<span class="badge">고정</span>'); if (a.food <= 0) bdg.push('<span class="badge bad">굶주림</span>');
+    const bdg = []; if (a.bat >= 0 && SIM.trapped(G, a)) bdg.push(`<span class="badge warn" title="${esc(SIM.trapInfo(G, a).why)} 물러날 수 없고, 무너지면 항복합니다">포위됨</span>`); if (lockedA(a)) bdg.push('<span class="badge warn">대기 명령</span>'); if (a.passive) bdg.push('<span class="badge">소극</span>'); if (a.waver) bdg.push('<span class="badge warn">흔들림</span>'); if (a.fixed) bdg.push('<span class="badge">고정</span>'); if (a.food <= 0) bdg.push('<span class="badge bad">굶주림</span>');
     const mc = a.mor >= 60 ? 'var(--ok)' : a.mor >= 35 ? 'var(--warn)' : 'var(--bad)';
     return `<div class="ar ${sel ? 'sel' : ''}" data-a="${a.id}"><div class="mon" style="background:${S.c};color:${S.ink}">${esc(a.mon || '軍')}</div><div class="nm"><b>${esc(a.nm)}${bdg.join('')}</b><small>${esc(st)}</small>${ownView(a.side) ? `<span class="mini"><i style="width:${clamp(a.mor, 0, 100)}%;background:${mc}"></i></span>` : ''}</div><div class="cnt">${ownView(a.side) ? fmtMen(m) : roughMen(m)}</div></div>`;
   }
@@ -736,7 +742,7 @@
     const pl = e.target.closest('[data-pl]'); if (pl) { selectPlace(+pl.dataset.pl); return; }
     const ps = e.target.closest('[data-pers]'); if (ps) { const a = G.A.get(+ps.dataset.pers); if (a && G.sc.persuade) { const r = G.sc.persuade(G, a); note(r.msg, r.ok ? 'event' : 'info'); UI.rightKey = ''; UI.leftDirty = true; renderRight(); } return; }
     const r = e.target.closest('[data-a]'); if (r) { if (e.shiftKey || e.ctrlKey || e.metaKey) toggleArmy(+r.dataset.a); else selectArmy(+r.dataset.a, !isGroup()); return; }
-    const w = e.target.closest('[data-wd]'); if (w) { const B = battleOf(UI.selB); if (B) for (const a of SIM.inBattle(G, B, G.player)) if (cmdOK(a) && a.inPl < 0) SIM.withdraw(G, a); UI.rightKey = ''; renderRight(); return; }
+    const w = e.target.closest('[data-wd]'); if (w) { const B = battleOf(UI.selB); if (B) { const stuck = []; for (const a of SIM.inBattle(G, B, G.player)) if (cmdOK(a) && a.inPl < 0 && !SIM.withdraw(G, a, null, true)) stuck.push(a); if (stuck.length) note(`${stuck.map(a => a.ldr).join(' · ')}: ${SIM.trapInfo(G, stuck[0]).why} 물러날 수 없습니다`); } UI.rightKey = ''; renderRight(); return; }
     const rp = e.target.closest('[data-rep]'); if (rp) showReport(battleOf(+rp.dataset.rep));
     const tb = e.target.closest('[data-tac]'); if (tb) openTac(battleOf(+tb.dataset.tac));
   });
@@ -806,7 +812,7 @@
       <tr><td>Tab</td><td>다음 아군 군세</td><td>Esc</td><td>선택 풀기</td></tr>
       <tr><td>Shift·Ctrl+클릭</td><td>군세 더하기·빼기</td><td>Shift+끌기</td><td>범위 안 군세 모두 고르기</td></tr>
       <tr><td>Ctrl+A</td><td>성 밖의 내 군세 모두 고르기</td><td>같은 곳 다시 클릭</td><td>겹친 깃발·성 차례로 고르기</td></tr></table>
-      <h2>회전</h2><p class="sub2">맞닥뜨린 첫 시간에는 진을 펼칩니다. 처음 두 시간은 철포와 포의 사격이, 그 뒤로는 창·검·기마의 돌격이 승패를 가릅니다. 사기가 무너진 군세는 패주하고, 상대에 기마가 많을수록 추격으로 크게 잃습니다. 패주한 군세에서는 병사들이 흩어져 달아나며(일부만 며칠에 걸쳐 돌아옵니다), 열이틀 안에 세 번 패주하면 군세가 흩어져 사라집니다. 회전 중에 다른 곳을 고르면 그쪽으로 물러나는데, 사흘 안에 거듭 물러날수록 잃는 것이 커지고 세 번째에는 무너집니다.</p>
+      <h2>회전</h2><p class="sub2">맞닥뜨린 첫 시간에는 진을 펼칩니다. 처음 두 시간은 철포와 포의 사격이, 그 뒤로는 창·검·기마의 돌격이 승패를 가릅니다. 사기가 무너진 군세는 패주하고, 상대에 기마가 많을수록 추격으로 크게 잃습니다. 패주한 군세에서는 병사들이 흩어져 달아나며(일부만 며칠에 걸쳐 돌아옵니다), 열이틀 안에 세 번 패주하면 군세가 흩어져 사라집니다. 회전 중에 다른 곳을 고르면 그쪽으로 물러나는데, 사흘 안에 거듭 물러날수록 잃는 것이 커지고 세 번째에는 무너집니다. 회전은 시간 제한 없이 한쪽이 물러나기로 하거나, 무너지거나, 항복할 때까지 이어집니다 (밤에는 칼을 거두고 이튿날 다시 붙습니다). 회전이 벌어지면 <b>회전을 피함</b>으로 진을 펼치기 전에 물러날 수 있습니다. 다만 12km 안의 적에게 사방을 에워싸였거나(150° 넘게 트인 쪽이 없음) 적을 피해 빠져나갈 길이 없으면 <b>포위됨</b>: 회전을 피하거나 물러날 수 없고, 무너지면 군세 전체가 항복합니다.</p>
       <h2>성과 거점</h2><p class="sub2">지키는 군세가 없는 성·마을은 아군이 곁을 지나가기만 해도 넘어옵니다. 아군이 휩쓴 땅에서 구원이 먼 작은 빈 성·마을은 스스로 귀순하기도 합니다 (도읍과 큰 성은 직접 들어가야 합니다). 수비가 있는 성은 에워싸면 성벽이 날마다 무너지고, 100%가 되면 항복하거나 강습으로 쉽게 떨어집니다.</p>
       <h2>회전 직접 지휘</h2><p class="sub2">아군이 낀 회전이 벌어지면 직접 지휘할지 묻습니다 (회전 정보 창의 [직접 지휘]로도 들어갑니다). 전장은 1칸 50m, 한 걸음이 1분인 작은 전선 사령부입니다. 땅마다 주인이 있고 붉은 선이 전선입니다. 노란 구역에 부대를 배치하고 [전투 개시]를 누르십시오.</p><table>
       <tr><td>클릭 · Shift+클릭</td><td>부대 고르기 · 더하기</td><td>Shift+끌기</td><td>범위 고르기</td></tr>
@@ -814,7 +820,7 @@
       <tr><td>L</td><td>선 긋기 모드</td><td>H</td><td>멈춤 (그 자리 지키기)</td></tr>
       <tr><td>Z · Backspace</td><td colspan="3">명령 취소 — 멈춘 사이 방금 내린 명령은 바로 되돌리고, 전령이 가는 중이면 불러들여 하던 일을 계속하게 하며, 그 밖에는 멈추라는 전령을 보냅니다. 편제 창의 [전령 회수]로 군·진 지시도 거둘 수 있습니다</td></tr>
       <tr><td>F</td><td>고른 부대로 화면 옮기기</td><td>Space · 1–4</td><td>멈춤 · 속도 (1·2·4·8배)</td></tr></table>
-      <p class="sub2"><b>편제</b> 창에서 군·진(좌익·우익·기마대·포대)을 골라 <b>방어선</b>(선을 그으면 그 선을 지킴), <b>공세</b>(목표를 찍으면 그쪽으로 밀고 나감), <b>AI에 맡기기</b>를 걸 수 있습니다. 싸움은 기세(조직력)가 먼저 꺾이는 쪽이 물러나는 방식이며, 철포·포는 시야가 트인 곳으로 멀리서 쏩니다. 높은 곳, 숲과 마을은 지키는 쪽을 돕고, 강은 여울로만 제대로 건넙니다. 보급선(아군 쪽 끝)에서 끊긴 부대는 점점 지치다 항복합니다. 해가 지면 요지를 더 많이 쥔 쪽이 이깁니다. 휴대폰에서는 부대를 누른 뒤 땅이나 적을 누르면 명령합니다.</p>
+      <p class="sub2"><b>편제</b> 창에서 군·진(좌익·우익·기마대·포대)을 골라 <b>방어선</b>(선을 그으면 그 선을 지킴), <b>공세</b>(목표를 찍으면 그쪽으로 밀고 나감), <b>AI에 맡기기</b>를 걸 수 있습니다. 싸움은 기세(조직력)가 먼저 꺾이는 쪽이 물러나는 방식이며, 철포·포는 시야가 트인 곳으로 멀리서 쏩니다. 높은 곳, 숲과 마을은 지키는 쪽을 돕고, 강은 여울로만 제대로 건넙니다. 보급선(아군 쪽 끝)에서 끊긴 부대는 점점 지치다 항복합니다. 시간 제한은 없습니다: 한쪽이 [전군 퇴각]하거나, 무너지거나, 항복해야 끝납니다. 적장은 크게 밀리면 물러나고, 세 시간 넘게 아무도 싸우지 않으면 약한 쪽이 먼저 진을 거둡니다. 밤에는 화면이 어두워지고 사격이 가까이서만 반쯤 맞습니다. 전역 지도에서 포위된 편은 물러날 수 없어 끝까지 싸우거나 항복합니다. 휴대폰에서는 부대를 누른 뒤 땅이나 적을 누르면 명령합니다.</p>
       <h2>총대장과 전령</h2><p class="sub2">플레이어는 총대장 본진에 있습니다. 금빛 점선 원(통솔이 높을수록 넓다) 안의 부대에는 명이 곧바로 닿고, 밖의 부대에는 <b>令</b> 전령이 달려가 거리만큼 늦게 닿습니다 (지략이 높으면 조금 빠름, 동요·공포에 빠진 부대는 더 늦음). 본진 말을 옮겨 지휘 자리를 바꿀 수 있습니다. 본진이 무너지면 전군이 흔들리고 명령이 크게 늦어집니다.</p>
       <h2>병종</h2><p class="sub2"><b>기마</b>: 세 걸음 넘게 달려 들어가면 돌격 (사격대·포대에 특히 세고, 맞은 적은 기세가 꺾임). 숲·늪·마을에서는 돌격이 안 되고, 물러나는 적을 쫓아 크게 친다. <b>창</b>: 멈춰서 정면을 지키는 창대는 창벽으로 기마 돌격을 막고 되받아친다. <b>철포·소총</b>: 한동안 쏘지 않고 아껴 둔 첫 일제 사격이 세다. 근접에는 약하다. <b>활</b>: 아군 머리 위로 넘겨 쏜다. <b>포</b>: 옮긴 뒤 자리를 잡는 데 몇 분 걸리고, 가까운 적에게는 산탄. 근접에 짓밟힌다. <b>검대·사족</b>: 처음 부딪칠 때 발도 돌격이 세다.</p>
       <h2>방향·측면·포위</h2><p class="sub2">부대 말 바깥의 작은 삼각이 바라보는 쪽입니다. 옆(60–120°)에서 치면 1.25배, 뒤에서 치면 1.5배이고, 맞는 쪽은 되받아치지 못하고 마음이 크게 흔들립니다. 옆구리를 계속 맞으면 천천히 돌아섭니다. 사방 여덟 방향 중 일곱이 적·험지로 막히면 <b>포위</b>(붉은 고리): 기세가 돌아오지 않고, 버티다 항복하기도 합니다.</p>
