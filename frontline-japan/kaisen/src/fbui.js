@@ -43,6 +43,7 @@ const TACUI = (() => {
     for (const f of S.G.forms) if (f.kind === 'army' && f.aid != null && !S.aIdx.has(f.aid)) S.aIdx.set(f.aid, per[f.side]++);
     for (const u of S.G.units) if (!S.aIdx.has(u.aid)) S.aIdx.set(u.aid, per[u.side]++);
     S.base = bake(Bt);
+    buildWorks();
     S.ownCv = document.createElement('canvas'); S.ownCv.width = S.M.gw; S.ownCv.height = S.M.gh; S.ownCtx = S.ownCv.getContext('2d'); S.ownIm = S.ownCtx.createImageData(S.M.gw, S.M.gh);
     $('tac').hidden = false; $('tEnd').hidden = true; $('tLog').innerHTML = ''; $('tTip').hidden = true;
     $('tNm').textContent = B.nm;
@@ -236,6 +237,44 @@ const TACUI = (() => {
   }
 
   /* ---------------- 그리기 ---------------- */
+  // 진지 칸: 흙빛으로 칠하고, 바깥 테두리에 목책(토루면 두 겹, 진성이면 해자까지)
+  function buildWorks() {
+    const G = S.G, M = S.M; S.works = null; if (!G.fortS) return;
+    const segs = []; let any = false;
+    for (let y = 0; y < M.gh; y++) for (let x = 0; x < M.gw; x++) {
+      const i = y * M.gw + x, s = G.fortS[i]; if (!s) continue; any = true;
+      const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (const [dx, dy] of nb) {
+        const xx = x + dx, yy = y + dy, j = yy * M.gw + xx;
+        if (xx >= 0 && yy >= 0 && xx < M.gw && yy < M.gh && G.fortS[j] === s) continue;
+        const cs = M.cs, x0 = x * cs, y0 = y * cs;
+        const seg = dx === 1 ? [x0 + cs, y0, x0 + cs, y0 + cs] : dx === -1 ? [x0, y0, x0, y0 + cs] : dy === 1 ? [x0, y0 + cs, x0 + cs, y0 + cs] : [x0, y0, x0 + cs, y0];
+        segs.push({ p: seg, n: [dx, dy], s, k: G.fortK[i] });
+      }
+    }
+    if (!any) return;
+    const cv = document.createElement('canvas'); cv.width = M.gw; cv.height = M.gh; const cx = cv.getContext('2d'), im = cx.createImageData(M.gw, M.gh);
+    for (let i = 0; i < M.N; i++) if (G.fortS[i]) { const k = i * 4; im.data[k] = 132; im.data[k + 1] = 96; im.data[k + 2] = 54; im.data[k + 3] = Math.round(60 + 70 * G.fortK[i]); }
+    cx.putImageData(im, 0, 0);
+    S.works = { cv, segs };
+  }
+  function drawWorks(c) {
+    const W = S.works; if (!W) return; const V = S.V, M = S.M;
+    c.save(); c.imageSmoothingEnabled = false; c.drawImage(W.cv, V.ox, V.oy, M.gw * M.cs * V.s, M.gh * M.cs * V.s); c.imageSmoothingEnabled = true;
+    c.lineCap = 'butt';
+    for (const sg of W.segs) {
+      const [x1, y1] = toS(sg.p[0], sg.p[1]), [x2, y2] = toS(sg.p[2], sg.p[3]), nx = sg.n[0], ny = sg.n[1];
+      if (sg.k >= 0.9) { c.strokeStyle = 'rgba(70,110,140,.75)'; c.lineWidth = Math.max(2, V.s * 0.5); c.beginPath(); c.moveTo(x1 + nx * V.s * 0.9, y1 + ny * V.s * 0.9); c.lineTo(x2 + nx * V.s * 0.9, y2 + ny * V.s * 0.9); c.stroke(); } // 해자
+      if (sg.k >= 0.6) { c.strokeStyle = 'rgba(96,66,34,.85)'; c.lineWidth = Math.max(2.2, V.s * 0.55); c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); } // 토루
+      // 목책: 테두리를 따라 박은 말뚝
+      c.strokeStyle = '#3c2a16'; c.lineWidth = Math.max(1, V.s * 0.18);
+      const L = hyp(x2 - x1, y2 - y1), n = Math.max(1, Math.round(L / 5));
+      c.beginPath(); for (let k = 0; k <= n; k++) { const t = k / n, x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t; c.moveTo(x, y); c.lineTo(x + nx * V.s * 0.55 + ny * 0.8, y + ny * V.s * 0.55 - nx * 0.8); } c.stroke();
+      c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+    }
+    c.restore();
+  }
+
   function rebuildOwn() {
     const G = S.G, M = S.M, d = S.ownIm.data; const c1 = hexRgb(S.o.col(1)), c2 = hexRgb(S.o.col(2));
     for (let i = 0; i < M.N; i++) { const o = G.own[i], k = i * 4; if (!o || !M.land[i]) { d[k + 3] = 0; continue; } const c = o === 1 ? c1 : c2; d[k] = c[0]; d[k + 1] = c[1]; d[k + 2] = c[2]; d[k + 3] = 38; }
@@ -286,6 +325,7 @@ const TACUI = (() => {
       c.strokeStyle = 'rgba(250,244,230,.85)'; c.lineWidth = clamp(V.s * 0.9, 3.5, 7); c.stroke();
       c.strokeStyle = '#b5281e'; c.lineWidth = clamp(V.s * 0.45, 1.8, 3.4); c.stroke();
     }
+    drawWorks(c);
     drawObjectives(c, now);
     drawDirectives(c);
     // 편제 테두리 (고른 부대의 진·군)
@@ -715,8 +755,15 @@ const TACUI = (() => {
   }
   function renderStrat() {
     if (!S) return; const el = $('tStrat'); if (!el) return;
+    el.classList.toggle('dep', S.Bt.phase === 'deploy'); // 배치 안내 띠와 겹치지 않게
     const ks = S.Bt.phase === 'deploy' ? ['ambush', 'rally', 'discord'] : ['rally', 'discord', 'ambush'];
-    el.innerHTML = `<span class="ts-h">計略</span>` + ks.map(k => { const D = TAC.STRAT[k], st = stratState(k); return `<button class="ts-b${st.ok ? '' : ' off'}${S.mode && S.mode.kind === 'discord' && k === 'discord' ? ' on' : ''}" data-st="${k}" title="${esc(D.nm)} — ${esc(D.d)}${st.why ? '\n' + esc(st.why) : ''}"><em>${D.kj}</em>${esc(D.nm)}<small>${st.n}</small></button>`; }).join('');
+    el.innerHTML = `<span class="ts-h">計略</span>` + ks.map(k => { const D = TAC.STRAT[k], st = stratState(k); return `<button class="ts-b${st.ok ? '' : ' off'}${S.mode && S.mode.kind === 'discord' && k === 'discord' ? ' on' : ''}" data-st="${k}" title="${esc(D.nm)} — ${esc(D.d)}${st.why ? '\n' + esc(st.why) : ''}"><em>${D.kj}</em>${esc(D.nm)}<small>${st.n}</small></button>`; }).join('') + intelChip();
+  }
+  // 적정: 척후가 읽은 적 총대장의 작전 (읽지 못했으면 ?)
+  function intelChip() {
+    const I = FL.PLAN.intel(S.Bt); if (!I) return '';
+    const it = S.Bt.intel && S.Bt.intel.t, m = S.Bt.hour0 * 60 + (it || 0), t = it ? ` (${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')} 보고)` : ' (배치 때 척후 보고)';
+    return `<span class="ts-h ts-h2">敵情</span><span class="ts-b ts-i${I.kj === '?' ? ' off' : ''}" title="${esc(I.nm)} — ${esc(I.d)}${esc(t)}"><em>${I.kj}</em>${esc(I.nm)}</span>`;
   }
   function stratClick(k) {
     const st = stratState(k);
@@ -769,7 +816,7 @@ const TACUI = (() => {
     }
     if (us.length === 1 && !sf) {
       const u = us[0], T = UT[u.type], men = u.men0 * Math.max(0, u.hp) / 100, own = u.side === S.Bt.ps;
-      const g = S.M.grid[S.M.cell(u.x, u.y)]; const tn = FL.TERR[g & 7].nm + ((g & 8) ? ' · 길' : '') + ((g & 32) ? ' · 강' : '');
+      const g = S.M.grid[S.M.cell(u.x, u.y)]; const fc = S.M.cell(u.x, u.y), fk = S.G.fortS && S.G.fortS[fc] ? S.G.fortK[fc] : 0; const tn = FL.TERR[g & 7].nm + ((g & 8) ? ' · 길' : '') + ((g & 32) ? ' · 강' : '') + (fk ? ` · ${S.G.fortS[fc] === u.side ? '' : '적 '}${SIM.ENT[SIM.entStage(fk)].nm}` : '');
       const hm = Math.round(S.G.hgt[S.M.cell(u.x, u.y)]);
       const f = S.G.F.get(u.f), a = f && S.G.F.get(f.par);
       el.innerHTML = `<div class="ti-h">${ctrIcon(u)}<div><b>${esc(u.nm)}</b>${u.gen ? ' <span class="tg">본진</span>' : ''}<small>${esc(a ? a.nm : u.anm)} · ${esc(f ? f.nm : '')}</small></div></div>

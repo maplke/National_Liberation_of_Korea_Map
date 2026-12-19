@@ -29,7 +29,7 @@ scen = '\n'.join((SRC / f).read_text(encoding='utf-8') for f in ('scen_honnoji.j
 
 def fl_bundle():
     """회전 전장: 「전선 사령부」 엔진·AI·작전 지시 (src/fl) 를 FL 하나로 묶는다. 전역 엔진은 CSIM 으로 받는다"""
-    body = '\n'.join((SRC / 'fl' / f).read_text(encoding='utf-8') for f in ('engine.js', 'ai.js', 'ops.js', 'tac.js', 'battle.js'))
+    body = '\n'.join((SRC / 'fl' / f).read_text(encoding='utf-8') for f in ('engine.js', 'ai.js', 'ops.js', 'tac.js', 'plan.js', 'battle.js'))
     return '/* ===== fl (전선 사령부 엔진 · 회전) ===== */\nconst FL = ((CSIM) => {\n' + body + '\nreturn BAT;\n})(SIM);'
 
 

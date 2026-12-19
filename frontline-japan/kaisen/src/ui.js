@@ -103,12 +103,7 @@
   }
   const seen = a => !G.player || a.side === G.player || (UI.vis && UI.vis.has(a.id));
   const posOf = a => { const f = UI.frac; if (a.px == null || hyp(a.px - a.x, a.py - a.y) > 30) return [a.x, a.y]; return [a.px + (a.x - a.px) * f, a.py + (a.y - a.py) * f]; };
-  function pathHours(a) {
-    if (!a.path || !a.path.length) return 0;
-    let h = 0, u = a.v;
-    for (let i = 0; i < a.path.length; i++) { const v = a.path[i], k = SIM.edgeK(G, u, v); if (k < 0) break; let e = SIM.edgeH(G, k, u); if (i === 0 && a.prog > 0) e *= clamp(1 - a.prog / G.adj.len[k], 0, 1); h += e; u = v; }
-    return h * 2.4 / Math.max(0.5, SIM.speedOf(G, a));
-  }
+  const pathHours = a => SIM.pathHours(G, a); // 길·지형·행렬·나루를 따진 행군 시간
   function etaTxt(h, fm) { if (h < 0.5) return '곧 닿음'; const per = fm ? 16 : 12; if (h <= per) return `행군 ${Math.round(h)}시간`; return `행군 ${Math.round(h)}시간 · 약 ${Math.ceil(h / per)}일`; }
 
   /* ---------------- 그리기: 위층 ---------------- */
@@ -117,7 +112,10 @@
     if (!G) return;
     UI.hits = [];
     const rel = REL(), now = performance.now();
+    drawRoadKinds(c, rel);
     drawCities(c, rel);
+    drawSupply(c, rel);
+    drawWorks(c, rel);
     // 행군로
     const sel = selArmy();
     for (const a of G.armies) {
@@ -154,7 +152,113 @@
       UI.hits.push({ t: 'battle', id: B.id, x: sx, y: sy, r: 16 });
     }
     drawArmies(c, rel, now, sel);
+    drawHunger(c);
     if (UI.box) { const B = UI.box; c.fillStyle = 'rgba(211,163,74,.12)'; c.strokeStyle = '#d3a34a'; c.lineWidth = 1.5; c.setLineDash([6, 4]); c.fillRect(Math.min(B.x0, B.x1), Math.min(B.y0, B.y1), Math.abs(B.x1 - B.x0), Math.abs(B.y1 - B.y0)); c.strokeRect(Math.min(B.x0, B.x1), Math.min(B.y0, B.y1), Math.abs(B.x1 - B.x0), Math.abs(B.y1 - B.y0)); c.setLineDash([]); }
+  }
+  /* ---------------- 진지 ---------------- */
+  // 목책: 반원 말뚝 · 토루: 두 겹 · 진성: 네모난 흙담과 해자
+  function entGlyph(c, st, al) {
+    c.save(); c.globalAlpha *= al;
+    if (st >= 3) { c.strokeStyle = 'rgba(60,96,124,.8)'; c.lineWidth = 2; c.strokeRect(-15, -3, 30, 15); c.strokeStyle = 'rgba(96,66,34,.95)'; c.lineWidth = 3; c.strokeRect(-12, -1, 24, 11); }
+    else {
+      c.strokeStyle = 'rgba(90,62,34,.95)'; c.lineWidth = st >= 2 ? 3.2 : 2.2; c.beginPath(); c.arc(0, 6, 12, Math.PI * 1.05, Math.PI * 1.95); c.stroke();
+      if (st >= 2) { c.lineWidth = 1.6; c.beginPath(); c.arc(0, 6, 15.5, Math.PI * 1.08, Math.PI * 1.92); c.stroke(); }
+    }
+    c.strokeStyle = '#3c2a16'; c.lineWidth = 1.2; c.beginPath();
+    for (let k = 0; k <= 6; k++) { const an = Math.PI * (1.08 + k * 0.14), r = st >= 3 ? 0 : 12; if (st >= 3) { const x = -12 + k * 4; c.moveTo(x, -1); c.lineTo(x, -5); } else { const x = Math.cos(an) * r, y = 6 + Math.sin(an) * r; c.moveTo(x, y); c.lineTo(x * 1.25, 6 + (y - 6) * 1.25); } }
+    c.stroke(); c.restore();
+  }
+  function drawWorks(c, rel) {
+    if (!G.works || !G.works.length) return;
+    for (const w of G.works) {
+      if (G.player && w.side !== G.player && !visibleXY(w.x, w.y)) continue;
+      if (G.armies.some(a => !a.dead && a.inPl < 0 && hyp(a.x - w.x, a.y - w.y) < 2.5)) continue; // 들어가 있으면 군세 쪽에 그린다
+      const [x, y] = toS(w.x, w.y); if (x < -30 || y < -30 || x > V.w + 30 || y > V.h + 30) continue;
+      const st = SIM.entStage(w.lvl);
+      c.save(); c.translate(x, y); entGlyph(c, st, 0.75); c.restore();
+      if (rel > 2.4) { c.font = `600 10.5px 'IBM Plex Sans KR', sans-serif`; c.textAlign = 'center'; c.textBaseline = 'top'; halo(c, `버려진 ${SIM.ENT[st].nm}`, x, y + 12, '#5a3e22', 2.5); }
+      UI.hits.push({ t: 'work', id: w.id, x, y: y + 4, r: 12 });
+    }
+  }
+
+  /* ---------------- 보급선 보기 ---------------- */
+  function supSide() { return G.player || (selArmy() || {}).side || 1; }
+  function toggleSup() { UI.supOv = !UI.supOv; $('bSup').classList.toggle('on', UI.supOv); supLegend(); }
+  function supPaths(side) {
+    const R = G.supR && G.supR[side]; if (!R) return null;
+    if (UI.supC && UI.supC.G === G && UI.supC.t === R.t && UI.supC.side === side) return UI.supC;
+    const A = G.adj, M = G.M, bk = [new Path2D(), new Path2D(), new Path2D()], cut = new Path2D();
+    for (let u = 0; u < M.nv; u++) for (let k = A.st[u]; k < A.st[u + 1]; k++) {
+      const v = A.to[k]; if (v < u) continue;
+      const du = R.dist[u], dv = R.dist[v];
+      if (du <= 55 && dv <= 55) { const left = 55 - Math.max(du, dv), b = left > 28 ? 0 : left > 10 ? 1 : 2; bk[b].moveTo(M.vx[u], M.vy[u]); bk[b].lineTo(M.vx[v], M.vy[v]); }
+      else if (R.dist0[u] <= 55 && R.dist0[v] <= 55) { cut.moveTo(M.vx[u], M.vy[u]); cut.lineTo(M.vx[v], M.vy[v]); }
+    }
+    UI.supC = { G, t: R.t, side, bk, cut }; return UI.supC;
+  }
+  // 산길·고개: 확대하면 길 위에 덧그린다 (행군이 느리고 큰 군세가 막히는 곳). 고개 마루에는 峠
+  function roadKinds() {
+    if (UI.rkC && UI.rkC.G === G) return UI.rkC;
+    const A = G.adj, M = G.M, hill = new Path2D(), pass = new Path2D(), tops = [];
+    for (let u = 0; u < M.nv; u++) for (let k = A.st[u]; k < A.st[u + 1]; k++) {
+      const v = A.to[k]; if (v < u || A.cls[k] > 2 || !A.ter[k]) continue;
+      const P = A.ter[k] === 2 ? pass : hill; P.moveTo(M.vx[u], M.vy[u]); P.lineTo(M.vx[v], M.vy[v]);
+    }
+    for (let u = 0; u < M.nv; u++) {
+      let n = 0, top = true; for (let k = A.st[u]; k < A.st[u + 1]; k++) { if (A.cls[k] > 2) continue; if (A.ter[k] === 2) n++; if (M.ve[A.to[k]] > M.ve[u]) top = false; }
+      if (n >= 2 && top && M.ve[u] >= 500 && !tops.some(t => hyp(t[0] - M.vx[u], t[1] - M.vy[u]) < 12)) tops.push([M.vx[u], M.vy[u], M.ve[u]]);
+    }
+    return (UI.rkC = { G, hill, pass, tops });
+  }
+  function drawRoadKinds(c, rel) {
+    if (rel < 3.5) return; const R = roadKinds(), al = clamp((rel - 3.5) / 2, 0, 1);
+    c.save(); c.setTransform(V.dpr * V.s, 0, 0, V.dpr * V.s, V.dpr * V.ox, V.dpr * V.oy); c.globalAlpha = 0.85 * al; c.lineCap = 'butt';
+    c.strokeStyle = '#8a5a2a'; c.lineWidth = 1.6 / V.s; c.setLineDash([2 / V.s, 3 / V.s]); c.stroke(R.hill);
+    c.strokeStyle = '#8f2a1a'; c.lineWidth = 2.4 / V.s; c.setLineDash([4 / V.s, 2.5 / V.s]); c.stroke(R.pass);
+    c.restore();
+    if (rel < 6) return;
+    c.save(); c.font = `700 11px 'Shippori Mincho', serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (const [x, y, z] of R.tops) { const [sx, sy] = toS(x, y); if (sx < -20 || sy < -20 || sx > V.w + 20 || sy > V.h + 20) continue; halo(c, '峠', sx, sy - 9, '#8f2a1a', 3); if (rel >= 9) { c.font = `600 9.5px 'IBM Plex Mono', monospace`; halo(c, z + 'm', sx, sy + 9, '#6b3a22', 2.5); c.font = `700 11px 'Shippori Mincho', serif`; } }
+    c.restore();
+  }
+  function drawSupply(c, rel) {
+    if (!UI.supOv) return; const side = supSide(), P = supPaths(side); if (!P) return;
+    c.save(); c.setTransform(V.dpr * V.s, 0, 0, V.dpr * V.s, V.dpr * V.ox, V.dpr * V.oy);
+    const lw = px => px / V.s; c.lineCap = 'round'; c.lineJoin = 'round';
+    const cols = ['rgba(46,128,62,.9)', 'rgba(118,150,52,.85)', 'rgba(196,150,44,.85)'];
+    for (let b = 2; b >= 0; b--) { c.strokeStyle = 'rgba(246,240,222,.7)'; c.lineWidth = lw(8 - b); c.stroke(P.bk[b]); c.strokeStyle = cols[b]; c.lineWidth = lw(5 - b * 0.8); c.stroke(P.bk[b]); }
+    c.setLineDash([lw(7), lw(5)]); c.strokeStyle = 'rgba(178,44,32,.9)'; c.lineWidth = lw(3); c.stroke(P.cut); c.setLineDash([]);
+    c.restore();
+    // 보급 거점
+    for (const p of G.places) {
+      if (p.side !== side || !SIM.SUP_R[p.kind]) continue;
+      const [x, y] = toS(p.x, p.y); if (x < -30 || y < -30 || x > V.w + 30 || y > V.h + 30) continue;
+      c.save(); c.translate(x + 14, y - 14);
+      c.fillStyle = p.sg ? '#7b2a20' : '#2e6b3a'; c.strokeStyle = '#f6f0de'; c.lineWidth = 1.5; c.beginPath(); c.arc(0, 0, 8.5, 0, 6.283); c.fill(); c.stroke();
+      c.fillStyle = '#f6f0de'; c.font = `800 10px ${MINCHO}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('糧', 0, 0.5);
+      if (p.sg) { c.strokeStyle = '#f6f0de'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-6, -6); c.lineTo(6, 6); c.stroke(); }
+      if (rel > 2.2) { c.font = `600 10.5px 'IBM Plex Sans KR', sans-serif`; c.textAlign = 'left'; halo(c, p.sg ? '포위됨' : `${SIM.SUP_R[p.kind]}km`, 11, 1, p.sg ? '#7b2a20' : '#2e6b3a', 2.5); }
+      c.restore();
+    }
+  }
+  // 보급선 밖의 아군: 깃발 옆에 남은 병량
+  function drawHunger(c) {
+    const side = G.player; if (!side) return;
+    for (const a of G.armies) {
+      if (a.dead || a.side !== side || a.inPl >= 0 || a.fedY !== false) continue;
+      const [x0, y0] = posOf(a), [x, y] = toS(x0, y0); if (x < -30 || y < -30 || x > V.w + 30 || y > V.h + 30) continue;
+      const t = a.food <= 0 ? '糧 0' : `糧 ${Math.floor(a.food)}`;
+      c.font = `700 10.5px 'IBM Plex Sans KR', sans-serif`; const w = c.measureText(t).width + 10;
+      c.fillStyle = a.food <= 3 ? '#9b2c20' : '#a8671e'; rr(c, x - w - 9, y - 6, w, 15, 4); c.fill();
+      c.fillStyle = '#fbf3e0'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x - w / 2 - 9, y + 1.5);
+    }
+  }
+  function supLegend() {
+    const el = $('supLg'); if (!UI.supOv || !G) { el.hidden = true; return; }
+    const side = supSide(), out = G.armies.filter(a => !a.dead && a.side === side && a.inPl < 0 && a.fedY === false);
+    const sg = G.places.filter(p => p.side === side && p.sg).length;
+    el.innerHTML = `<span><b>${esc(sideOf(side).nm)} 보급선</b></span><span><i style="border-color:#2e803e"></i>넉넉</span><span><i style="border-color:#c4962c"></i>끝자락</span><span><i style="border-color:#b22c20;border-top-style:dashed"></i>적에게 끊긴 길</span><span>糧 보급 거점 (성 55 · 항구 40 · 마을 35 · 보루 30km)</span><span>보급선 밖 군세 <b>${out.length}</b>${sg ? ` · 포위된 성 <b>${sg}</b>` : ''}</span>`;
+    el.hidden = false;
   }
   function halo(c, txt, x, y, fill, w) { c.lineWidth = w || 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(246,240,222,.92)'; c.strokeText(txt, x, y); c.fillStyle = fill; c.fillText(txt, x, y); }
   function pill(c, x, y, txt, bg, fg) {
@@ -250,7 +354,7 @@
       c.save(); c.translate(sx, sy);
       if (a.st === 'rout') { c.globalAlpha = 0.72; c.rotate(-0.32); }
       if (anyBat) { const pu = 0.5 + 0.5 * Math.sin(now / 200 + a.id); c.fillStyle = `rgba(200,50,30,${0.22 + 0.2 * pu})`; c.beginPath(); c.ellipse(0, 0, 14, 6, 0, 0, 6.283); c.fill(); }
-      if (a.ent > 0.3 && a.bat < 0 && a.st !== 'march') { c.strokeStyle = 'rgba(90,62,34,.9)'; c.lineWidth = 2.4; c.beginPath(); c.arc(0, 6, 12, Math.PI * 1.08, Math.PI * 1.92); c.stroke(); }
+      if (a.ent >= 0.3 && a.st !== 'march') entGlyph(c, SIM.entStage(a.ent), 1);
       if (isSel) { c.strokeStyle = '#d3a34a'; c.lineWidth = 2.5; c.beginPath(); c.ellipse(0, 1, 13, 5.5, 0, 0, 6.283); c.stroke(); }
       // 땅 위의 점과 깃대
       c.fillStyle = 'rgba(30,24,16,.35)'; c.beginPath(); c.ellipse(0, 1, 6, 2.4, 0, 0, 6.283); c.fill();
@@ -299,6 +403,7 @@
     if (h && h.t === 'army') { const b = G.A.get(h.id); return { v: b.v, army: b }; }
     if (h && h.t === 'place') { const p = G.places[h.id]; return { v: p.v, place: p }; }
     if (h && h.t === 'battle') { const B = battleOf(h.id); return { v: B.v, battle: B }; }
+    if (h && h.t === 'work') { const w = G.works.find(w => w.id === h.id); if (w) return { v: w.v, work: w }; }
     const [wx, wy] = toW(sx, sy); const v = G.M.nearV(wx, wy, Math.max(4, 30 / V.s + 2)); return v >= 0 ? { v } : null;
   }
   // 명령 되돌리기: 시간이 흐르기 전에는 이 순간 처음 명령을 받기 전 상태로 돌아간다
@@ -345,7 +450,7 @@
     const a = selArmy(); if (!a || UI.mode !== 'move' || !cmdOK(a)) { UI.preview = null; return; }
     const T = targetVertex(sx, sy); if (!T) { UI.preview = null; return; }
     if (UI.preview && UI.preview.v === T.v) return;
-    const r = SIM.dij(G, SIM.srcOf(G, a), { side: a.side, stop: T.v });
+    const r = SIM.dij(G, SIM.srcOf(G, a), { side: a.side, stop: T.v, men: SIM.menOf(a) });
     if (!isFinite(r.dist[T.v])) { UI.preview = { v: T.v, pts: [], label: '' }; return; }
     const pts = SIM.trace(r.prev, T.v); const hrs = r.dist[T.v] * 2.4 / Math.max(0.5, SIM.speedOf(G, a));
     const lab = T.army && T.army.side !== a.side ? '공격 · ' : T.place && T.place.side !== a.side && T.place.kind === 'castle' ? '포위 · ' : T.place && T.place.side === a.side && T.place.kind === 'castle' ? '입성 · ' : '';
@@ -356,7 +461,7 @@
     { k: 'fm', nm: '강행군', key: 'F', ok: a => a.bat < 0 && a.inPl < 0, on: a => a.fm, run: (a, on) => { a.fm = on; return on ? '강행군 (빠르지만 지칩니다)' : '보통 행군'; } },
     { k: 'cancel', nm: '명령 취소', key: 'Z', ok: a => a.bat < 0 && a.st !== 'rout' && (canUndo(a) || hasOrder(a)), nosnap: true, run: a => cancelOrder(a) },
     { k: 'stop', nm: '정지', key: 'S', ok: a => a.bat < 0 && a.st !== 'rout' && !!a.path, run: a => { SIM.stop(G, a); return '멈춥니다'; } },
-    { k: 'ent', nm: '진지 구축', key: 'E', ok: a => a.bat < 0 && a.inPl < 0 && a.st !== 'rout' && a.st !== 'siege', on: a => a.ord === 'entrench', run: a => { SIM.stop(G, a); a.ord = 'entrench'; return '진지를 쌓습니다'; } },
+    { k: 'ent', nm: '진지 구축', key: 'E', ok: a => a.bat < 0 && a.inPl < 0 && a.st !== 'rout' && a.st !== 'siege', on: a => a.ord === 'entrench', run: a => { SIM.stop(G, a); a.ord = 'entrench'; const h = Math.ceil((1 - a.ent) / SIM.entRate(a, null)); return `진지를 쌓습니다 — 목책 → 토루·해자 → 진성 (다 쌓기까지 낮으로 약 ${h}시간)`; } },
     { k: 'enter', nm: '입성', key: 'I', ok: a => a.inPl < 0 && a.bat < 0 && a.st !== 'rout', run: a => {
       const ps = G.places.filter(p => p.side === a.side && (p.kind === 'castle' || p.kind === 'fort'));
       const here = ps.find(p => hyp(p.x - a.x, p.y - a.y) < 3.5); if (here) { SIM.enterPlace(G, a, here); return `${here.nm}에 들어갑니다`; }
@@ -569,6 +674,7 @@
     const cal = [SIM.eraOf(G.sc, G.t), SIM.lunarTxt(G.sc, G.t)].filter(Boolean).join(' ');
     $('hTod').textContent = `${tod(h)}${cal ? ' · ' + cal : ''} · ${Math.floor(G.t / 24) + 1}일째 / ${G.sc.days}일`;
     $('hTod').title = cal ? `양력 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 = ${cal}` : '';
+    if (UI.supOv && UI.supLgT !== G.t) { UI.supLgT = G.t; supLegend(); }
     $('wills').innerHTML = [1, 2].map(s => { const S = G.sides[s], sd = sideOf(s), w = Math.round(S.will); return `<div class="wl"><span style="color:${s === G.player ? 'var(--ink)' : ''}">${esc(sd.nm)}</span><span class="bar" title="전의 ${w} · 승점 ${SIM.vpOf(G, s)}"><i style="width:${clamp(w, 0, 130) / 1.3}%;background:${sd.c};filter:brightness(1.5)"></i></span><b>${w}</b></div>`; }).join('');
   }
 
@@ -649,6 +755,61 @@
   }
   function deselect() { UI.sel = 0; UI.multi = new Set(); UI.selP = -1; UI.selB = 0; UI.mode = null; UI.preview = null; UI.rightDirty = UI.leftDirty = true; renderRight(); }
   function meter(lb, v, max, txt, c) { return `<div class="meter"><span>${lb}</span><span class="bar"><i style="width:${clamp(v / max * 100, 0, 100)}%;background:${c}"></i></span><b>${txt}</b></div>`; }
+  // 보급 형편 (고른 군세)
+  function supOf(a) { const k = `${a.id}:${G.t}:${a.v}:${a.inPl}:${a.fm}`; if (UI.supK !== k) { UI.supK = k; UI.supV = SIM.supInfo(G, a); } return UI.supV; }
+  // 행군: 지금 길, 행렬 길이, 실제 속도
+  function marchRow(a) {
+    const I = SIM.marchInfo(G, a); if (!I) return `<dt>행군 속도</dt><dd>${SIM.speedOf(G, a).toFixed(1)} km/h</dd>`;
+    const R = I.road, day = I.kmh * (a.fm ? 16 : 12);
+    let h = `<dt>행군</dt><dd>${a.path ? '지금' : '곁의 길'} <b>${esc(R.nm)}</b> · ${I.kmh.toFixed(1)} km/h <small class="sub2">(하루 약 ${Math.round(day)}km${a.fm ? ', 강행군' : ''})</small></dd>`;
+    if (R.dens) h += `<dt>행렬</dt><dd>${I.col.toFixed(1)}km${I.jam ? ` <small class="sub2">(앞선 아군 ${fmtMen(I.jam)}명에 막힘)</small>` : ''} · ${I.colF < 0.999 ? `<span style="color:${I.colF < 0.7 ? 'var(--warn)' : 'inherit'}">속도 −${Math.round(100 * (1 - I.colF))}%</span>` : '막힘 없음'} <small class="sub2">(이 길은 ${fmtMen(I.free)}명까지 막힘 없음)</small></dd>`;
+    else h += `<dt>건너기</dt><dd>배로 나눠 건넘 — 약 ${Math.round(I.men / R.ferry + (R === SIM.ROADS.w ? 10 : 1))}시간</dd>`;
+    return h;
+  }
+  function supBlock(a) {
+    const I = supOf(a), d1 = n => (n >= 0 ? '+' : '−') + Math.abs(n).toFixed(1);
+    let st, rows = '';
+    if (I.kind === 'store') st = `<span style="color:var(--ok)">성안 창고</span>`;
+    else if (I.kind === 'sieged') st = `<span style="color:var(--bad)">포위되어 끊김</span>`;
+    else if (I.kind === 'line') st = I.fed ? `<span style="color:var(--ok)">보급선 안${I.share < 0.999 ? ' (일부만 닿음)' : ''}</span>` : `<span style="color:var(--warn)">보급선 안 · 수송 모자람</span>`;
+    else if (I.kind === 'cut') st = `<span style="color:var(--bad)">적에게 끊김</span>`;
+    else st = `<span style="color:var(--warn)">보급선 밖 (거점에서 멂)</span>`;
+    if (I.kind === 'line' && I.src) rows += `<dt>보급 거점</dt><dd>${esc(I.src.nm)} · 길로 ${Math.round(I.km)}km <small class="sub2">(${Math.round(I.left)}km 더 나아가도 닿음)</small></dd>`;
+    if (I.kind === 'store' || I.kind === 'sieged') rows += `<dt>성 병량</dt><dd>${I.src.food != null ? Math.round(I.src.food) + '일치' : '—'}</dd>`;
+    const men = SIM.menOf(a);
+    rows += `<dt>하루 소요</dt><dd>${fmtMen(Math.round(men * SIM.RATION * (a.fm ? 1.4 : 1)))}석 <small class="sub2">(${fmtMen(men)}명 × 5합${a.fm ? ' × 강행군 1.4' : ''})</small></dd>`;
+    if (I.kind === 'line' && I.line) {
+      const L = I.line, cap = Math.round(L.cap / 100) * 100;
+      rows += `<dt>수송력</dt><dd>${fmtMen(cap)}명분/일 <small class="sub2">(${esc(L.src.nm)} ${fmtMen(L.srcCap)}명분 · 거리 −${Math.round(50 * clamp(L.km / SIM.SUP_R[L.src.kind], 0, 1))}%${L.bot < 1 ? ` · ${esc(L.bnm)} ×${L.bot}` : ''})</small></dd>`;
+      if (L.dem > men + 1) rows += `<dt>나눠 먹음</dt><dd>${esc(L.src.nm)}에 기대는 군세 ${fmtMen(L.dem)}명${L.dem > L.srcCap ? ` <b style="color:var(--warn)">— 감당 ${fmtMen(L.srcCap)}명을 넘음</b>` : ''}</dd>`;
+      rows += `<dt>하루 병량</dt><dd>쓰는 것 −${I.use.toFixed(1)} · 보급 +${(5 * I.share).toFixed(1)}${I.share < 0.999 ? ` (${Math.round(100 * I.share)}%) · 현지 조달 +${(I.forage * (1 - I.share)).toFixed(2)}` : ''} = <b style="color:${I.net < 0 ? 'var(--bad)' : 'var(--ok)'}">${d1(I.net)}</b> <small class="sub2">(15일치까지)</small></dd>`;
+      if (I.net < 0) rows += `<dt>버팀</dt><dd>${a.food <= 0 ? '<span style="color:var(--bad)">굶주림</span>' : `약 ${Math.floor(I.days)}일 뒤 병량이 바닥남`} <small class="sub2">— 군세를 나누거나, 가까운 성·큰 가도 쪽으로 옮기십시오</small></dd>`;
+    }
+    if (I.kind === 'store') rows += `<dt>하루 병량</dt><dd>쓰는 것 −${I.use.toFixed(1)} · 창고 +5 <small class="sub2">(15일치까지 채움)</small></dd>`;
+    if (I.kind === 'cut' || I.kind === 'far') {
+      rows += `<dt>하루 병량</dt><dd>쓰는 것 −${I.use.toFixed(1)} · 현지 조달 +${I.forage.toFixed(2)} = <b style="color:${I.net < 0 ? 'var(--bad)' : 'var(--ok)'}">${d1(I.net)}</b></dd>`;
+      rows += `<dt>버팀</dt><dd>${a.food <= 0 ? '<span style="color:var(--bad)">굶주림 — 날마다 병사 2%가 흩어짐</span>' : isFinite(I.days) ? `약 ${Math.floor(I.days)}일 뒤 병량이 바닥남` : '현지 조달로 버팀'}</dd>`;
+      if (I.near) rows += `<dt>가까운 보급선</dt><dd>길로 ${Math.round(I.near.km)}km${cmdOK(a) && a.bat < 0 ? ` <button class="badge" data-supgo="${I.near.v}">그리로</button>` : ''}</dd>`;
+      else rows += `<dt>가까운 보급선</dt><dd><span style="color:var(--bad)">90km 안에 없음</span></dd>`;
+    }
+    const tip = I.kind === 'line' && !I.fed ? '보급선 안이라도 수송력(성 4.5만 · 항구 3만 · 마을 1.5만 · 보루 0.8만 명분, 멀수록 줄고 고개·산길·나루를 넘으면 더 줆)보다 병력이 많으면 모자랍니다. 한 곳에 기대는 군세들도 나눠 먹습니다.' : I.kind === 'cut' ? '거점에서 닿는 거리이지만 적 군세가 길을 막고 있습니다. 적을 몰아내거나 길을 돌아가십시오.' : I.kind === 'far' ? '보급 거점(성 55km · 항구 40km · 마을 35km · 보루 30km)에서 너무 멉니다. 성을 빼앗으면 보급선이 따라 늘어납니다.' : '';
+    return `<div class="blk"><h3 style="display:flex;justify-content:space-between;align-items:center">보급 · ${st}<button class="badge" data-supov="1">${UI.supOv ? '보급선 숨기기' : '지도에 보급선'}</button></h3><dl class="kv">${rows}</dl>${tip ? `<p class="sub2" style="margin:6px 0 0">${tip}</p>` : ''}</div>`;
+  }
+  // 진지 (고른 군세)
+  function entBlock(a) {
+    if (a.inPl >= 0) return '';
+    const E = SIM.ENT, es = SIM.entStage(a.ent), fx = SIM.entFx(a.ent), nx = E[es + 1];
+    const w = SIM.workAt(G, a.x, a.y), cap = a.ord === 'entrench' ? 1 : Math.max(SIM.ENT_PASSIVE, w ? w.lvl : 0);
+    const still = a.st === 'idle' && a.bat < 0 && !a.path;
+    let next = '';
+    if (!still) next = a.bat >= 0 ? '싸우는 동안 진지는 조금씩 허물어집니다.' : '행군 중에는 진지가 없습니다. 멈춰 서면 목책부터 쌓고, 떠나면 쌓은 진지는 그 자리에 남습니다.';
+    else if (nx && nx.at <= cap + 1e-6) { const r = SIM.entRate(a, null); next = `${nx.nm}까지 약 ${Math.max(1, Math.ceil((nx.at - a.ent) / r))}시간 (밤에는 더딤)`; }
+    else if (nx) next = `그냥 머물면 목책까지만 쌓습니다. <b>진지 구축</b>(E)을 명하면 토루·해자, 진성까지 쌓습니다.`;
+    else next = '진성을 다 쌓았습니다.';
+    const near = !w && SIM.workAt(G, a.x, a.y, 10); if (near && still) next += ` 가까이(${Math.round(hyp(near.x - a.x, near.y - a.y))}km)에 ${near.side === a.side ? '아군이' : '적이'} 쌓은 ${E[SIM.entStage(near.lvl)].nm}이 있습니다.`;
+    const eff = a.ent >= 0.05 ? `<p class="sub2" style="margin:6px 0 0">방어 +${Math.round(fx.def * 100)}% · 적 기마 돌격 −${Math.round(fx.cav * 100)}% · 총·활 엄호 +${Math.round(fx.fire * 100)}%${fx.mor ? ` · 사기 손실 −${Math.round(fx.mor * 100)}%` : ''}. 회전을 직접 지휘하면 전장에 ${E[Math.max(1, es)].nm}이 그려집니다.</p>` : '';
+    return `<div class="blk"><h3>진지 · ${E[es].kj} ${E[es].nm}${a.ord === 'entrench' ? ' <small class="sub2">(구축 중)</small>' : ''}</h3>${meter('진지', a.ent, 1, Math.round(a.ent * 100) + '%', '#a8835a')}<div style="display:flex;gap:4px;margin-top:4px">${E.slice(1).map((e, i) => `<span class="badge" style="opacity:${es > i ? 1 : 0.45}">${e.kj} ${e.nm}</span>`).join('')}</div>${eff}<p class="sub2" style="margin:6px 0 0">${next}</p></div>`;
+  }
   function renderRight() {
     if (UI.pDown) return; UI.rightDirty = false;
     const pR = $('pR'), hd = $('pRh'), body = $('pRb');
@@ -671,9 +832,9 @@
       h += `<div class="blk"><div class="gh"><div class="mon" style="background:${S.c};color:${S.ink}">${esc(a.mon || '軍')}</div><div><b>${esc(a.ldr)}</b><small>${esc(S.nm)} · <span class="stars" title="장수 등급 ${a.sk}">${stars(a.sk)}</span></small></div></div><div style="margin-top:6px">${genLine(a.gens && a.gens[0] ? a.gens[0] : { ldr: a.ldr, sk: a.sk }, true)}</div><div class="sub" style="margin-top:8px">${esc(stt)}</div></div>`;
       if (own || !G.player) {
         const mc = a.mor >= 60 ? 'var(--ok)' : a.mor >= 35 ? 'var(--warn)' : 'var(--bad)';
-        h += `<div class="blk"><h3>군세</h3>${meter('병력', m, Math.max(m, a.men0), fmtMen(m), '#c9b48a')}${meter('사기', a.mor, 100, Math.round(a.mor), mc)}${meter('피로', a.fat, 100, Math.round(a.fat), a.fat > 60 ? 'var(--bad)' : '#9d8f74')}${meter('병량', a.food, 15, a.food <= 0 ? '없음' : a.food.toFixed(0) + '일', a.food <= 2 ? 'var(--bad)' : '#9fb07a')}${a.ent > 0.05 ? meter('진지', a.ent, 1, Math.round(a.ent * 100) + '%', '#a8835a') : ''}`;
-        const sup = G.sup[a.side] && G.sup[a.side][a.v];
-        h += `<dl class="kv" style="margin-top:8px"><dt>질</dt><dd>${quality(a.q)}</dd><dt>보급</dt><dd>${a.inPl >= 0 ? (G.places[a.inPl].sg ? '<span style="color:var(--bad)">포위되어 끊김</span>' : '성안 창고') : sup ? '보급선 안' : '<span style="color:var(--warn)">현지 조달</span>'}</dd><dt>행군 속도</dt><dd>${SIM.speedOf(G, a).toFixed(1)} km/h${a.fm ? ' (강행군)' : ''}</dd>${a.path ? `<dt>목적지</dt><dd>${esc(where(G.M.vx[a.dest], G.M.vy[a.dest]).replace(' 부근', ''))} · ${etaTxt(pathHours(a), a.fm)}</dd>` : ''}</dl>`;
+        h += `<div class="blk"><h3>군세</h3>${meter('병력', m, Math.max(m, a.men0), fmtMen(m), '#c9b48a')}${meter('사기', a.mor, 100, Math.round(a.mor), mc)}${meter('피로', a.fat, 100, Math.round(a.fat), a.fat > 60 ? 'var(--bad)' : '#9d8f74')}${meter('병량', a.food, 15, a.food <= 0 ? '없음' : a.food.toFixed(0) + '일', a.food <= 2 ? 'var(--bad)' : '#9fb07a')}`;
+        h += `<dl class="kv" style="margin-top:8px"><dt>질</dt><dd>${quality(a.q)}</dd>${marchRow(a)}${a.path ? `<dt>목적지</dt><dd>${esc(where(G.M.vx[a.dest], G.M.vy[a.dest]).replace(' 부근', ''))} · ${etaTxt(pathHours(a), a.fm)}</dd>` : ''}</dl>`;
+        h += supBlock(a) + entBlock(a);
         if (a.routN || a.strag > 50) h += `<div class="note" style="margin-top:8px;border-color:#7b3a30">${a.routN ? `최근 패주 ${a.routN}번${a.routN >= 2 ? ' — 한 번 더 무너지면 군세가 흩어집니다' : ''}. ` : ''}${a.strag > 50 ? `흩어진 병사 약 ${fmtMen(a.strag)}명이 보급을 받으며 쉬면 조금씩 돌아옵니다.` : ''}</div>`;
         h += `<div class="ut" style="margin-top:10px">${Object.keys(a.units).filter(k => a.units[k] >= 1).map(k => `<span>${esc((G.ut[k] || { nm: k }).nm)}</span><span>${fmtMen(a.units[k])}</span>`).join('')}</div></div>`;
       } else {
@@ -742,6 +903,8 @@
     const pl = e.target.closest('[data-pl]'); if (pl) { selectPlace(+pl.dataset.pl); return; }
     const ps = e.target.closest('[data-pers]'); if (ps) { const a = G.A.get(+ps.dataset.pers); if (a && G.sc.persuade) { const r = G.sc.persuade(G, a); note(r.msg, r.ok ? 'event' : 'info'); UI.rightKey = ''; UI.leftDirty = true; renderRight(); } return; }
     const r = e.target.closest('[data-a]'); if (r) { if (e.shiftKey || e.ctrlKey || e.metaKey) toggleArmy(+r.dataset.a); else selectArmy(+r.dataset.a, !isGroup()); return; }
+    const sg = e.target.closest('[data-supgo]'); if (sg) { const a = selArmy(); if (a && cmdOK(a) && a.bat < 0) { snap(a); if (SIM.order(G, a, +sg.dataset.supgo, { ord: 'move' })) note(`${a.ldr}: 가장 가까운 보급선으로 갑니다`); } UI.rightKey = ''; renderRight(); return; }
+    if (e.target.closest('[data-supov]')) { toggleSup(); UI.rightKey = ''; renderRight(); return; }
     const w = e.target.closest('[data-wd]'); if (w) { const B = battleOf(UI.selB); if (B) { const stuck = []; for (const a of SIM.inBattle(G, B, G.player)) if (cmdOK(a) && a.inPl < 0 && !SIM.withdraw(G, a, null, true)) stuck.push(a); if (stuck.length) note(`${stuck.map(a => a.ldr).join(' · ')}: ${SIM.trapInfo(G, stuck[0]).why} 물러날 수 없습니다`); } UI.rightKey = ''; renderRight(); return; }
     const rp = e.target.closest('[data-rep]'); if (rp) showReport(battleOf(+rp.dataset.rep));
     const tb = e.target.closest('[data-tac]'); if (tb) openTac(battleOf(+tb.dataset.tac));
@@ -805,7 +968,7 @@
       <h2>단축키</h2><table>
       <tr><td>스페이스</td><td>멈춤 · 계속</td><td>1–5</td><td>속도 (한 초에 1·3·6·12·24시간)</td></tr>
       <tr><td>M</td><td>이동</td><td>F</td><td>강행군 (빠르지만 피로)</td></tr>
-      <tr><td>S</td><td>정지</td><td>E</td><td>진지 구축 (방어 +50%까지)</td></tr>
+      <tr><td>S</td><td>정지</td><td>E</td><td>진지 구축 (목책 → 토루 → 진성, 방어 +50%까지)</td></tr>
       <tr><td>Z · Backspace</td><td colspan="3">명령 취소 — 시간이 흐르기 전이면 방금 내린 명령을 되돌리고 (성에서 나온 것·들어간 것까지), 흐른 뒤면 지금 하던 행군·공격·포위·진지 구축을 거두고 그 자리에 멈춥니다</td></tr>
       <tr><td>I / O</td><td>입성 · 출성</td><td>A</td><td>강습</td></tr>
       <tr><td>X / J</td><td>편성 (병력·장수 나누기) · 합류</td><td>R</td><td>회전에서 퇴각</td></tr>
@@ -814,6 +977,9 @@
       <tr><td>Ctrl+A</td><td>성 밖의 내 군세 모두 고르기</td><td>같은 곳 다시 클릭</td><td>겹친 깃발·성 차례로 고르기</td></tr></table>
       <h2>회전</h2><p class="sub2">맞닥뜨린 첫 시간에는 진을 펼칩니다. 처음 두 시간은 철포와 포의 사격이, 그 뒤로는 창·검·기마의 돌격이 승패를 가릅니다. 사기가 무너진 군세는 패주하고, 상대에 기마가 많을수록 추격으로 크게 잃습니다. 패주한 군세에서는 병사들이 흩어져 달아나며(일부만 며칠에 걸쳐 돌아옵니다), 열이틀 안에 세 번 패주하면 군세가 흩어져 사라집니다. 회전 중에 다른 곳을 고르면 그쪽으로 물러나는데, 사흘 안에 거듭 물러날수록 잃는 것이 커지고 세 번째에는 무너집니다. 회전은 시간 제한 없이 한쪽이 물러나기로 하거나, 무너지거나, 항복할 때까지 이어집니다 (밤에는 칼을 거두고 이튿날 다시 붙습니다). 회전이 벌어지면 <b>회전을 피함</b>으로 진을 펼치기 전에 물러날 수 있습니다. 다만 12km 안의 적에게 사방을 에워싸였거나(150° 넘게 트인 쪽이 없음) 적을 피해 빠져나갈 길이 없으면 <b>포위됨</b>: 회전을 피하거나 물러날 수 없고, 무너지면 군세 전체가 항복합니다.</p>
       <h2>성과 거점</h2><p class="sub2">지키는 군세가 없는 성·마을은 아군이 곁을 지나가기만 해도 넘어옵니다. 아군이 휩쓴 땅에서 구원이 먼 작은 빈 성·마을은 스스로 귀순하기도 합니다 (도읍과 큰 성은 직접 들어가야 합니다). 수비가 있는 성은 에워싸면 성벽이 날마다 무너지고, 100%가 되면 항복하거나 강습으로 쉽게 떨어집니다.</p>
+      <h2>진지</h2><p class="sub2">멈춰 선 군세는 저절로 <b>목책</b>(柵)까지 두르고, <b>진지 구축</b>(E)을 명하면 <b>토루·해자</b>(壘), 끝내 <b>진성</b>(城)까지 쌓습니다 (낮으로 약 20시간, 축성 특기 1.6배, 밤에는 더딤). 진지는 방어를 최대 +50%, 적 기마 돌격을 최대 −30%, 아군 총·활의 엄호를 최대 +10% 바꾸고, 토루 이상이면 사기 손실이 20% 줄어듭니다. 맞붙어 싸우면 조금씩 허물어집니다. 군세가 떠나도 쌓은 진지는 그 자리에 남아(지도의 흙담 표시) 다시 들어가거나 적이 빼앗아 쓸 수 있고, 비워 두면 보름쯤 뒤 허물어집니다. 회전을 직접 지휘하면 진지는 전장의 목책·토루·해자로 그려지고, 그 안의 부대는 근접·사격 피해를 덜 받으며 기마는 넘어 돌격하지 못합니다.</p>
+      <h2>보급</h2><p class="sub2">보급은 포위되지 않은 아군 성(55km)·항구(40km)·마을(35km)·보루(30km)에서 가도를 따라 퍼지고, 적 군세 곁 3.5km는 지나가지 못합니다. 보급선 안의 군세는 날마다 병량을 채우고(15일치까지), 밖에서는 현지 조달로 버티다(작은 군세·정무가 높은 장수일수록 잘 거둠) 바닥나면 날마다 병사가 흩어지고 사기가 꺾입니다. 오른쪽 위 <b>보급선 보기</b>(U)를 켜면 보급이 닿는 길(초록 → 노랑일수록 끝자락)과 적에게 끊긴 길(붉은 점선), 보급 거점(糧)이 보입니다. 보급선 밖의 아군 깃발 옆에는 남은 병량(糧 n일)이 붙고, 군세 창의 <b>보급</b> 칸에서 보급 거점·하루 병량 증감·버틸 날수·가까운 보급선을 볼 수 있습니다. 병사 한 명은 하루 쌀 5합을 먹습니다. 거점이 하루에 대는 병량에는 한도가 있어(성 4.5만 · 항구 3만 · 마을 1.5만 · 보루 0.8만 명분), 멀수록 반까지 줄고 수송로에 고개·산길·나루가 끼면 더 줄며, 한 거점에 기대는 군세들이 나눠 받습니다. 큰 군세를 한곳에 오래 모으면 보급선 안이라도 병량이 줄어듭니다.</p>
+      <h2>행군과 길</h2><p class="sub2">길마다 빠르기와 지나갈 수 있는 병력이 다릅니다: <b>큰 가도</b>(기준 속도, 막힘 없이 약 3.7만 명) · <b>가도 산길</b>(80%, 2.6만) · <b>가도 고개</b>(62%, 1.9만) · <b>샛길</b>(85%, 2.1만) · <b>산길</b>(68%, 1.3만) · <b>고갯길</b>(50%, 8천). 군세는 길 위에 길게 늘어서므로(큰 가도 1km에 3,500명, 고갯길 1km에 800명), 그보다 큰 군세는 꼬리가 따라오느라 하루 행정이 줄어 최대 절반까지 느려지고, 같은 길로 앞서가는 아군이 있으면 그 행렬에 막힙니다. 작은 군세(2,500명 이하)는 조금 더 빠릅니다. 오르막도 느립니다. <b>나루</b>는 배로 나눠 건너 시간당 3천 명, <b>뱃길</b>은 배를 모으고 바람을 기다린 뒤 시간당 1.2만 명이 탑니다. 길을 낼 때는 그 군세의 크기를 따져 가장 빨리 닿는 길을 고르므로, 큰 군세는 고개를 피해 큰 가도로 돌아가기도 합니다. 지도를 확대하면 산길(갈색 점선)·고개(붉은 점선)와 고개 마루(峠)가 보이고, 군세 창의 <b>행군</b> 칸에 지금 길과 행렬 길이·실제 속도가 나옵니다. 패주하는 군세는 짐을 버리고 흩어져 달아나 행렬에 묶이지 않습니다.</p>
       <h2>회전 직접 지휘</h2><p class="sub2">아군이 낀 회전이 벌어지면 직접 지휘할지 묻습니다 (회전 정보 창의 [직접 지휘]로도 들어갑니다). 전장은 1칸 50m, 한 걸음이 1분인 작은 전선 사령부입니다. 땅마다 주인이 있고 붉은 선이 전선입니다. 노란 구역에 부대를 배치하고 [전투 개시]를 누르십시오.</p><table>
       <tr><td>클릭 · Shift+클릭</td><td>부대 고르기 · 더하기</td><td>Shift+끌기</td><td>범위 고르기</td></tr>
       <tr><td>우클릭</td><td>이동 (적이면 공격)</td><td>우클릭 끌기</td><td>그은 선에 늘어서기</td></tr>
@@ -827,10 +993,12 @@
       <h2>심리</h2><p class="sub2">병사들의 마음은 <b>昂</b> 고양 · 평정 · <b>揺</b> 동요 · <b>怯</b> 공포로 바뀝니다. 곁의 아군이 무너지거나, 장수 본진이 꺾이거나, 측면·배후를 맞거나, 포위되면 내려가고, 적이 무너지면 오릅니다. 바탕은 장수의 통솔·성향과 군세의 사기입니다. 고양된 부대는 세고, 공포에 질린 부대는 약해지며 나아가라는 명을 거부하고 끝내 무너집니다.</p>
       <h2>무장</h2><p class="sub2">무장마다 <b>통솔</b>(전투력·사기·명령 반경), <b>무용</b>(근접), <b>지략</b>(사격·계략·척후·전령), <b>정치</b>(현지 조달·흩어진 병사 수습)와 <b>성향</b>, <b>의리</b>, <b>특기</b>가 있습니다. 날개·기마대·포대는 휘하 부장이 맡고, 부장의 성향대로 움직입니다: <b>저돌</b>·<b>용맹</b>한 부장은 명을 기다리지 않고 덤비기도 하고, <b>신중</b>한 부장은 일찍 질서 있게 물러나며, <b>침착</b>한 부장은 잘 흔들리지 않습니다. 의리가 낮은 장수는 <b>観</b> 형세를 관망하다 유리한 쪽에 가세하거나 떠납니다. 능력치는 이 게임을 위해 매긴 어림입니다.</p>
       <h2>진형과 계략</h2><p class="sub2">배치 때 편제에서 군마다 진형을 고릅니다: 횡진(기본) · 학익(날개로 감싸기) · 어린(정면 돌파) · 봉시(좁고 깊은 돌격) · 방원(사방 방어) · 안행(사격·측면). 통솔이 높을수록 효과가 큽니다. <b>계략</b>: <b>伏 복병</b>(배치 때 숲·마을 안 부대를 숨김. 들고 일어나 치는 첫 타격이 매우 세다), <b>鼓 고무</b>(본진 둘레 부대의 마음과 기세를 끌어올림, 관망하는 장수를 다잡기도), <b>離 이간</b>(적 군세 하나를 한동안 멈추게 하거나 떠나게 함. 지략 차이와 상대의 의리로 성공률이 정해짐). 적장도 성향과 지략에 따라 진형·복병·계략을 씁니다.</p>
+      <h2>적의 작전 (敵情)</h2><p class="sub2">적 총대장은 병력비·병종·진지·성향(신중/대담/저돌)·통솔·무용·지략을 보고 작전을 고릅니다: <b>守 진지 고수</b>(자리를 지키며 지친 적만 되받아침) · <b>押 정면 압박</b> · <b>包 양익 포위</b>(병력이 넉넉할 때) · <b>迂 측면 우회</b>(기마나 지략이 있을 때 한쪽으로 크게 돌아 옆구리를 침) · <b>錐 중앙 돌파</b>(대담·무용이 높은 장수, 총대장 본진을 노림) · <b>誘 유인</b>(지략이 높은 장수: 가운데가 물러나 끌어들인 뒤 날개가 덮침) · <b>遲 지연</b>(크게 밀릴 때 사격하며 물러남). 싸움의 흐름에 따라 <b>返 반격</b>, <b>追 총공격</b>으로 바꾸거나 공세를 거두고 지키기도 합니다. 배치 때 척후가 적의 작전을 보고하며(아군 장수의 지략이 높을수록 잘 읽음), 계략 줄의 <b>敵情</b> 표에 보입니다. 읽지 못했으면 「?」로 남고, 우회대·유인처럼 눈에 띄는 움직임이 드러나면 그때 알려 줍니다.</p>
       <h2>깃발 표식</h2><p class="sub2"><b>待</b> 아직 명령을 따르지 않음 · <b>?</b> 마음이 흔들리는 장수 · <b>糧</b> 병량이 떨어짐 · <b>急</b> 강행군. 깃발 아래 숫자는 병력입니다 (적은 대략).</p>
       <div class="row"><button class="btn pri" data-m="ok">닫기</button></div>`, () => { closeModal(); setPaused(was); });
   }
   $('bHelp').addEventListener('click', () => G && showHelp());
+  $('bSup').addEventListener('click', () => G && toggleSup());
   $('bMenu').addEventListener('click', () => { if (G) setPaused(true); showStart(); });
 
   /* ---------------- 시작 ---------------- */
@@ -858,6 +1026,7 @@
     UI.sel = 0; UI.multi = new Set(); UI.box = null; UI.boxMode = false; UI.selP = -1; UI.selB = 0; UI.mode = null; UI.preview = null; UI.toasts = []; UI.logI = G.log.length; UI.doneI = 0; UI.endShown = false; UI.pendingReport = null; UI.rightKey = ''; renderToasts();
     for (const a of G.armies) { a.px = a.x; a.py = a.y; }
     computeVis();
+    UI.supC = null; supLegend();
     $('hName').textContent = sc.name; $('hSide').textContent = player ? `${sideOf(player).nm} 지휘 · ${G.dif.nm} · ${sc.op}` : `관전 · ${sc.op}`;
     resize();
     const vw = VIEW[sc.id]; if (vw) { const [x, y] = M.P(vw[0], vw[1]); centerOn(x, y, V.minS * vw[2]); } else centerOn(M.W / 2, M.H / 2, V.minS);
@@ -927,7 +1096,7 @@
       if (ownView(b.side)) { selectMany(h.ids); note(`군세 ${h.ids.length}개를 함께 골랐습니다. 오른쪽 목록에서 하나를 누르면 그 군세만 고릅니다`); }
       else { centerOn(b.x, b.y, V.s * 2.5); note(`군세 ${h.ids.length}개가 모여 있습니다. 확대하면 따로 보입니다`); }
     }
-    else if (h.t === 'army') selectArmy(h.id); else if (h.t === 'place') selectPlace(h.id); else selectBattle(h.id);
+    else if (h.t === 'army') selectArmy(h.id); else if (h.t === 'place') selectPlace(h.id); else if (h.t === 'work') { if (a && isMine(a)) note('군세를 고른 채 우클릭하면 그 진지로 들어가 다시 씁니다'); } else selectBattle(h.id);
   }
   function hover(sx, sy) {
     const h = pick(sx, sy), tip = $('tip');
@@ -936,6 +1105,7 @@
     if (h.t === 'army' && h.ids.length > 1) { const L = h.ids.map(id => G.A.get(id)); const own = ownView(L[0].side); html = L.map(a => `<b>${esc(a.nm)}</b> ${own ? fmtMen(menOf(a)) : roughMen(menOf(a))}`).join('<br>') + `<br><span style="color:var(--mute)">${own ? '누르면 모두 고르기' : '누르면 확대'}</span>`; }
     else if (h.t === 'army') { const a = G.A.get(h.id); const own = ownView(a.side); html = `<b>${esc(a.nm)}</b> · ${esc(a.ldr)}<br>${own ? fmtMen(menOf(a)) : roughMen(menOf(a))} · ${ST[a.st] || ''}${own ? ` · 사기 ${Math.round(a.mor)}` : ''}${own && lockedA(a) ? '<br><span style="color:var(--warn)">대기 명령</span>' : ''}`; }
     else if (h.t === 'place') { const p = G.places[h.id]; html = `<b>${esc(p.nm)}</b> ${esc(p.kj)} · ${esc(sideOf(p.side).nm)}<br>${KIND[p.kind]}${p.walls ? ' · 성벽 ' + p.walls : ''} · 승점 ${p.vp}${p.sg ? '<br><span style="color:var(--bad)">포위됨</span>' : ''}`; }
+    else if (h.t === 'work') { const w = G.works.find(w => w.id === h.id); if (!w) return; const st = SIM.entStage(w.lvl); html = `<b>버려진 ${SIM.ENT[st].kj} ${SIM.ENT[st].nm}</b> · ${esc(sideOf(w.side).nm)}이(가) 쌓음<br>들어가 머무는 군세는 곧바로 진지 ${Math.round(w.lvl * 95)}%로 버팁니다 (적군도 쓸 수 있음).<br>비워 두면 하루에 조금씩 허물어집니다.`; }
     else { const B = battleOf(h.id); html = `<b>${esc(B.nm)}</b> · ${B.hrs}시간째<br>${[1, 2].map(s => `${esc(sideOf(s).nm)} ${G.player && s !== G.player ? roughMen(SIM.inBattle(G, B, s).reduce((t, a) => t + menOf(a), 0)) : fmtMen(SIM.inBattle(G, B, s).reduce((t, a) => t + menOf(a), 0))}`).join(' · ')}`; }
     tip.innerHTML = html; tip.hidden = false; tip.style.left = Math.min(V.w - 290, sx + 14) + 'px'; tip.style.top = (sy + 14) + 'px';
   }
@@ -954,6 +1124,7 @@
       const i = L.findIndex(a => a.id === UI.sel); selectArmy(L[(i + 1) % L.length].id, true); return;
     }
     if (e.key === 'Backspace') { e.preventDefault(); runCmd('cancel'); UI.rightKey = ''; renderRight(); return; }
+    if (k === 'u') { toggleSup(); return; }
     const C = CMDS.find(c => c.key.toLowerCase() === k); if (C) { runCmd(C.k); UI.rightKey = ''; renderRight(); }
   });
   $('mList').addEventListener('click', () => $('pL').classList.toggle('open'));

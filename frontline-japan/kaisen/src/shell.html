@@ -39,6 +39,10 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 .tod { font-size: 11.5px; color: var(--mute); }
 .ib { display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); padding: 0; }
 .ib:hover { border-color: var(--faint); }
+.ib.on { background: #5c4a22; border-color: var(--brass); color: #f3e3b0; }
+#supLg { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 18; background: rgba(28,24,18,.93); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 12.5px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; max-width: min(760px, 92vw); box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+#supLg i { display: inline-block; width: 22px; height: 0; border-top: 4px solid; vertical-align: middle; margin-right: 5px; }
+#supLg b { color: var(--brass); }
 .speeds { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
 .speeds button { min-width: 34px; height: 34px; border: 0; border-right: 1px solid var(--line); background: transparent; font-family: var(--mono); font-weight: 600; font-size: 13px; display: grid; place-items: center; padding: 0 6px; }
 .speeds button:last-child { border-right: 0; }
@@ -109,7 +113,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 /* 알림 */
 #toasts { position: absolute; z-index: 30; left: 50%; transform: translateX(-50%); bottom: 16px; display: grid; gap: 6px; width: min(560px, calc(100% - 640px)); min-width: 300px; pointer-events: none; }
 .toast { background: rgba(28,24,18,.95); border: 1px solid var(--line); border-left: 3px solid var(--faint); border-radius: 8px; padding: 7px 11px; font-size: 13px; box-shadow: 0 6px 18px rgba(0,0,0,.35); animation: tin .25s ease-out; }
-.toast.battle { border-left-color: #c9543e; } .toast.place { border-left-color: var(--ok); } .toast.event { border-left-color: var(--brass); } .toast.end { border-left-color: var(--brass); }
+.toast.supply { border-left-color: #d08a3a; } .toast.battle { border-left-color: #c9543e; } .toast.place { border-left-color: var(--ok); } .toast.event { border-left-color: var(--brass); } .toast.end { border-left-color: var(--brass); }
 @keyframes tin { from { opacity: 0; transform: translateY(6px); } }
 #banner { position: absolute; z-index: 31; left: 50%; top: calc(var(--hudh) + 22px); transform: translateX(-50%); max-width: min(720px, calc(100% - 40px)); text-align: center; pointer-events: none;
   background: rgba(244,236,214,.97); color: #2a2116; border: 1.5px solid #3c3122; outline: 1px solid rgba(60,49,34,.5); outline-offset: 3px; border-radius: 2px; padding: 12px 22px; font-family: var(--mincho); font-weight: 700; font-size: 16px; line-height: 1.6; box-shadow: 0 12px 30px rgba(0,0,0,.4); }
@@ -232,9 +236,10 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 .fmc em { font-style: normal; font-family: var(--mincho); font-weight: 800; font-size: 12px; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 3px; background: #4a3f2f; color: #f3e3b0; } .fmc.on { border-color: var(--brass); background: #4a3a1c; } .fmc.on em { background: var(--brass); color: var(--brass-ink); }
 .to-fm { padding: 0 6px 6px 42px; } .to-fm .fmc { padding: 2px 5px 2px 3px; font-size: 10.5px; } .to-fm1 { padding: 0 8px 4px 42px; font-size: 11px; color: #e2c486; font-family: var(--mincho); font-weight: 700; }
 #tStrat { position: absolute; z-index: 4; right: 12px; top: calc(env(safe-area-inset-top, 0px) + 108px); display: flex; align-items: center; gap: 4px; background: rgba(30,26,20,.92); border: 1px solid #4a3f2f; border-radius: 9px; padding: 4px 5px 4px 9px; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
-#tStrat:empty { display: none; } .ts-h { font-family: var(--mincho); font-weight: 800; color: #e8c37a; font-size: 12.5px; margin-right: 3px; }
+#tStrat.dep { top: calc(env(safe-area-inset-top, 0px) + 146px); } #tStrat:empty { display: none; } .ts-h { font-family: var(--mincho); font-weight: 800; color: #e8c37a; font-size: 12.5px; margin-right: 3px; }
 .ts-b { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px 4px 4px; border: 1px solid #4a3f2f; border-radius: 6px; background: #2a241b; color: #efe4c8; font-size: 12px; font-weight: 600; }
 .ts-b em { font-style: normal; font-family: var(--mincho); font-weight: 800; width: 19px; height: 19px; display: grid; place-items: center; border-radius: 4px; background: #7a2a1c; color: #fbe8d0; } .ts-b small { font-family: var(--mono); font-size: 10.5px; color: var(--mute); }
+.ts-h2 { margin-left: 8px; padding-left: 8px; border-left: 1px solid #4a3f2f; } .ts-i em { background: #2c3e5a; } .ts-i { cursor: help; }
 .ts-b.off { opacity: .5; } .ts-b.on { border-color: var(--brass); background: #4a3a1c; }
 /* 배치·모드·기록 */
 #tDeploy { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 70px); display: flex; gap: 14px; align-items: center; background: rgba(40,32,20,.97); border: 1px solid #8a6a2e; border-radius: 10px; padding: 9px 12px; max-width: min(760px, calc(100% - 24px)); box-shadow: 0 10px 24px rgba(0,0,0,.45); font-size: 13px; }
@@ -335,6 +340,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
     </div>
     <div class="hr">
       <div class="wills" id="wills"></div>
+      <button class="ib" id="bSup" title="보급선 보기 (U)" aria-label="보급선 보기"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10l2 4v11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8z"/><path d="M5 8h14M9.5 12.5h5"/></svg></button>
       <button class="ib" id="bHelp" title="도움말" aria-label="도움말"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5V14M12 17.2v.1"/></svg></button>
     </div>
   </header>
@@ -348,6 +354,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
   </aside>
   <div id="toasts"></div>
   <div id="banner" hidden></div>
+  <div id="supLg" hidden></div>
   <div id="tip" hidden></div>
   <div id="mob"><button id="mList">군세 · 기록</button><button id="mBox">범위 고르기</button><button id="mPause">일시정지</button></div>
   <div id="tac" hidden>

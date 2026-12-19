@@ -237,6 +237,7 @@ const BAT = (() => {
     let xa = x0; const span = x1 - x0;
     for (const a of armies) {
       const regs = regiments(Bt.CG, a, R); if (!regs.length) continue;
+      const u0 = Bt.G.units.length;
       const share = CSIM.menOf(a) / tot, xb = xa + span * share;
       const fa = newForm(G, side, 'army', a.nm, null); fa.cmdr = a.ldr; fa.aid = a.id; fa.mon = a.mon || '';
       const rows = { s: [], i: [], c: [], g: [] }; for (const r of regs) rows[r.ty].push(r);
@@ -270,7 +271,28 @@ const BAT = (() => {
       rows.g.forEach((r, i) => { const x = cx + (i - (rows.g.length - 1) / 2) * 8; mkUnit(Bt, a, r, side, artC, x, yF - up * 18, false, artC.cm); });
       if (!genDone) { const us = SIM.formUnits(G, fa); if (us.length) { us[0].gen = true; us[0].cm = main; } }
       if (!Bt.cmdOK(a) || side !== Bt.ps) { fa.auto = true; for (const c of corpsList) c.auto = true; }
+      if ((a.ent || 0) >= 0.3) (Bt.dug = Bt.dug || []).push({ side, lvl: a.ent, aid: a.id, ldr: a.ldr });
       xa = xb;
+    }
+  }
+  // 진지: 전역 지도에서 쌓은 목책·토루를 전장에 옮긴다. 그 군세가 처음 선 자리 둘레가 진지 칸이 된다
+  // (진지 칸의 그 편 부대는 근접 피해를 최대 58%, 사격 피해를 최대 45% 덜 받는다. 기마는 목책을 넘어 돌격하지 못한다)
+  function digWorks(Bt) {
+    const G = Bt.G, M = Bt.M; G.fortS = new Uint8Array(M.N); G.fortK = new Float32Array(M.N);
+    for (const w of Bt.dug || []) {
+      const st = CSIM.entStage(w.lvl), rad = 3.5 + st * 1.5, K = clamp(w.lvl, 0, 1);
+      for (const u of G.units) {
+        if (u.aid !== w.aid || u.dead || u.type === 'c') continue;
+        const x0 = Math.floor((u.x - rad) / CS), x1 = Math.ceil((u.x + rad) / CS), y0 = Math.floor((u.y - rad) / CS), y1 = Math.ceil((u.y + rad) / CS);
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+          if (x < 0 || y < 0 || x >= M.gw || y >= M.gh) continue; const c = y * M.gw + x; if (!M.pass[c] || !M.land[c]) continue;
+          if (hyp(M.cx(c) - u.x, M.cy(c) - u.y) > rad) continue;
+          if (G.fortS[c] && G.fortS[c] !== w.side) continue;
+          G.fortS[c] = w.side; G.fortK[c] = Math.max(G.fortK[c], K); M.grid[c] |= F_FORT;
+        }
+        u.ent = Math.max(u.ent, 0.3 + 0.4 * K);
+      }
+      Bt.events.push({ t: 0, kind: 'works', side: w.side, msg: `${w.ldr}의 군세가 ${CSIM.ENT[st].nm}${st === 3 ? '을' : '를'} 두르고 기다립니다`, big: true });
     }
   }
   // 물·못 가는 칸에 놓인 부대는 가까운 땅으로
@@ -336,6 +358,7 @@ const BAT = (() => {
     deploySide(Bt, ps, A[ps], { x0: M.W * 0.1, x1: M.W * 0.9, yF: M.H * 0.74, up: -1 });
     deploySide(Bt, es, A[es], { x0: M.W * 0.9, x1: M.W * 0.1, yF: M.H * 0.26, up: 1 });
     settle(Bt);
+    digWorks(Bt);
     G.vpTotal = 0; for (const k in sc.vp) G.vpTotal += sc.vp[k];
     G.vpCell = new Uint8Array(N); for (const k in sc.vp) { const c = M.CITY[k]; if (c) { G.vpCell[c.cell] = 1; } }
     computeSupply(G, 1); computeSupply(G, 2); for (const u of G.units) u.sup = supAt(G, u);
@@ -352,6 +375,8 @@ const BAT = (() => {
   function hooks(Bt) {
     const hAt = (G, u) => G.hgt[G.M.cell(u.x, u.y)];
     return {
+      // 작전에 따라 지휘하는 회전 AI (plan.js)
+      plan(G, s, autoOnly) { PLAN.run(Bt, s, autoOnly); },
       // 근접 피해 배율 (공격 a → 방어 d)
       mod(G, a, d, As) {
         // 병종 기믹·방향 (측면·배후)·진형·복병: tac.js
@@ -383,7 +408,7 @@ const BAT = (() => {
         }
         if (!tgt) return;
         const d = hyp(tgt.x - u.x, tgt.y - u.y); const g = G.M.grid[G.M.cell(tgt.x, tgt.y)];
-        let tm = TERR[g & 7].def / (1 + 0.5 * tgt.ent); if (tgt.st === 'retreat') tm *= 1.4; if (tgt.type === 'c') tm *= 1.15; if (tgt.moved && !tgt.blockBy) tm *= 1.3; // 다가오는 적은 몸을 드러낸다
+        let tm = TERR[g & 7].def / (1 + 0.5 * tgt.ent); const tc = G.M.cell(tgt.x, tgt.y); if ((g & F_FORT) && G.fortS[tc] === tgt.side) tm *= 1 - 0.45 * G.fortK[tc]; if (tgt.st === 'retreat') tm *= 1.4; if (tgt.type === 'c') tm *= 1.15; if (tgt.moved && !tgt.blockBy) tm *= 1.3; // 다가오는 적은 몸을 드러낸다
         const dh = hAt(G, u) - hAt(G, tgt); tm *= clamp(1 + dh * 0.006, 0.85, 1.15);
         const fk = TAC.fireK(Bt, u, tgt, d); if (!fk) return;
         let dmg = eff(u) * u.fire * tm * (1 - 0.6 * d / R) * (G.sc.fireMul || 1) * (G.sc.cmb || 1) * fk;
@@ -414,7 +439,7 @@ const BAT = (() => {
   function menNow(Bt, s) { let p = 0; for (const u of Bt.G.units) if (u.side === s && !u.dead) p += u.men0 * Math.max(0, u.hp) / 100; return p; }
   function tick(Bt) {
     const G = Bt.G; if (Bt.over) return;
-    if (Bt.phase === 'deploy') { Bt.phase = 'fight'; TAC.begin(Bt); }
+    if (!Bt.begun) { Bt.begun = true; Bt.phase = 'fight'; TAC.begin(Bt); } // 화면에서 싸움을 열어도 (startFight) 한 번은 부른다
     // 본진 곁 (300m) 부대는 기세가 오른다, 기마대 달린 거리
     const gens = G.units.filter(u => u.gen && !u.dead && u.st === 'ok');
     for (const u of G.units) {
@@ -525,7 +550,7 @@ const BAT = (() => {
       }
       for (const k in perK) { const [z, n] = perK[k]; const f = z > 0 ? n / z : 1; const before = a.units[k] || 0; a.units[k] = Math.max(0, before * f); lost += before - a.units[k]; }
       const now = CSIM.menOf(a);
-      a.mor = clamp(now ? mor / Math.max(1, okMen + routMen) : 0, 5, 100); a.fat = Math.min(100, (a.fat || 0) + 12); a.ent = 0;
+      a.mor = clamp(now ? mor / Math.max(1, okMen + routMen) : 0, 5, 100); a.fat = Math.min(100, (a.fat || 0) + 12); a.ent = (a.ent || 0) * 0.6; { const w = CSIM.workAt(CG, a.x, a.y); if (w && a.ent > 0) w.lvl = Math.min(w.lvl, a.ent); } // 싸움으로 진지가 허물어진다
       B.s[a.side].lost += lost; CG.sides[a.side].lost += lost; CG.sides[3 - a.side].kills += lost;
       res.armies.push({ a, side: a.side, m0, lost, rout: routMen / Math.max(1, okMen + routMen) });
     }
@@ -540,7 +565,7 @@ const BAT = (() => {
         const rn = a.routN || 0, df = clamp(0.12 + 0.15 * rn + (r.rout - 0.45) * 0.4 + (a.q < 1 ? 0.08 : 0), 0.1, 0.5), D = CSIM.menOf(a) * df;
         const m1 = CSIM.menOf(a); if (m1 > 0) for (const k in a.units) a.units[k] = Math.max(0, a.units[k] * (1 - D / m1));
         B.s[a.side].lost += D; CG.sides[a.side].lost += D; a.strag = (a.strag || 0) + D * 0.3; a.routN = rn + 1;
-        a.bat = -1; a.st = 'rout'; a.routT = CG.t; a.mor = Math.max(a.mor, 8); a.ent = 0; a.dis = CG.t + 6; a.wdT = CG.t + 12; a.avoid = { x: B.x, y: B.y, t: CG.t + 96 };
+        a.bat = -1; a.st = 'rout'; a.routT = CG.t; a.mor = Math.max(a.mor, 8); CSIM.dropEnt(CG, a); a.dis = CG.t + 6; a.wdT = CG.t + 12; a.avoid = { x: B.x, y: B.y, t: CG.t + 96 };
         B.s[a.side].rout++; B.log.push({ t: CG.t, msg: `${a.ldr} 패주 (흩어짐 −${Math.round(D).toLocaleString()})` });
         if (a.routN >= 3) { CSIM.destroy(CG, a, '거듭 패주해 군세가 흩어졌습니다'); return; }
         if (CSIM.menOf(a) < Math.max(500, (a.men0 || 0) * 0.12)) { CSIM.destroy(CG, a, '흩어졌습니다'); return; }
@@ -589,5 +614,5 @@ const BAT = (() => {
     sorted.forEach((u, k) => { const [x, y] = at(L * (k + 0.5) / n); const nx = clamp(x, 3, M.W - 3), ny = clamp(y, y0, y1); if (!M.pass[M.cell(nx, ny)]) return; u.x = u.px = u.hx = nx; u.y = u.py = u.hy = ny; u.bx = null; if (u.hid && !TAC.coverOK(Bt, u)) u.hid = false; });
   }
 
-  return { build, tick, apply, runAuto, autoAll, withdraw, surrender, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
+  return { PLAN, build, tick, apply, runAuto, autoAll, withdraw, surrender, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
 })();

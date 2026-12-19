@@ -760,8 +760,8 @@ function shipFire(G, u, bySide, eff) {
   for (const e of foes) { const d = hyp(e.x - u.x, e.y - u.y); if (d < 7) { u.org = Math.max(0, u.org - 0.7); u.hp -= 0.06; u.combat = 2; } }
   if (!tgt) return;
   const hr = ((sc.start[3] || 0) + G.t) % 24, night = hr < 6 || hr >= 20;
-  const d = hyp(tgt.x - u.x, tgt.y - u.y); const g = G.M.grid[G.M.cell(tgt.x, tgt.y)];
-  let tm = ((sc.tdef && sc.tdef[g & 7]) || TERR[g & 7].def) / (1 + 0.5 * tgt.ent); if ((g & F_FORT) && sc.fortSide === tgt.side) tm *= 0.6; if (tgt.st === 'retreat') tm *= 1.4;
+  const d = hyp(tgt.x - u.x, tgt.y - u.y); const tc = G.M.cell(tgt.x, tgt.y), g = G.M.grid[tc];
+  let tm = ((sc.tdef && sc.tdef[g & 7]) || TERR[g & 7].def) / (1 + 0.5 * tgt.ent); if ((g & F_FORT) && (G.fortS ? G.fortS[tc] === tgt.side : sc.fortSide === tgt.side)) tm *= G.fortK ? 1 - 0.4 * G.fortK[tc] : 0.6; if (tgt.st === 'retreat') tm *= 1.4;
   const dmg = eff(u) * UT.n.atk * tm * (1 - 0.5 * d / R) * (night ? 0.4 : 1) * (sc.cmb || 1) * (sc.navMul || 1);
   tgt.org = Math.max(0, tgt.org - dmg * K_ORG); tgt.hp -= dmg * K_HP * 0.7; tgt.combat = Math.max(tgt.combat, 2); tgt.ent = Math.max(0, tgt.ent - 0.003);
   if (tgt.org <= UT[tgt.type].org * 0.08 && tgt.st === 'ok') startRetreat(G, tgt);
@@ -860,7 +860,7 @@ function step(G) {
       if (TA.wheel && (tr === T_FOREST || tr === T_URBAN || tr === T_MARSH || tr === T_MOUNT)) tm *= 0.72;
       const mc = M.cell((a.x + d.x) / 2, (a.y + d.y) / 2);
       if (((g | M.grid[mc]) & F_RIVER) && !(M.grid[mc] & F_ROAD)) tm *= 0.7;
-      if ((g & F_FORT) && sc.fortSide === d.side) tm *= 0.42;
+      if ((g & F_FORT) && (G.fortS ? G.fortS[dc] === d.side : sc.fortSide === d.side)) tm *= G.fortK ? 1 - 0.58 * G.fortK[dc] : 0.42;
       tm /= (1 + 0.5 * d.ent);
       if (G.btl) tm *= G.btl.mod(G, a, d, As);
       if (d.dmul) tm *= d.dmul;
@@ -969,7 +969,7 @@ function step(G) {
   if (t % 24 === 0) G.vpLog.push(G.vpHeld[sc.attacker] / G.vpTotal);
   if (typeof WAR !== 'undefined' && t % 3 === 0) WAR.tick(G);
   // AI
-  if (typeof AI !== 'undefined') for (const s of G.aiSides) { if ((t + (s === 1 ? 0 : 3)) % 6 === 0) AI.plan(G, s, false); }
+  if (typeof AI !== 'undefined') for (const s of G.aiSides) { if ((t + (s === 1 ? 0 : 3)) % 6 === 0) { if (G.btl && G.btl.plan) G.btl.plan(G, s, false); else AI.plan(G, s, false); } }
   if (typeof AI !== 'undefined') {
     // 사람이 지휘하는 진영: AI에 맡긴 편제나 비어 있는 자리의 사단만 AI가 움직인다
     if (G.slots) { for (const s of [1, 2]) if (!G.aiSides.includes(s) && (t + (s === 1 ? 0 : 3)) % 6 === 1) AI.plan(G, s, true); }

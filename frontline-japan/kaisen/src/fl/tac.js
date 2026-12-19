@@ -81,9 +81,13 @@ const TAC = (() => {
     }
     a.atkSide = sd;
     // 기마
+    const dc = Bt.M.cell(d.x, d.y), fortD = G.fortS && G.fortS[dc] === d.side ? G.fortK[dc] : 0;
     if (a.type === 'c') {
       const rr = rough(terAt(G, a)) || rough(terAt(G, d));
-      if (rr) k *= 0.8; // 숲·늪·마을에서는 말이 달리지 못한다
+      if (fortD > 0) { // 목책·토루: 말은 넘지 못한다
+        k *= 1 - 0.45 * fortD; a.runN = 0; a.chgUse = 0;
+        if (!d.fortN || G.t - d.fortN > 20) { d.fortN = G.t; a.org = Math.max(0, a.org - UT.c.org * 0.05 * fortD); shock(a, -5); ev(Bt, 'wall', d.side, `${a.nm}의 말이 ${d.nm} 앞 목책에 막혀 멈춥니다`, false, d.id); }
+      } else if (rr) k *= 0.8; // 숲·늪·마을에서는 말이 달리지 못한다
       else if ((a.runN || 0) >= 3) {
         const wall = d.pike && d.st === 'ok' && !d.moved && sd === 0 && d.org > UT.i.org * 0.4;
         if (wall) {
@@ -560,7 +564,10 @@ const TAC = (() => {
     }
     initStrat(Bt);
     const r = strength(Bt, Bt.es) / Math.max(1, strength(Bt, Bt.ps));
-    for (const a of A[Bt.es]) layout(Bt, a.id, aiFormation(Bt, a, r));
+    // 적 총대장이 작전을 고르고, 작전에 맞춰 진형을 짠다 (plan.js)
+    const k = typeof PLAN !== 'undefined' ? PLAN.choose(Bt, Bt.es) : null;
+    for (const a of A[Bt.es]) layout(Bt, a.id, k ? PLAN.formation(Bt, a, k) : aiFormation(Bt, a, r));
+    if (k) PLAN.begin(Bt); // 척후 보고는 배치 때 들어온다
     aiAmbush(Bt, Bt.es);
   }
   // 싸움을 시작할 때: 척후가 적 복병을 알아챌 수도 있다
