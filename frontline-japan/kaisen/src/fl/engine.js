@@ -846,7 +846,7 @@ function step(G) {
     if (!atkOn.has(e.id)) atkOn.set(e.id, []); atkOn.get(e.id).push(u);
   }
   const air = sc.air || {};
-  const eff = u => Math.pow(Math.max(u.hp, 1) / 100, 0.8) * (0.35 + 0.65 * u.org / UT[u.type].org) * (0.45 + 0.55 * u.sup) * u.q * (typeof air[u.side] === 'function' ? air[u.side](G.t / 24) : (air[u.side] || 1)) * (1 + 0.25 * u.xp) * ((G.willMul && G.willMul[u.nat]) || 1) * (u.cmdK || 1);
+  const eff = u => Math.pow(Math.max(u.hp, 1) / 100, 0.8) * (0.35 + 0.65 * u.org / UT[u.type].org) * (0.45 + 0.55 * u.sup) * u.q * (typeof air[u.side] === 'function' ? air[u.side](G.t / 24) : (air[u.side] || 1)) * (1 + 0.25 * u.xp) * ((G.willMul && G.willMul[u.nat]) || 1) * (u.cmdK || 1) * (u.sz || 1); // sz: 대의 인원 / 표준 인원 (큰 대가 더 세게 친다)
   for (const [did, As] of atkOn) {
     const d = G.U.get(did); if (d.dead || d.st === 'rail') continue;
     As.sort((a, b) => eff(b) - eff(a));
@@ -872,10 +872,10 @@ function step(G) {
     const totRet = ed * (1 + 0.1 * (As.length - 1)) * (1 + 0.25 * d.ent) * (sc.cmb || 1); dmgD *= sc.cmb || 1;
     As.forEach((a, k) => {
       const dm = totRet * ret[k] / wsum;
-      a.org -= dm * K_ORG * 1.3; a.hp -= dm * K_HP; a.combat = 2; a.xp = Math.min(1, a.xp + 0.0015);
+      a.org -= dm * K_ORG * 1.3 / (a.sz || 1); a.hp -= dm * K_HP / (a.sz || 1); a.combat = 2; a.xp = Math.min(1, a.xp + 0.0015);
       if (a.org < 0) a.org = 0;
     });
-    d.org -= dmgD * K_ORG; d.hp -= dmgD * K_HP; d.combat = 2; d.xp = Math.min(1, d.xp + 0.001); d.ent = Math.max(0, d.ent - 0.004 * As.length);
+    d.org -= dmgD * K_ORG / (d.sz || 1); d.hp -= dmgD * K_HP / (d.sz || 1); d.combat = 2; d.xp = Math.min(1, d.xp + 0.001); d.ent = Math.max(0, d.ent - 0.004 * As.length);
     if (d.org <= UT[d.type].org * 0.08) { d.org = Math.max(d.org, 0); if (d.st === 'ok') { d.hp -= (3 + 3 * As.length * (UT[As[0].type].wheel ? 1.5 : 1)) * (d.supLine === 0 ? 2 : 1); startRetreat(G, d); } }
   }
   // 함포 사격

@@ -497,7 +497,7 @@ const TAC = (() => {
       if (u.dead || u.st !== 'retreat') continue;
       let k = 0;
       for (const e of G.units) { if (e.dead || e.side === u.side || e.st !== 'ok' || (e.type !== 'c' && !hasT(e, '追'))) continue; if (Math.abs(e.x - u.x) < 8 && Math.abs(e.y - u.y) < 8 && hyp(e.x - u.x, e.y - u.y) < 8) k += (e.type === 'c' ? 0.9 : 0.3) * (hasT(e, '追') ? 1.5 : 1); }
-      if (k) { u.hp -= Math.min(k, 2.4) * (hasT(u, '殿') ? 0.55 : 1) * (u.calmRt ? 0.6 : 1); u.combat = 2; }
+      if (k) { u.hp -= Math.min(k, 2.4) * (hasT(u, '殿') ? 0.55 : 1) * (u.calmRt ? 0.6 : 1) / Math.sqrt(u.sz || 1); u.combat = 2; }
     }
     // 총대장 본진
     for (const s of [1, 2]) {

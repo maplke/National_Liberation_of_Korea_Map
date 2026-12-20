@@ -392,7 +392,7 @@ const TACUI = (() => {
   }
   function drawCounter(c, u, now) {
     const [wx, wy] = lerpU(u); const [x, y] = toS(wx, wy);
-    const w = counterW(), h = w * 0.7, x0 = x - w / 2, y0 = y - h / 2;
+    const w = counterW() * clamp(0.78 + 0.22 * Math.sqrt(u.sz || 1), 0.86, 1.14), h = w * 0.7, x0 = x - w / 2, y0 = y - h / 2; // 큰 대는 말도 조금 크다
     if (x < -60 || y < -60 || x > S.V.w + 60 || y > S.V.h + 60) return;
     const sel = S.sel.has(u.id), col = unitCol(u), base = S.o.col(u.side), T = UT[u.type];
     const ret = u.st === 'retreat';

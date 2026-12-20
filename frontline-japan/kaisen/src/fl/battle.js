@@ -200,12 +200,27 @@ const BAT = (() => {
   // 전역 병종 → 전장 병종
   const FIRE = { gun: [11, 6], bow: [10, 3.6], old: [11, 4.4], rifle: [16, 8.5], inf: [18, 10], sat: [12, 5.2], can: [22, 6], art: [40, 9] };
   function typeOf(t) { return t.p ? 'c' : t.sg ? 'g' : t.s >= 1.2 ? 'i' : t.f >= 0.5 ? 's' : 'i'; }
+  // 군세를 「한 대 ≈ R명」으로 나눈다. 두 편이 같은 R을 쓰므로 부대 수가 병력에 비례한다.
+  // 몫이 모자란 병종 (예: 활 90명)은 가까운 병종의 대에 섞여 들어간다 (mix: 병종별 인원)
+  const MERGE = { s: ['s', 'i', 'g', 'c'], g: ['g', 's', 'i', 'c'], c: ['c', 'i', 's', 'g'], i: ['i', 's', 'c', 'g'] };
   function regiments(CG, a, R) {
-    const U = CG.ut, out = [];
-    const keys = Object.keys(a.units).filter(k => U[k] && a.units[k] >= 40).sort((x, y) => a.units[y] - a.units[x]);
-    for (const k of keys) {
-      const n = a.units[k], cnt = Math.max(1, Math.round(n / R)), t = U[k];
-      for (let i = 0; i < cnt; i++) out.push({ k, t, ty: typeOf(t), men: n / cnt, idx: i + 1, cnt });
+    const U = CG.ut, ks = Object.keys(a.units).filter(k => U[k] && a.units[k] > 0.5);
+    const tot = ks.reduce((t, k) => t + a.units[k], 0); if (!tot) return [];
+    const N = Math.max(1, Math.round(tot / R));
+    const q = ks.map(k => ({ k, n: a.units[k], f: a.units[k] / R * N / (tot / R), c: 0 }));
+    for (const x of q) x.c = Math.floor(x.f);
+    let left = N - q.reduce((t, x) => t + x.c, 0);
+    q.slice().sort((x, y) => (y.f - y.c) - (x.f - x.c)).forEach(x => { if (left > 0) { x.c++; left--; } });
+    const out = [], byK = {};
+    for (const x of q) if (x.c > 0) {
+      const t = U[x.k], ty = typeOf(t); byK[x.k] = [];
+      for (let i = 0; i < x.c; i++) { const r = { k: x.k, t, ty, men: x.n / x.c, mix: { [x.k]: x.n / x.c }, idx: i + 1, cnt: x.c }; out.push(r); byK[x.k].push(r); }
+    }
+    for (const x of q) if (x.c === 0) {
+      const ty = typeOf(U[x.k]); let tg = null;
+      for (const want of MERGE[ty]) { const cand = out.filter(r => r.ty === want); if (cand.length) { tg = cand; break; } }
+      if (!tg) tg = out;
+      for (const r of tg) { const m = x.n / tg.length; r.men += m; r.mix[x.k] = (r.mix[x.k] || 0) + m; }
     }
     return out;
   }
@@ -214,7 +229,7 @@ const BAT = (() => {
     const G = Bt.G, CG = Bt.CG, ty = r.ty, T = UT[ty];
     const nm = `${short(a.ldr)} ${r.t.nm}${r.cnt > 1 ? ' ' + r.idx : ''}`;
     const u = newUnit(G, side, { ty, nm, nat: 'J' + side }, x, y, corps);
-    u.aid = a.id; u.k = r.k; u.men0 = r.men; u.ldr = a.ldr; u.anm = a.nm; u.mon = a.mon || ''; u.gen = !!gen; u.tnm = r.t.nm;
+    u.aid = a.id; u.k = r.k; u.men0 = r.men; u.mix = r.mix || { [r.k]: r.men }; u.sz = clamp(r.men / (Bt.R || r.men), 0.25, 2.5); u.ldr = a.ldr; u.anm = a.nm; u.mon = a.mon || ''; u.gen = !!gen; u.tnm = r.t.nm;
     const pw = CG.pw ? (CG.pw[side] || 1) : 1;
     u.q = clamp((a.q || 1) * pw, 0.5, 1.8);
     u.org = T.org * clamp((a.mor == null ? 80 : a.mor) / 85, 0.45, 1.1) * (1 - clamp((a.fat || 0) - 30, 0, 70) / 220);
@@ -223,6 +238,13 @@ const BAT = (() => {
     // 병종별 근접 위력 (검대·사족은 세다), 사격
     u.meleeK = ty === 'i' ? clamp(r.t.s / 0.85, 0.7, 1.5) : ty === 's' ? clamp(0.6 + r.t.s * 0.6, 0.7, 1.5) : ty === 'c' ? clamp(r.t.s / 1.1, 0.8, 1.3) : 1;
     const fr = FIRE[r.k]; if (fr && (ty === 's' || ty === 'g' || (ty === 'i' && r.t.f >= 0.8))) { u.rng = r.k === 'art' && CG.era === 'mei' ? 50 : fr[0]; u.fire = fr[1] * (ty === 'i' ? 0.7 : 1); }
+    // 섞여 든 병종: 창대에 섞인 철포·활은 조금 쏘고, 사격대에 섞인 창병은 사격을 묽힌다
+    if (u.mix) {
+      let sm = 0, sk = null; for (const k in u.mix) { const t = CG.ut[k]; if (t && FIRE[k] && typeOf(t) === 's') { sm += u.mix[k]; if (!sk || u.mix[k] > u.mix[sk]) sk = k; } }
+      const sf = sm / Math.max(1, r.men);
+      if (ty === 'i' && !u.fire && sk && sf >= 0.12) { u.rng = FIRE[sk][0] * 0.9; u.fire = FIRE[sk][1] * 0.7 * clamp(sf * 2, 0.25, 1); }
+      else if (ty === 's' && u.fire) u.fire *= clamp(0.35 + sf * 0.75, 0.5, 1);
+    }
     u.ai = side !== Bt.ps || !Bt.cmdOK(a);
     u.sup = 1; u.stock = 1; u.supLine = 1;
     TAC.initUnit(Bt, u, a, r, cm);
@@ -233,7 +255,7 @@ const BAT = (() => {
   function deploySide(Bt, side, armies, zone) {
     const G = Bt.G, { x0, x1, yF, up } = zone; // up: 적 방향 (-1 위)
     const tot = armies.reduce((t, a) => t + CSIM.menOf(a), 0) || 1;
-    const R = Math.max(300, tot / 15);
+    const R = Bt.R;
     let xa = x0; const span = x1 - x0;
     for (const a of armies) {
       const regs = regiments(Bt.CG, a, R); if (!regs.length) continue;
@@ -308,7 +330,9 @@ const BAT = (() => {
     const cmdOK = o.cmdOK || (() => true);
     const A = { [ps]: CSIM.inBattle(CG, B, ps), [es]: CSIM.inBattle(CG, B, es) };
     const men = s => A[s].reduce((t, a) => t + CSIM.menOf(a), 0);
-    const nReg = s => { const R = Math.max(300, men(s) / 15); return A[s].reduce((t, a) => t + regiments(CG, a, R).length, 0); };
+    // 한 대의 인원: 두 편을 합쳐 36대 남짓 (적어도 250명). 같은 R이므로 부대 수가 곧 병력이다
+    const R = Math.max(250, (men(1) + men(2)) / 36);
+    const nReg = s => A[s].reduce((t, a) => t + regiments(CG, a, R).length, 0);
     const nMax = Math.max(nReg(1), nReg(2));
     const W = Math.round(clamp(110 + nMax * 10.5, 170, 300) / CS) * CS, H = Math.round(W * 0.7 / CS) * CS;
     const seed = ((CG.seed || 1) * 7919 + B.id * 104729) >>> 0, rng = CSIM.rng(seed);
@@ -345,7 +369,7 @@ const BAT = (() => {
       aiSides: [es], aiState: { 1: {}, 2: {} }, toasts: [], diff: 0, srcCells: [null, [], []], infA: new Uint8Array(N), infB: new Uint8Array(N),
       dlMode: 'none', deadline: 1e9, dlExt: 0, vpLog: [], genNo: {}, hgt: hg,
     };
-    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm };
+    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm, R };
     // 시간 제한은 없다: 한쪽이 물러나기로 하거나, 무너지거나, 항복할 때까지 밤에도 싸운다
     Bt.dusk = Math.max(0, (18 - hour0) * 60); Bt.lastFight = 0;
     // 전역 지도에서 포위된 쪽은 물러날 수 없다 (그 편의 군세가 모두 포위되어 있으면)
@@ -413,7 +437,7 @@ const BAT = (() => {
         const fk = TAC.fireK(Bt, u, tgt, d); if (!fk) return;
         let dmg = eff(u) * u.fire * tm * (1 - 0.6 * d / R) * (G.sc.fireMul || 1) * (G.sc.cmb || 1) * fk;
         if (u.moved) dmg *= 0.45; if (u.combat && u.blockBy) dmg *= 0.6;
-        dmg *= 2; tgt.org = Math.max(0, tgt.org - dmg * K_ORG); tgt.hp -= dmg * K_HP * 0.8; tgt.combat = Math.max(tgt.combat, 1); tgt.ent = Math.max(0, tgt.ent - 0.002);
+        dmg *= 2 / (tgt.sz || 1); tgt.org = Math.max(0, tgt.org - dmg * K_ORG); tgt.hp -= dmg * K_HP * 0.8; tgt.combat = Math.max(tgt.combat, 1); tgt.ent = Math.max(0, tgt.ent - 0.002);
         if (tgt.org <= UT[tgt.type].org * 0.08 && tgt.st === 'ok') startRetreat(G, tgt);
         u.fireT = G.t; u.fireAt = [tgt.x, tgt.y]; u.fireTgt = tgt.id; u.xp = Math.min(1, u.xp + 0.0008);
       },
@@ -542,7 +566,7 @@ const BAT = (() => {
       for (const u of list) {
         const hp = clamp(u.hp, 0, 100) / 100;
         const left = u.leave ? u.men0 * hp : u.fled ? u.men0 * hp * 0.8 : u.dead ? 0 : u.men0 * hp; // 괴멸·항복한 대는 흩어진다 (싸우지 않고 떠난 대는 그대로)
-        perK[u.k] = perK[u.k] || [0, 0]; perK[u.k][0] += u.men0; perK[u.k][1] += left;
+        const mx = u.mix || { [u.k]: u.men0 }; for (const k in mx) { const f0 = mx[k] / Math.max(1, u.men0); perK[k] = perK[k] || [0, 0]; perK[k][0] += mx[k]; perK[k][1] += left * f0; }
         const T = UT[u.type];
         if (u.leave) { okMen += left; mor += 45 * left; }
         else if (u.fled || u.st === 'retreat' || u.dead) { routMen += left; mor += Math.min(18, 100 * u.org / T.org) * left; }
