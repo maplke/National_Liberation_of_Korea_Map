@@ -48,7 +48,8 @@ const TACUI = (() => {
     $('tac').hidden = false; $('tEnd').hidden = true; $('tLog').innerHTML = ''; $('tTip').hidden = true;
     $('tNm').textContent = B.nm;
     const tnm = ['들판', '숲', '습지', '구릉', '산지', '마을', '모래땅', '험지'][Bt.T.terr] || '';
-    $('tSub').textContent = `${tnm}${Bt.T.river ? ' · 강과 여울' : ''}${B.pass ? ' · 길목' : ''} · ${(S.M.W * M_ / 1000).toFixed(1)}×${(S.M.H * M_ / 1000).toFixed(1)}km`;
+    const st = Bt.site; $('tSub').textContent = `${st ? st.kj + ' ' + st.nm : tnm}${st && st.k !== 'river' && Bt.T.rivers && Bt.T.rivers.length ? ' · 강과 여울' : ''}${Bt.T.trails && Bt.T.trails.length ? ' · 산길' : ''} · ${(S.M.W * M_ / 1000).toFixed(1)}×${(S.M.H * M_ / 1000).toFixed(1)}km`;
+    if (st) $('tSub').title = st.d;
     renderSpeeds(); renderTopBtns(); renderDeploy(); renderOob(true); renderInfo(true); renderBal(); renderStrat();
     $('tac').classList.toggle('oob-open', S.oobOpen);
     resize(); fit();
@@ -96,8 +97,7 @@ const TACUI = (() => {
       if (rr() < 0.5) { g.beginPath(); g.moveTo(px + pw / 2, py); g.lineTo(px + pw / 2, py + ph); g.stroke(); }
     }
     // 3) 등고선 (5m 가는 선, 25m 굵은 선)
-    contours(g, T, 5, 'rgba(128,92,52,.30)', 0.16);
-    contours(g, T, 25, 'rgba(116,78,40,.55)', 0.3);
+    { const big = hmax > 220; contours(g, T, big ? 20 : 5, 'rgba(128,92,52,.30)', 0.16); contours(g, T, big ? 100 : 25, 'rgba(116,78,40,.55)', 0.3); }
     // 4) 습지
     for (let y = 0; y < T.gh; y += 2) for (let x = 0; x < T.gw; x += 2) {
       const i = y * T.gw + x; if (T.cov[i] !== 3) continue; const px = x * T.fr, py = y * T.fr;
@@ -109,20 +109,28 @@ const TACUI = (() => {
     g.strokeStyle = 'rgba(62,98,108,.55)'; g.lineWidth = 0.16;
     for (let y = 1; y < T.H; y += 2.6) for (let x = (y * 1.7) % 3; x < T.W; x += 3.2) { if (T.wat[fi(x, y)] !== 2) continue; g.beginPath(); g.arc(x, y + 1, 1.1, Math.PI * 1.15, Math.PI * 1.85); g.stroke(); }
     // 6) 강: 물빛 띠, 둑, 흐름, 여울
-    if (T.river) {
-      const half = 26 / M_;
-      const band = (off) => { g.beginPath(); T.river.forEach(([x, y], k) => k ? g.lineTo(x, y + off) : g.moveTo(x, y + off)); };
+    const RIV = T.rivers || (T.river ? [{ pts: T.river, half: 26 / M_ }] : []);
+    if (RIV.length) {
       g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
-      band(0); g.strokeStyle = 'rgba(214,226,214,.6)'; g.lineWidth = half * 2 + 1.2; g.stroke();
-      band(0); g.strokeStyle = 'rgba(118,160,166,.95)'; g.lineWidth = half * 2; g.stroke();
-      for (const off of [-half, half]) { band(off); g.strokeStyle = 'rgba(46,80,92,.75)'; g.lineWidth = 0.22; g.stroke(); }
-      g.setLineDash([2.2, 3.4]); band(0); g.strokeStyle = 'rgba(232,240,232,.55)'; g.lineWidth = 0.16; g.stroke(); g.setLineDash([]);
+      for (const R of RIV) {
+        const half = R.half, band = () => { g.beginPath(); R.pts.forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); };
+        band(); g.strokeStyle = 'rgba(214,226,214,.6)'; g.lineWidth = half * 2 + 1.2; g.stroke();
+        band(); g.strokeStyle = 'rgba(46,80,92,.75)'; g.lineWidth = half * 2 + 0.44; g.stroke(); // 둑
+        band(); g.strokeStyle = 'rgba(118,160,166,.97)'; g.lineWidth = half * 2; g.stroke();
+        g.setLineDash([2.2, 3.4]); band(); g.strokeStyle = 'rgba(232,240,232,.55)'; g.lineWidth = 0.16; g.stroke(); g.setLineDash([]);
+      }
       for (const [fx, fy] of T.fords || []) {
-        g.fillStyle = 'rgba(226,214,176,.85)'; for (let k = 0; k < 16; k++) { g.beginPath(); g.arc(fx + (rr() - 0.5) * 3.6, fy + (rr() - 0.5) * half * 2, 0.18 + rr() * 0.16, 0, 7); g.fill(); }
-        g.strokeStyle = 'rgba(70,52,30,.7)'; g.lineWidth = 0.2; g.beginPath(); g.moveTo(fx - 1.8, fy - half - 0.4); g.lineTo(fx - 1.8, fy + half + 0.4); g.moveTo(fx + 1.8, fy - half - 0.4); g.lineTo(fx + 1.8, fy + half + 0.4); g.stroke();
+        const half = Math.max(...RIV.map(r => r.half)); g.fillStyle = 'rgba(226,214,176,.85)'; for (let k = 0; k < 18; k++) { g.beginPath(); g.arc(fx + (rr() - 0.5) * half * 2.4, fy + (rr() - 0.5) * half * 2.4, 0.18 + rr() * 0.16, 0, 7); g.fill(); }
+        g.strokeStyle = 'rgba(70,52,30,.7)'; g.lineWidth = 0.2; g.beginPath(); g.arc(fx, fy, half * 1.35, 0, 7); g.stroke();
       }
       g.restore();
     }
+    // 6b) 고개·협곡의 산벽: 갈 수 없는 칸에 우모 (짧은 빗금)
+    { const Mb = Bt.M; g.save(); g.strokeStyle = 'rgba(96,66,38,.42)'; g.lineWidth = 0.18;
+      for (let j = 0; j < Mb.N; j++) { if (Mb.pass[j] || Mb.sea[j]) continue; const x = Mb.cx(j), y = Mb.cy(j); g.fillStyle = 'rgba(120,92,60,.16)'; g.fillRect(x - Mb.cs / 2, y - Mb.cs / 2, Mb.cs, Mb.cs);
+        const dx = hF(x + 1, y) - hF(x - 1, y), dy = hF(x, y + 1) - hF(x, y - 1), L = Math.hypot(dx, dy) || 1, ux = -dx / L, uy = -dy / L; // 내리막 쪽으로 빗금
+        for (let k = 0; k < 2; k++) { const ox = x + (rr() - 0.5) * Mb.cs, oy = y + (rr() - 0.5) * Mb.cs; g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox + ux * 0.9, oy + uy * 0.9); g.stroke(); } }
+      g.restore(); }
     // 7) 숲: 엷은 칠 위에 둥근 소나무
     for (let y = 0; y < T.gh; y += 2) for (let x = 0; x < T.gw; x += 2) { const i = y * T.gw + x; if (T.cov[i] === 1) { g.fillStyle = 'rgba(122,140,92,.30)'; g.fillRect(x * T.fr - 0.1, y * T.fr - 0.1, T.fr * 2 + 0.2, T.fr * 2 + 0.2); } }
     const trees = [];
@@ -135,15 +143,18 @@ const TACUI = (() => {
       g.strokeStyle = 'rgba(40,50,30,.75)'; g.lineWidth = 0.08; g.beginPath(); g.ellipse(x, y, r, r * 0.72, 0, 0, 7); g.stroke();
     }
     // 8) 가도: 붉은 측량선 (이노 화풍)
-    if (T.roadPts && T.roadPts.length > 1) {
+    for (const RP of (T.roads || (T.roadPts ? [T.roadPts] : []))) {
+      if (!RP || RP.length < 2) continue;
       g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
-      const rp = () => { g.beginPath(); T.roadPts.forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); };
+      const rp = () => { g.beginPath(); RP.forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); };
       rp(); g.strokeStyle = 'rgba(246,238,214,.75)'; g.lineWidth = 1.1; g.stroke();
       rp(); g.strokeStyle = 'rgba(178,52,38,.92)'; g.lineWidth = 0.38; g.stroke();
       // 이정 표시
-      let acc = 0; for (let k = 1; k < T.roadPts.length; k++) { const [x0, y0] = T.roadPts[k - 1], [x1, y1] = T.roadPts[k]; acc += hyp(x1 - x0, y1 - y0); if (acc > 16) { acc = 0; g.fillStyle = 'rgba(178,52,38,.9)'; g.beginPath(); g.arc(x1, y1, 0.42, 0, 7); g.fill(); } }
+      let acc = 0; for (let k = 1; k < RP.length; k++) { const [x0, y0] = RP[k - 1], [x1, y1] = RP[k]; acc += hyp(x1 - x0, y1 - y0); if (acc > 16) { acc = 0; g.fillStyle = 'rgba(178,52,38,.9)'; g.beginPath(); g.arc(x1, y1, 0.42, 0, 7); g.fill(); } }
       g.restore();
     }
+    // 8b) 산길: 갈색 점선
+    for (const tr of T.trails || []) { g.save(); g.lineCap = 'round'; g.strokeStyle = 'rgba(240,226,190,.7)'; g.lineWidth = 1.2; g.beginPath(); tr.pts.forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); g.setLineDash([1.1, 0.9]); g.strokeStyle = 'rgba(110,62,24,.95)'; g.lineWidth = 0.45; g.beginPath(); tr.pts.forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); g.restore(); }
     // 9) 마을: 흙빛 마당과 초가지붕
     for (const [vx, vy, vr] of T.vil || []) {
       g.fillStyle = 'rgba(206,178,128,.35)'; g.beginPath(); g.ellipse(vx, vy, vr * 1.35, vr, 0, 0, 7); g.fill();

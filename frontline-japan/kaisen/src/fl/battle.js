@@ -22,91 +22,270 @@ const BAT = (() => {
     }
     return out;
   }
-  // 전역 지도의 둘레 지형을 표본으로 삼아 짓는다. 위쪽이 적, 아래쪽이 아군 (theta: 아군 → 적 방향)
-  function genTerrain(CG, B, W, H, rng, theta) {
+  /* ---------------- 실제 지리: 전역 지도의 등고선·해안·강·가도를 전장 둘레에서 읽는다 ---------------- */
+  const dec10 = (arr, off) => { const n = (arr.length - off) >> 1, f = new Float32Array(n * 2); for (let i = 0; i < n * 2; i++) f[i] = arr[off + i] / 10; return f; };
+  const bbOf = p => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let i = 0; i < p.length; i += 2) { if (p[i] < a) a = p[i]; if (p[i] > c) c = p[i]; if (p[i + 1] < b) b = p[i + 1]; if (p[i + 1] > d) d = p[i + 1]; } return [a, b, c, d]; };
+  function geoIdx(M) {
+    if (M._geo) return M._geo;
+    const raw = M.raw || {}, poly = p => ({ p, bb: bbOf(p) });
+    return (M._geo = {
+      cont: (raw.contours || []).map(r => Object.assign(poly(dec10(r, 1)), { lv: r[0] })),
+      land: (M.land_ || []).map(poly), lake: (M.lakes_ || []).map(poly),
+      imp: (raw.impass || []).map(r => poly(dec10(r, 0))),
+      riv: (M.rivers_ || []).map(r => Object.assign(poly(r.p), { c: r.c })),
+      lv: raw.clevels || [150, 400, 800, 1300, 2000, 2700],
+    });
+  }
+  function pip(p, x, y) { let ins = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) { const yi = p[i + 1], yj = p[j + 1]; if ((yi > y) !== (yj > y) && x < (p[j] - p[i]) * (y - yi) / (yj - yi) + p[i]) ins = !ins; } return ins; }
+  const inBB = (o, X, Y, r = 0) => X >= o.bb[0] - r && X <= o.bb[2] + r && Y >= o.bb[1] - r && Y <= o.bb[3] + r;
+  // 전장 좌표 (x 오른쪽, y 아래 = 아군 뒤쪽, 위 = theta 쪽) ↔ 전역 지도 좌표. S: 실제 거리를 이만큼 줄여 담는다
+  function frame(CG, B, theta, W, H, S) {
+    const M = CG.M, pk = (M.ky || 110.57) / 110.57, ca = Math.cos(theta), sa = Math.sin(theta), k = FL_M * S / 1000 * pk;
+    const toW = (x, y) => { const l = (x - W / 2) * k, f = (H / 2 - y) * k; return [B.x + f * ca - l * sa, B.y + f * sa + l * ca]; };
+    const toL = (X, Y) => { const dx = X - B.x, dy = Y - B.y, f = dx * ca + dy * sa, l = -dx * sa + dy * ca; return [W / 2 + l / k, H / 2 - f / k]; };
+    const cs = [toW(0, 0), toW(W, 0), toW(0, H), toW(W, H)], pad = 1.5;
+    const wb = [Math.min(...cs.map(c => c[0])) - pad, Math.min(...cs.map(c => c[1])) - pad, Math.max(...cs.map(c => c[0])) + pad, Math.max(...cs.map(c => c[1])) + pad];
+    return { S, k, pk, toW, toL, wb, W, H, hit: o => !(o.bb[2] < wb[0] || o.bb[0] > wb[2] || o.bb[3] < wb[1] || o.bb[1] > wb[3]) };
+  }
+  // 높이 (m)·바다·험지를 NX×NY 표본으로. 등고선 띠 + 가도 꼭짓점의 실측 높이로 골짜기 바닥을 바로잡는다
+  function geoField(CG, F, NX, NY) {
+    const M = CG.M, g = geoIdx(M), W = F.W, H = F.H;
+    const cont = g.cont.filter(F.hit), land = g.land.filter(F.hit), lake = g.lake.filter(F.hit), imp = g.imp.filter(F.hit);
+    const nxt = L => { for (const v of g.lv) if (v > L) return v; return L + 600; };
+    const vs = []; for (let i = 0; i < M.nv; i++) { const X = M.vx[i], Y = M.vy[i]; if (X >= F.wb[0] - 2 && X <= F.wb[2] + 2 && Y >= F.wb[1] - 2 && Y <= F.wb[3] + 2) vs.push([X, Y, M.ve[i]]); }
+    const N = NX * NY, e = new Float32Array(N), sea = new Float32Array(N), im = new Float32Array(N);
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const k = j * NX + i, [X, Y] = F.toW(i / (NX - 1) * W, j / (NY - 1) * H);
+      const wet = !land.some(o => inBB(o, X, Y) && pip(o.p, X, Y)) || lake.some(o => inBB(o, X, Y) && pip(o.p, X, Y));
+      let L = 0; for (const o of cont) if (o.lv > L && inBB(o, X, Y) && pip(o.p, X, Y)) L = o.lv;
+      e[k] = wet ? 0 : L ? L + (nxt(L) - L) * 0.3 : 35; sea[k] = wet ? 1 : 0;
+      if (!wet && imp.some(o => inBB(o, X, Y) && pip(o.p, X, Y))) im[k] = 1;
+    }
+    // 띠의 계단을 부드럽게 (실제 1.2km 남짓)
+    const sp = W * FL_M * F.S / (NX - 1), rb = Math.max(1, Math.round(1200 / sp));
+    const blur = a => { const t = new Float32Array(N); for (let pass = 0; pass < 2; pass++) { for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { let s = 0, n = 0; for (let d = -rb; d <= rb; d++) { const ii = i + d; if (ii < 0 || ii >= NX) continue; s += a[j * NX + ii]; n++; } t[j * NX + i] = s / n; } for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { let s = 0, n = 0; for (let d = -rb; d <= rb; d++) { const jj = j + d; if (jj < 0 || jj >= NY) continue; s += t[jj * NX + i]; n++; } a[j * NX + i] = s / n; } } };
+    blur(e);
+    // 가도 꼭짓점 (실측 높이): 1.6km 안이면 그쪽으로 끌어당긴다
+    const R = 1.6 * F.pk;
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const k = j * NX + i; if (sea[k]) continue; const [X, Y] = F.toW(i / (NX - 1) * W, j / (NY - 1) * H);
+      let sw = 0, sv = 0, dm = 1e9; for (const v of vs) { const d = hyp(v[0] - X, v[1] - Y); if (d > R) continue; const w = 1 / (d * d + 0.15); sw += w; sv += w * v[2]; dm = Math.min(dm, d); }
+      if (sw) { const b = clamp(1 - dm / R, 0, 1) * 0.85; e[k] = e[k] * (1 - b) + (sv / sw) * b; }
+    }
+    const at = (a, x, y) => { const fx = clamp(x / W * (NX - 1), 0, NX - 1.001), fy = clamp(y / H * (NY - 1), 0, NY - 1.001), ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy; return (a[iy * NX + ix] * (1 - tx) + a[iy * NX + ix + 1] * tx) * (1 - ty) + (a[(iy + 1) * NX + ix] * (1 - tx) + a[(iy + 1) * NX + ix + 1] * tx) * ty; };
+    return { e, sea, im, NX, NY, at };
+  }
+  // 전장 안을 지나는 강 (전장 좌표 꺾은선)과 가도 (꼭짓점 쌍)
+  function geoLines(CG, F) {
+    const M = CG.M, g = geoIdx(M), W = F.W, H = F.H, out = { riv: [], roads: [] }, P = 30;
+    const inn = ([x, y]) => x > -P && x < W + P && y > -P && y < H + P;
+    for (const r of g.riv.filter(F.hit)) {
+      const q = []; for (let i = 0; i < r.p.length; i += 2) q.push(F.toL(r.p[i], r.p[i + 1]));
+      let cur = [];
+      for (let i = 0; i < q.length; i++) {
+        if (inn(q[i]) || (i > 0 && inn(q[i - 1])) || (i + 1 < q.length && inn(q[i + 1]))) cur.push(q[i]);
+        else { if (cur.length > 1) out.riv.push({ c: r.c, pts: cur }); cur = []; }
+      }
+      if (cur.length > 1) out.riv.push({ c: r.c, pts: cur });
+    }
+    const A = CG.adj; if (A) for (let u = 0; u < M.nv; u++) {
+      const X = M.vx[u], Y = M.vy[u]; if (X < F.wb[0] - 3 || X > F.wb[2] + 3 || Y < F.wb[1] - 3 || Y > F.wb[3] + 3) continue;
+      for (let k = A.st[u]; k < A.st[u + 1]; k++) { const v = A.to[k]; if (v < u || A.cls[k] > 2) continue; const a = F.toL(X, Y), b = F.toL(M.vx[v], M.vy[v]); if (!inn(a) && !inn(b)) continue; out.roads.push({ pts: [a, b], cls: A.cls[k], ter: A.ter[k] }); }
+    }
+    return out;
+  }
+  // 회전 터의 꼴: 고개·협곡·해안·강·성시·구릉·들판
+  const SITE = {
+    pass: { nm: '고개', kj: '峠', d: '가도가 산마루를 넘는 좁은 길목. 마루를 쥔 쪽이 내려다보며 싸운다. 양옆은 가파른 산이라 대군을 펼칠 수 없다' },
+    gorge: { nm: '협곡', kj: '峽', d: '양쪽이 가파른 산인 좁은 골짜기. 군세는 앞뒤로 늘어설 수밖에 없고, 정면이 좁아 수가 많아도 한꺼번에 싸우지 못한다' },
+    coast: { nm: '해안 길', kj: '濱', d: '한쪽은 바다, 한쪽은 산자락. 바다 쪽으로는 돌아 들어갈 수 없다' },
+    river: { nm: '강 건너기', kj: '川', d: '강이 전장을 가른다. 여울과 다리 말고는 건너기 어렵다' },
+    town: { nm: '성시', kj: '町', d: '마을과 집들이 늘어선 곳. 집 사이에서는 기마가 힘을 쓰지 못한다' },
+    hills: { nm: '구릉', kj: '丘', d: '낮은 언덕이 이어진 땅. 높은 곳을 쥐는 쪽이 유리하다' },
+    basin: { nm: '분지', kj: '盆', d: '산으로 둘러싸인 들. 가운데는 넓지만, 양옆 산자락을 쥔 쪽이 내려다보며 싸운다' },
+    field: { nm: '들판', kj: '原', d: '탁 트인 들. 군세를 넓게 펼쳐 날개와 우회를 겨룬다' },
+  };
+  function siteOf(CG, B, theta) {
+    const M = CG.M, A = CG.adj;
+    // 둘레 3km 가도의 오르막 (ter 2 고갯길, 1 산길)
+    let ter = 0, saddle = false, v0 = -1, bd = 3;
+    if (A) for (let u = 0; u < M.nv; u++) {
+      if (Math.abs(M.vx[u] - B.x) > 3 || Math.abs(M.vy[u] - B.y) > 3) continue;
+      const d = hyp(M.vx[u] - B.x, M.vy[u] - B.y); if (d < bd) { bd = d; v0 = u; }
+      for (let k = A.st[u]; k < A.st[u + 1]; k++) if (A.cls[k] <= 2) ter = Math.max(ter, A.ter[k]);
+    }
+    // 고갯마루: 가장 가까운 가도 꼭짓점에서 길이 양쪽으로 다 내려간다 (또는 둘레 3km 안에서 가장 높은 길목)
+    if (v0 >= 0 && M.ve[v0] >= 250) {
+      let up = 0, dn = 0; for (let k = A.st[v0]; k < A.st[v0 + 1]; k++) if (A.cls[k] <= 2) { if (M.ve[A.to[k]] < M.ve[v0] - 15) dn++; else up++; }
+      saddle = dn >= 2 && up === 0;
+    }
+    // 10km 둘레를 표본으로
+    const F = frame(CG, B, theta, 400, 400, 1), geo = geoField(CG, F, 25, 25);
+    let side = [0, 0, 0], sea = [0, 0, 0], n = [0, 0, 0], floorMin = 1e9, mx = -1e9, mn = 1e9, seaN = 0;
+    for (let j = 5; j < 20; j++) {
+      let rowMin = 1e9;
+      for (let i = 0; i < 25; i++) {
+        const k = j * 25 + i, b = i < 7 ? 0 : i > 17 ? 2 : 1; if (geo.sea[k]) { sea[b]++; seaN++; continue; }
+        side[b] += geo.e[k]; n[b]++; mx = Math.max(mx, geo.e[k]); mn = Math.min(mn, geo.e[k]); if (b === 1) rowMin = Math.min(rowMin, geo.e[k]);
+      }
+      if (rowMin < 1e9) floorMin = Math.min(floorMin, rowMin);
+    }
+    const av = b => n[b] ? side[b] / n[b] : 0, cav = av(1), rise = Math.min(av(0), av(2)) - cav, rise1 = Math.max(av(0), av(2)) - cav;
+    const seaF = seaN / (15 * 25), lines = geoLines(CG, frame(CG, B, theta, 240, 170, 1.25));
+    const river = lines.riv.some(r => r.pts.some(([x, y]) => x > 40 && x < 200 && y > 40 && y < 130));
+    const pl = CSIM.nearPlace ? CSIM.nearPlace(CG, B.x, B.y, 2.5) : null;
+    let k = 'field'; const pl3 = CSIM.nearPlace ? CSIM.nearPlace(CG, B.x, B.y, 3) : null;
+    if (pl3 && pl3.site && SITE[pl3.site]) k = pl3.site; // 시나리오가 정한 터 (세키가하라 분지 등)
+    else if (B.pass || (saddle && ter >= 1)) k = 'pass';
+    else if (rise > 110 || (ter >= 1 && rise > 60) || (ter === 2 && rise > 30)) k = 'gorge';
+    else if (seaF > 0.12 && Math.max(sea[0], sea[2]) > sea[1]) k = 'coast';
+    else if (river) k = 'river';
+    else if (pl && (pl.kind === 'castle' || pl.kind === 'town')) k = 'town';
+    else if (mx - mn > 90) k = 'hills';
+    return { k, narrow: k === 'pass' || k === 'gorge', ...SITE[k], ter, saddle, rise: Math.round(rise), pl: pl ? pl.nm : null, plKind: pl ? pl.kind : null, plXY: pl ? [pl.x, pl.y] : null };
+  }
+  // 전장을 짓는다: 전역 지도의 실제 지리 (등고선·바다·강·가도)를 바탕으로, 터의 꼴에 따라 고개·협곡의 산벽과 산길을 세운다
+  // 위쪽이 적, 아래쪽이 아군 (theta: 아군 → 적 방향)
+  function genTerrain(CG, B, W, H, rng, theta, site) {
     const M = CG.M, m = v => v / (FL_M * FR); // 미터 → 그림 칸
     const gw = Math.ceil(W / FR), gh = Math.ceil(H / FR), n = gw * gh;
-    const T = { W, H, gw, gh, fr: FR, h: new Float32Array(n), cov: new Uint8Array(n), wat: new Uint8Array(n), ford: new Uint8Array(n), road: new Uint8Array(n), theta };
-    const tr0 = M.terr(B.x, B.y);
-    const SX = 7, SY = 5, smp = [];
-    const ca = Math.cos(theta), sa = Math.sin(theta);
-    const realW = W * FL_M / 1000, realH = H * FL_M / 1000; // km
-    for (let j = 0; j < SY; j++) for (let i = 0; i < SX; i++) {
-      const lx = (i / (SX - 1) - 0.5) * realW * 2, ly = (j / (SY - 1) - 0.5) * realH * 2;
-      const fx = -ly, fy = lx;
-      const X = B.x + (fx * ca - fy * sa) * (M.kmK || 1), Y = B.y + (fx * sa + fy * ca) * (M.kmK || 1);
-      const t = (X >= 0 && Y >= 0 && X < M.W && Y < M.H) ? M.terr(X, Y) : { t: 0, river: false, water: true };
-      smp.push(t);
-    }
+    const T = { W, H, gw, gh, fr: FR, h: new Float32Array(n), cov: new Uint8Array(n), wat: new Uint8Array(n), ford: new Uint8Array(n), road: new Uint8Array(n), trail: new Uint8Array(n), wall: new Uint8Array(n), theta, site, rivers: [], roads: [], trails: [], fords: [], vil: [] };
+    const tr0 = M.terr(B.x, B.y); T.terr = tr0.t;
+    const F = frame(CG, B, theta, W, H, site.narrow ? 1 : 1.25); T.S = F.S;
+    const NX = 44, NY = Math.max(12, Math.round(44 * H / W)), geo = geoField(CG, F, NX, NY), lines = geoLines(CG, F);
+    const SX = 9, SY = 7, smp = [];
+    for (let j = 0; j < SY; j++) for (let i = 0; i < SX; i++) { const [X, Y] = F.toW(i / (SX - 1) * W, j / (SY - 1) * H); smp.push(X >= 0 && Y >= 0 && X < M.W && Y < M.H ? M.terr(X, Y) : { t: 0, water: true }); }
     const at = (x, y, f) => {
       const fx = clamp(x / gw * (SX - 1), 0, SX - 1.001), fy = clamp(y / gh * (SY - 1), 0, SY - 1.001), ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
       const g = (i, j) => f(smp[j * SX + i]);
       return (g(ix, iy) * (1 - tx) + g(ix + 1, iy) * tx) * (1 - ty) + (g(ix, iy + 1) * (1 - tx) + g(ix + 1, iy + 1) * tx) * ty;
     };
-    const AMP = { 0: 12, 1: 22, 2: 3, 3: 42, 4: 90, 5: 8, 6: 4, 7: 70 }, FOR = { 0: 0.12, 1: 0.55, 2: 0.05, 3: 0.27, 4: 0.45, 5: 0.08, 6: 0.02, 7: 0.4 };
+    // 잔기복 (실제 높이 위에 얹는 언덕·둔덕)
+    const AMP = { 0: 7, 1: 13, 2: 2, 3: 22, 4: 34, 5: 4, 6: 3, 7: 30 }, FOR = { 0: 0.12, 1: 0.55, 2: 0.05, 3: 0.27, 4: 0.45, 5: 0.08, 6: 0.02, 7: 0.4 };
     const n1 = noise2(rng, gw, gh, m(380)), n2 = noise2(rng, gw, gh, m(150)), n3 = noise2(rng, gw, gh, m(210)), n4 = noise2(rng, gw, gh, m(90)), n5 = noise2(rng, gw, gh, m(900));
     for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
-      const i = y * gw + x;
-      const amp = at(x, y, s => s.water ? 0 : AMP[s.t] || 10);
-      // 큰 굴곡 + 언덕 + 잔물결
-      T.h[i] = amp * (n5[i] * 0.55 + n1[i] * 0.6 + n2[i] * 0.22);
-      const fr = at(x, y, s => s.water ? 0 : FOR[s.t] || 0.1);
+      const i = y * gw + x, px = (x + 0.5) * FR, py = (y + 0.5) * FR;
+      const e0 = geo.at(geo.e, px, py), dd = 10;
+      const sl = (Math.abs(geo.at(geo.e, px + dd, py) - geo.at(geo.e, px - dd, py)) + Math.abs(geo.at(geo.e, px, py + dd) - geo.at(geo.e, px, py - dd))) / (2 * dd * FL_M * F.S);
+      const amp = at(x, y, s => s.water ? 0 : AMP[s.t] || 7) + clamp(sl * 120, 0, 30);
+      T.h[i] = e0 + amp * (n5[i] * 0.55 + n1[i] * 0.6 + n2[i] * 0.22) + geo.at(geo.im, px, py) * (70 + 90 * n4[i]);
+      const fr = at(x, y, s => s.water ? 0 : FOR[s.t] || 0.1) + clamp(sl * 5, 0, 0.45);
       if (n3[i] < fr * 0.9 && n4[i] > 0.25) T.cov[i] = 1;
       const mr = at(x, y, s => s.t === 2 ? 0.45 : 0);
       if (mr > 0 && n4[i] < mr * 0.8 && T.cov[i] === 0) T.cov[i] = 3;
-      const sea = at(x, y, s => s.water ? 1 : 0);
-      if (sea > 0.55) { T.wat[i] = 2; T.cov[i] = 0; T.h[i] = 0; }
+      if (geo.at(geo.sea, px, py) > 0.5) { T.wat[i] = 2; T.cov[i] = 0; T.h[i] = 0; }
     }
-    if (B.pass) for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { const u = Math.abs(x / gw - 0.5); if (u > 0.2) T.h[y * gw + x] += (u - 0.2) * 520 * (0.7 + 0.6 * n2[y * gw + x]); }
-    // 마을
-    T.vil = [];
-    const vil = tr0.t === 5 ? 3 : 1 + (rng() < 0.65 ? 1 : 0);
-    for (let k = 0; k < vil; k++) {
-      const cx = (0.18 + rng() * 0.64) * gw, cy = (0.34 + rng() * 0.32) * gh, r = m(70 + rng() * 60);
-      if (T.wat[Math.floor(cy) * gw + Math.floor(cx)]) continue;
-      T.vil.push([cx * FR, cy * FR, r * FR]);
-      for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r * 1.4); x <= cx + r * 1.4; x++) {
+    // ---- 고개·협곡: 골짜기 바닥 (줄마다 낮은 곳) 양옆에 가파른 산벽을 세운다
+    let cxAt = () => W / 2, hwAt = () => W; const basin = site.k === 'basin';
+    if (site.narrow || basin) {
+      const cxs = new Float32Array(gh);
+      for (let y = 0; y < gh; y++) { let best = gw / 2, bh = 1e9; for (let x = Math.floor(gw * 0.28); x < gw * 0.72; x += 2) { const i = y * gw + x; const v = T.h[i] + Math.abs(x - gw / 2) * FR * 0.6 + (T.wat[i] === 2 ? 999 : 0); if (v < bh) { bh = v; best = x; } } cxs[y] = best * FR; }
+      const win = Math.round(m(1100));
+      for (let pass = 0; pass < 3; pass++) { const c2 = cxs.slice(); for (let y = 0; y < gh; y++) { let s = 0, k = 0; for (let d = -win; d <= win; d += 2) { const yy = y + d; if (yy < 0 || yy >= gh) continue; s += c2[yy]; k++; } cxs[y] = clamp(s / k, W * 0.34, W * 0.66); } }
+      cxAt = y => cxs[clamp(Math.floor(y / FR), 0, gh - 1)];
+      const pass = site.k === 'pass', ytop = B.def ? (B.def === site.es ? H * 0.36 : H * 0.64) : H * 0.5;
+      const wn = noise2(rng, 2, gh, m(800)), hw0 = basin ? W * 0.3 : (pass ? 400 : 540) / FL_M;
+      hwAt = y => { let h = hw0 * (0.72 + 0.6 * wn[clamp(Math.floor(y / FR), 0, gh - 1) * 2]); if (pass) h *= 0.7 + 0.55 * Math.min(1, Math.abs(y - ytop) / (H * 0.4)); return h; };
+      const wallH = basin ? 110 : pass ? 150 : 200, ramp = basin ? 34 : 8;
+      for (let y = 0; y < gh; y++) {
+        const py = (y + 0.5) * FR, c = cxAt(py), hw = hwAt(py);
+        for (let x = 0; x < gw; x++) {
+          const i = y * gw + x; if (T.wat[i] === 2) continue; const d = Math.abs((x + 0.5) * FR - c) - hw; if (d <= 0) continue;
+          const k = Math.min(1, d / ramp), kk = k * k * (3 - 2 * k);
+          if (basin) { T.h[i] += wallH * kk + d * 0.5 + (n2[i] - 0.5) * 40 * kk; if (n3[i] < 0.6) T.cov[i] = 1; continue; } // 분지: 산자락은 오를 수 있다
+          T.h[i] += wallH * kk + d * 1.4 + (n4[i] - 0.5) * 110 * kk + (n2[i] - 0.5) * 50 * kk;
+          if (d > ramp * 0.55) T.wall[i] = 1; // 산벽: 군세가 오를 수 없다
+          if (n3[i] < 0.82) T.cov[i] = 1; // 산은 숲으로 덮였다
+        }
+      }
+      if (basin) { T.basin = true; } else {
+      if (pass) for (let y = 0; y < gh; y++) { const py = (y + 0.5) * FR, a = 100 * Math.max(0, 1 - ((py - ytop) / (H * 0.62)) ** 2); for (let x = 0; x < gw; x++) T.h[y * gw + x] += a; }
+      T.ytop = ytop; T.cxAt = cxAt; T.hwAt = hwAt;
+      // 산길: 골짜기 한쪽 산허리를 따라 적의 옆구리로 이어지는 좁은 길 (작은 별동대만 지날 수 있다)
+      const sides = [-1, 1].filter(() => rng() < 0.6); if (!sides.length && rng() < 0.6) sides.push(rng() < 0.5 ? -1 : 1);
+      for (const sd of sides) {
+        const pts = [], yA = H * 0.9, yB = H * 0.1, ph = rng() * 6;
+        for (let y = yA; y >= yB - 0.01; y -= 2.5) { const t = (yA - y) / (yA - yB), tp = Math.min(1, Math.min(t, 1 - t) / 0.16); pts.push([clamp(cxAt(y) + sd * (hwAt(y) - 1 + (15 + 3 * Math.sin(y / 11 + ph)) * tp), 3, W - 3), y]); }
+        T.trails.push({ sd, pts });
+        for (let k = 1; k < pts.length; k++) strokeG(T, pts[k - 1], pts[k], 0.9, i => { T.trail[i] = 1; });
+      }
+      }
+    }
+    // ---- 강: 실제 물길 (큰 강 폭 약 76m, 작은 강 약 34m)
+    for (const r of lines.riv) {
+      let pts = r.pts;
+      for (let it = 0; it < 2; it++) { const q = [pts[0]]; for (let k = 0; k < pts.length - 1; k++) { const [a, b] = [pts[k], pts[k + 1]]; q.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); } q.push(pts[pts.length - 1]); pts = q; }
+      if (site.narrow) { let dx = 0, dy = 0; for (let k = 1; k < pts.length; k++) { dx += Math.abs(pts[k][0] - pts[k - 1][0]); dy += Math.abs(pts[k][1] - pts[k - 1][1]); } if (dy > dx * 1.3) pts = pts.map(([x, y]) => [clamp(x, cxAt(y) - hwAt(y) * 0.6, cxAt(y) + hwAt(y) * 0.6), y]); }
+      T.rivers.push({ pts, half: (r.c === 2 ? 38 : 17) / FL_M, c: r.c });
+    }
+    const rd = new Float32Array(n).fill(9), rh = new Float32Array(n);
+    for (const r of T.rivers) for (let k = 1; k < r.pts.length; k++) strokeG(T, r.pts[k - 1], r.pts[k], r.half * 4, (i, d) => { if (d / r.half < rd[i]) { rd[i] = d / r.half; rh[i] = r.half; } });
+    for (let i = 0; i < n; i++) {
+      if (rd[i] >= 4 || T.wat[i] === 2) continue;
+      if (site.narrow) { const py = ((i / gw | 0) + 0.5) * FR; if (Math.abs((i % gw + 0.5) * FR - cxAt(py)) > hwAt(py)) continue; }
+      if (rd[i] < 1) { T.wat[i] = 1; T.cov[i] = 0; T.h[i] = Math.max(0, T.h[i] - 3); } else T.h[i] = Math.max(0, T.h[i] - 3 * (1 - (rd[i] - 1) / 3)); // 물길은 둘레보다 조금 낮다
+    }
+    // ---- 가도: 실제 가도 (꼭짓점 사이 곧은 측량선). 고개·협곡이나 가운데를 지나는 가도가 없으면 골짜기 낮은 데를 따라 낸다
+    const realRd = !site.narrow ? lines.roads.filter(r => r.pts.some(([x, y]) => x > -5 && x < W + 5 && y > -5 && y < H + 5)) : [];
+    const crossMid = realRd.some(r => { const [[x0, y0], [x1, y1]] = r.pts; return Math.min(y0, y1) < H * 0.62 && Math.max(y0, y1) > H * 0.38 && Math.max(x0, x1) > W * 0.1 && Math.min(x0, x1) < W * 0.9; });
+    for (const r of realRd) T.roads.push(r.pts);
+    if (!crossMid) {
+      let rx = site.narrow ? cxAt(H) : W * (0.4 + rng() * 0.2); const pts = [];
+      for (let y = H; y >= 0; y -= FR * 2) {
+        let best = rx, bh = Infinity;
+        for (const dx of [-1, -0.5, 0, 0.5, 1]) {
+          const x = clamp(rx + dx, W * 0.12, W * 0.88), gx = clamp(Math.floor(x / FR), 0, gw - 1), gy = clamp(Math.floor(y / FR), 0, gh - 1), i = gy * gw + gx;
+          const hh = T.h[i] + Math.abs(x - (site.narrow ? cxAt(y) : W / 2)) * (site.narrow ? 0.5 : 0.06) + (T.wat[i] === 2 ? 999 : T.wat[i] === 1 ? 6 : 0);
+          if (hh < bh) { bh = hh; best = x; }
+        }
+        rx = best; pts.push([rx, y]);
+      }
+      T.roads.unshift(pts);
+    }
+    for (const p of T.roads) for (let k = 1; k < p.length; k++) strokeG(T, p[k - 1], p[k], 0.8, i => { if (T.wat[i] !== 2) { T.road[i] = 1; if (T.wat[i] === 1) T.ford[i] = 1; } });
+    T.roadPts = T.roads[0] || null;
+    // ---- 여울: 가도가 강을 건너는 곳 + 강마다 한두 곳
+    const segX = (a, b, c, d) => { const r = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]); if (Math.abs(r) < 1e-9) return null; const t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / r, u = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / r; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] : null; };
+    const inside = ([x, y]) => x > 4 && x < W - 4 && y > 4 && y < H - 4;
+    for (const r of T.rivers) {
+      for (const p of T.roads) for (let k = 1; k < p.length; k++) for (let j = 1; j < r.pts.length; j++) { const q = segX(p[k - 1], p[k], r.pts[j - 1], r.pts[j]); if (q && inside(q) && !T.fords.some(f => hyp(f[0] - q[0], f[1] - q[1]) < 10)) T.fords.push(q); }
+      const inn = r.pts.filter(inside); if (inn.length < 4) continue;
+      const nf = 1 + (rng() < 0.5 ? 1 : 0) + (r.c === 1 ? 1 : 0);
+      for (let f = 0; f < nf; f++) { const q = inn[Math.floor((0.15 + rng() * 0.7) * inn.length)]; if (!T.fords.some(o => hyp(o[0] - q[0], o[1] - q[1]) < 25)) T.fords.push(q.slice()); }
+    }
+    for (const f of T.fords) strokeG(T, [f[0] - 0.01, f[1]], [f[0] + 0.01, f[1]], 2.4, i => { if (T.wat[i] === 1) T.ford[i] = 1; });
+    T.river = T.rivers.length ? T.rivers[0].pts : null;
+    // ---- 마을: 가도 곁에. 성시면 그 고을이 가운데에 크게
+    const onRoad = () => { const p = T.roads[Math.floor(rng() * T.roads.length)]; if (!p) return null; const k = Math.floor(rng() * (p.length - 1)), t = rng(); return [p[k][0] + (p[k + 1][0] - p[k][0]) * t, p[k][1] + (p[k + 1][1] - p[k][1]) * t]; };
+    const vilAt = (cx, cy, r, nm) => {
+      const gx = cx / FR, gy = cy / FR, rr = r / FR; if (gx < 4 || gy < 4 || gx > gw - 4 || gy > gh - 4 || T.wat[Math.floor(gy) * gw + Math.floor(gx)]) return false;
+      T.vil.push([cx, cy, r, nm || null]);
+      for (let y = Math.floor(gy - rr); y <= gy + rr; y++) for (let x = Math.floor(gx - rr * 1.4); x <= gx + rr * 1.4; x++) {
         if (x < 0 || y < 0 || x >= gw || y >= gh) continue; const i = y * gw + x; if (T.wat[i]) continue;
-        if (hyp((x - cx) / 1.4, y - cy) < r * (0.7 + 0.3 * n2[i])) { T.cov[i] = 2; T.h[i] = T.h[i] * 0.6 + (T.h[Math.floor(cy) * gw + Math.floor(cx)] || 0) * 0.4; }
+        if (hyp((x - gx) / 1.4, y - gy) < rr * (0.7 + 0.3 * n2[i])) { T.cov[i] = 2; T.h[i] = T.h[i] * 0.6 + (T.h[Math.floor(gy) * gw + Math.floor(gx)] || 0) * 0.4; }
       }
-    }
-    // 강: 전장을 가로지르고 여울 두 곳
-    if (tr0.river || smp.filter(s => s.river).length >= 3) {
-      let y0 = (0.42 + rng() * 0.16) * H; const pts = [];
-      const stp = W / 40;
-      for (let x = -stp; x <= W + stp; x += stp) { y0 += (rng() - 0.5) * H * 0.035; y0 = clamp(y0, H * 0.36, H * 0.64); pts.push([x, y0]); }
-      // 부드럽게
-      for (let it = 0; it < 2; it++) for (let k = 1; k < pts.length - 1; k++) pts[k][1] = (pts[k - 1][1] + pts[k][1] * 2 + pts[k + 1][1]) / 4;
-      T.river = pts; const half = 26 / FL_M; // 강 반폭 26m
-      const fords = [0.22 + rng() * 0.16, 0.6 + rng() * 0.18].map(f => f * W); T.fords = [];
-      const ryAt = x => { const f = (x + stp) / stp, k = clamp(Math.floor(f), 0, pts.length - 2), t = f - k; return pts[k][1] * (1 - t) + pts[k + 1][1] * t; };
-      T.ryAt = ryAt;
-      for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
-        const px = (x + 0.5) * FR, py = (y + 0.5) * FR, i = y * gw + x; const ry = ryAt(px);
-        if (T.wat[i] === 2) continue;
-        if (Math.abs(py - ry) < half) { T.wat[i] = 1; T.cov[i] = 0; T.h[i] = Math.min(T.h[i], 1); if (fords.some(f => Math.abs(px - f) < 2.2)) T.ford[i] = 1; }
-        else if (Math.abs(py - ry) < half * 4) T.h[i] = Math.min(T.h[i], 1.5 + (Math.abs(py - ry) - half) * 1.2) * 0.5 + T.h[i] * 0.5; // 강가는 낮다
-      }
-      for (const f of fords) T.fords.push([f, ryAt(f)]);
-    }
-    // 길: 아래 가운데에서 위 가운데로, 낮은 데를 따라 (여울이 있으면 여울로)
-    let rx = W * (0.4 + rng() * 0.2); T.roadPts = [];
-    const fordX = T.fords && T.fords.length ? T.fords.reduce((b, f) => Math.abs(f[0] - W / 2) < Math.abs(b[0] - W / 2) ? f : b)[0] : null;
-    for (let y = H; y >= 0; y -= FR * 2) {
-      let best = rx, bh = Infinity;
-      for (const dx of [-1, -0.5, 0, 0.5, 1]) {
-        const x = clamp(rx + dx, W * 0.15, W * 0.85); const gx = Math.floor(x / FR), gy = clamp(Math.floor(y / FR), 0, gh - 1);
-        let hh = T.h[gy * gw + clamp(gx, 0, gw - 1)] + Math.abs(x - W / 2) * 0.06 + (T.wat[gy * gw + gx] === 2 ? 999 : 0);
-        if (fordX != null && T.ryAt) { const dyr = Math.abs(y - T.ryAt(x)); if (dyr < H * 0.2) hh += Math.abs(x - fordX) * (1.2 - dyr / (H * 0.2)) * 1.5; }
-        if (hh < bh) { bh = hh; best = x; }
-      }
-      rx = best; T.roadPts.push([rx, y]);
-      for (let dx = -1; dx <= 1; dx++) { const gx = Math.floor(rx / FR) + dx, gy = Math.floor(y / FR); if (gx >= 0 && gy >= 0 && gx < gw && gy < gh) { const i = gy * gw + gx; T.road[i] = 1; if (T.wat[i] === 1) T.ford[i] = 1; } }
+      return true;
+    };
+    if (site.k === 'town' && site.plXY) { const [x, y] = F.toL(site.plXY[0], site.plXY[1]); if (x > W * 0.12 && x < W * 0.88 && y > H * 0.2 && y < H * 0.8) vilAt(x, y, (site.plKind === 'castle' ? 190 : 150) / FL_M, site.pl); }
+    const nv = site.narrow ? 1 : tr0.t === 5 ? 3 : 1 + (rng() < 0.65 ? 1 : 0);
+    for (let k = 0, tries = 0; k < nv && tries < 30; tries++) {
+      let p = site.narrow ? (() => { const y = H * (0.35 + rng() * 0.3); return [cxAt(y) + (rng() - 0.5) * hwAt(y) * 0.6, y]; })() : (rng() < 0.75 && T.roads.length ? onRoad() : [(0.18 + rng() * 0.64) * W, (0.34 + rng() * 0.32) * H]);
+      if (!p || p[0] < W * 0.15 || p[0] > W * 0.85 || p[1] < H * 0.3 || p[1] > H * 0.7) continue;
+      if (T.vil.some(v => hyp(v[0] - p[0], v[1] - p[1]) < 30)) continue;
+      if (vilAt(p[0] + (rng() - 0.5) * 6, p[1] + (rng() - 0.5) * 6, (site.narrow ? 45 + rng() * 30 : 70 + rng() * 60) / FL_M)) k++;
     }
     let mn = Infinity; for (let i = 0; i < n; i++) if (!T.wat[i]) mn = Math.min(mn, T.h[i]); if (!isFinite(mn)) mn = 0;
     for (let i = 0; i < n; i++) T.h[i] = Math.max(0, T.h[i] - mn);
-    T.terr = tr0.t;
     return T;
+  }
+  // 그림 격자에 선분을 굵게 긋는다 (fn(칸, 거리))
+  function strokeG(T, a, b, wd, fn) {
+    const gw = T.gw, gh = T.gh, fr = T.fr, x0 = Math.floor((Math.min(a[0], b[0]) - wd) / fr), x1 = Math.ceil((Math.max(a[0], b[0]) + wd) / fr), y0 = Math.floor((Math.min(a[1], b[1]) - wd) / fr), y1 = Math.ceil((Math.max(a[1], b[1]) + wd) / fr);
+    const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-9;
+    for (let y = Math.max(0, y0); y <= Math.min(gh - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(gw - 1, x1); x++) {
+      const px = (x + 0.5) * fr, py = (y + 0.5) * fr, t = clamp(((px - a[0]) * dx + (py - a[1]) * dy) / L2, 0, 1), d = hyp(px - a[0] - dx * t, py - a[1] - dy * t);
+      if (d <= wd) fn(y * gw + x, d);
+    }
   }
   const hF = (T, x, y) => { // 높이 (m), 보간
     const fx = clamp(x / FR - 0.5, 0, T.gw - 1.001), fy = clamp(y / FR - 0.5, 0, T.gh - 1.001), ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy, gw = T.gw, h = T.h;
@@ -118,15 +297,17 @@ const BAT = (() => {
     const k = Math.round(CS / FR), gw = Math.floor(T.gw / k), gh = Math.floor(T.gh / k), N = gw * gh;
     const grid = new Uint8Array(N), hg = new Float32Array(N);
     for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
-      const c = [0, 0, 0, 0]; let w2 = 0, w1 = 0, fd = 0, rd = 0, h = 0, hmn = 1e9, hmx = -1e9;
+      const c = [0, 0, 0, 0]; let w2 = 0, w1 = 0, fd = 0, rd = 0, tl = 0, wl = 0, h = 0, hmn = 1e9, hmx = -1e9;
       for (let yy = 0; yy < k; yy++) for (let xx = 0; xx < k; xx++) {
-        const i = (y * k + yy) * T.gw + x * k + xx; c[T.cov[i]]++; if (T.wat[i] === 2) w2++; else if (T.wat[i] === 1) w1++; if (T.ford[i]) fd++; if (T.road[i]) rd++;
+        const i = (y * k + yy) * T.gw + x * k + xx; c[T.cov[i]]++; if (T.wat[i] === 2) w2++; else if (T.wat[i] === 1) w1++; if (T.ford[i]) fd++; if (T.road[i]) rd++; if (T.trail[i]) tl++; if (T.wall[i]) wl++;
         h += T.h[i]; hmn = Math.min(hmn, T.h[i]); hmx = Math.max(hmx, T.h[i]);
       }
       const j = y * gw + x, kk = k * k; h /= kk; hg[j] = h;
       let t = T_OPEN; const sl = (hmx - hmn) / (CS * FL_M); // 칸 안 기울기
       if (c[2] * 3 >= kk) t = T_URBAN; else if (c[1] * 2 >= kk) t = T_FOREST; else if (c[3] * 2 >= kk) t = T_MARSH;
       if (sl > 0.55) t = T_IMPASS; else if (sl > 0.3) t = T_MOUNT; else if (sl > 0.12 && t !== T_URBAN) t = t === T_FOREST ? T_FOREST : T_HILLS;
+      if (wl * 2 >= kk) t = T_IMPASS;
+      if (tl && (t === T_IMPASS || t === T_MOUNT)) t = T_MOUNT; // 산길: 가파르지만 지날 수 있다
       let g = t;
       if (w2 * 2 >= kk) g = T_OPEN | F_WATER;
       else { if (rd) g |= F_ROAD; if (w1 && !fd) g |= F_RIVER; if (w1 && fd) g |= F_ROAD; }
@@ -177,21 +358,27 @@ const BAT = (() => {
     const k = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8; return DIRN[k];
   }
   function objectives(T, M, B, rng) {
-    const out = [], used = [];
+    const out = [], used = []; let big = 0; for (let q = 1; q < M.compN.length; q++) if (M.compN[q] > M.compN[big]) big = q;
     const add = (nm, x, y, vp, kind) => { if (used.some(p => hyp(p[0] - x, p[1] - y) < 26)) return; const c = M.cell(x, y); const j = M.pass[c] ? c : nearestPass(M, c, 4); if (j < 0) return; used.push([x, y]); out.push({ nm, x: M.cx(j), y: M.cy(j), vp, kind }); };
     const place = (B.nm || '').replace(/\s*전투$/, '');
-    T.vil.forEach((v, i) => add(i === 0 && place ? `${place} 마을` : `${compass(T, v[0], v[1])}쪽 마을`, v[0], v[1], 3, 'vil'));
+    // 고개 마루·좁은 목: 고개와 협곡에서 가장 값진 땅
+    if (T.site && T.site.narrow && T.cxAt) {
+      if (T.site.k === 'pass') add('고개 마루', T.cxAt(T.ytop), T.ytop, 5, 'hill');
+      else { let by = T.H / 2, bw = 1e9; for (let y = T.H * 0.35; y < T.H * 0.65; y += 2) { const w = T.hwAt(y); if (w < bw) { bw = w; by = y; } } add('좁은 목', T.cxAt(by), by, 5, 'cross'); }
+    }
+    T.vil.forEach((v, i) => add(v[3] ? `${v[3]} 성시` : i === 0 && place ? `${place} 마을` : `${compass(T, v[0], v[1])}쪽 마을`, v[0], v[1], v[3] ? 4 : 3, 'vil'));
     // 높은 곳: 가운데 띠에서 가장 높은 둘
     for (let k = 0; k < 2; k++) {
       let best = null, bh = -1;
       for (let y = T.gh * 0.25; y < T.gh * 0.75; y += 3) for (let x = T.gw * 0.12; x < T.gw * 0.88; x += 3) {
         const i = Math.floor(y) * T.gw + Math.floor(x); if (T.wat[i]) continue; const px = x * FR, py = y * FR;
-        if (used.some(p => hyp(p[0] - px, p[1] - py) < 60)) continue;
+        const cc = M.cell(px, py); if (used.some(p => hyp(p[0] - px, p[1] - py) < 60) || !M.pass[cc] || M.comp[cc] !== big || (M.grid[cc] & 7) === T_MOUNT || T.trail[i]) continue;
+        if (T.cxAt && Math.abs(px - T.cxAt(py)) > T.hwAt(py) + 4) continue;
         const h = T.h[i] - Math.abs(py - T.H / 2) * 0.05; if (h > bh) { bh = h; best = [px, py, T.h[i]]; }
       }
       if (best && best[2] > 8) add(`${compass(T, best[0], best[1])}쪽 언덕 (${Math.round(best[2])}m)`, best[0], best[1], 4, 'hill');
     }
-    for (const f of T.fords || []) add(`${compass(T, f[0], f[1])}쪽 여울`, f[0], f[1], 2, 'ford');
+    for (const f of (T.fords || []).filter(f => f[1] > T.H * 0.2 && f[1] < T.H * 0.8)) add(`${compass(T, f[0], f[1])}쪽 여울`, f[0], f[1], 2, 'ford');
     if (out.length < 2) add('네거리', T.W / 2, T.H / 2, 2, 'cross');
     return out.slice(0, 5);
   }
@@ -251,13 +438,30 @@ const BAT = (() => {
     u.q = clamp(u.q, 0.5, 1.9);
     return u;
   }
+  // 고개·협곡: 그 줄에서 골짜기 바닥 (지날 수 있는 큰 땅덩이, 산비탈 빼고)의 좌우 끝
+  function corridorRun(Bt, y, loose) {
+    const M = Bt.M, T = Bt.T, row = clamp(Math.floor(y / CS), 0, M.gh - 1), cx = T.cxAt ? T.cxAt(y) : M.W / 2;
+    if (Bt.bigC == null) { let b = 0; for (let q = 1; q < M.compN.length; q++) if (M.compN[q] > M.compN[b]) b = q; Bt.bigC = b; }
+    const pick = strict => {
+      let best = null, bd = 1e9, st = -1;
+      for (let x = 0; x <= M.gw; x++) {
+        const j = row * M.gw + x, ok = x < M.gw && M.pass[j] && M.comp[j] === Bt.bigC && (!strict || (M.grid[j] & 7) !== T_MOUNT);
+        if (ok && st < 0) st = x;
+        if (!ok && st >= 0) { const lo = st * CS, hi = x * CS, d = cx < lo ? lo - cx : cx > hi ? cx - hi : 0; if (d < bd || (d === bd && best && hi - lo > best[1] - best[0])) { bd = d; best = [lo, hi]; } st = -1; }
+      }
+      return best;
+    };
+    let r = loose ? null : pick(true); if (!r || r[1] - r[0] < 8) r = pick(false) || [cx - 6, cx + 6];
+    return [r[0] + 2, r[1] - 2];
+  }
   // 한 진영의 군세를 배치 구역에 늘어놓는다 (사격 앞, 창 둘째 줄, 기마 양 날개, 포 뒤)
   function deploySide(Bt, side, armies, zone) {
     const G = Bt.G, { x0, x1, yF, up } = zone; // up: 적 방향 (-1 위)
     const tot = armies.reduce((t, a) => t + CSIM.menOf(a), 0) || 1;
     const R = Bt.R;
-    let xa = x0; const span = x1 - x0;
-    for (const a of armies) {
+    let xa = x0; const span = x1 - x0; let depth = 0;
+    const list = zone.narrow ? armies.slice().sort((p, q) => CSIM.menOf(q) - CSIM.menOf(p)) : armies;
+    for (const a of list) {
       const regs = regiments(Bt.CG, a, R); if (!regs.length) continue;
       const u0 = Bt.G.units.length;
       const share = CSIM.menOf(a) / tot, xb = xa + span * share;
@@ -276,6 +480,26 @@ const BAT = (() => {
       const cavC = rows.c.length >= 2 || (rows.c.length && lineN >= 4) ? mkC(`${short((cavSub || main).ldr)} 기마대`, cavSub) : null;
       const artSub = rows.g.length ? takeSub('砲') : null;
       const artC = rows.g.length ? mkC(`${short((artSub || main).ldr)} 포대`, artSub) : null;
+      if (zone.narrow) {
+        // 좁은 골짜기: 군세마다 골짜기 너비를 다 쓰고 앞뒤로 줄을 잇는다 (앞: 사격·창, 뒤: 기마·포)
+        const genArr = second.length ? second : front, genR = genArr[Math.floor(genArr.length / 2)]; let yy = yF - up * depth, genDone = false;
+        const seq = [...front.map(r => [r, null]), ...second.map(r => [r, null]), ...rows.c.map(r => [r, cavC]), ...rows.g.map(r => [r, artC])];
+        for (let i0 = 0; i0 < seq.length;) {
+          const tight = yy < 10 || yy > Bt.M.H - 10, yc = clamp(yy, 4, Bt.M.H - 4), [lo, hi] = zone.runAt(yc, tight), cap = Math.max(1, Math.floor((hi - lo) / (tight ? 5 : 7)) + 1), w = Math.min(cap, seq.length - i0), sp = w > 1 ? Math.min(9, (hi - lo) / (w - 1)) : 0;
+          for (let j = 0; j < w; j++) {
+            const [r, cc] = seq[i0 + j], x = (lo + hi) / 2 + (j - (w - 1) / 2) * sp;
+            const c = cc || (wings.length === 2 ? ((j < (w - 1) / 2) === (up < 0) ? wings[0] : wings[1]) : wings[0]);
+            const gen = !genDone && r === genR; if (gen) genDone = true;
+            mkUnit(Bt, a, r, side, c, x, yc, gen, gen ? main : c.cm);
+          }
+          i0 += w; yy -= up * 8;
+        }
+        depth = Math.abs(yy - yF) + 2;
+        if (!genDone) { const us = SIM.formUnits(G, fa); if (us.length) { us[0].gen = true; us[0].cm = main; } }
+        if (!Bt.cmdOK(a) || side !== Bt.ps) { fa.auto = true; for (const c of corpsList) c.auto = true; }
+        if ((a.ent || 0) >= 0.3) (Bt.dug = Bt.dug || []).push({ side, lvl: a.ent, aid: a.id, ldr: a.ldr });
+        continue;
+      }
       const lo = Math.min(xa, xb), hi = Math.max(xa, xb), cx = (lo + hi) / 2, half = Math.max(8, (hi - lo) / 2);
       const sp = clamp((half * 2 * 0.8) / Math.max(1, Math.max(front.length, second.length)), 6.5, 12);
       let genDone = false;
@@ -320,7 +544,7 @@ const BAT = (() => {
   // 물·못 가는 칸에 놓인 부대는 가까운 땅으로
   function settle(Bt) {
     const M = Bt.M;
-    for (const u of Bt.G.units) { const c = M.cell(u.x, u.y); if (!M.pass[c]) { const j = nearestPass(M, c, 12); if (j >= 0) { u.x = M.cx(j); u.y = M.cy(j); } } u.px = u.x; u.py = u.y; u.hx = u.x; u.hy = u.y; }
+    for (const u of Bt.G.units) { const c = M.cell(u.x, u.y); if (!M.pass[c]) { const j = nearestPass(M, c, 30); if (j >= 0) { u.x = M.cx(j); u.y = M.cy(j); } } u.px = u.x; u.py = u.y; u.hx = u.x; u.hy = u.y; }
   }
 
   /* ---------------- 전장 만들기 ---------------- */
@@ -334,12 +558,17 @@ const BAT = (() => {
     const R = Math.max(250, (men(1) + men(2)) / 36);
     const nReg = s => A[s].reduce((t, a) => t + regiments(CG, a, R).length, 0);
     const nMax = Math.max(nReg(1), nReg(2));
-    const W = Math.round(clamp(110 + nMax * 10.5, 170, 300) / CS) * CS, H = Math.round(W * 0.7 / CS) * CS;
     const seed = ((CG.seed || 1) * 7919 + B.id * 104729) >>> 0, rng = CSIM.rng(seed);
     const cen = s => { let x = 0, y = 0, n = 0; for (const a of A[s]) { const m = CSIM.menOf(a); x += a.x * m; y += a.y * m; n += m; } return n ? [x / n, y / n] : [B.x, B.y]; };
     const [px, py] = cen(ps), [ex, ey] = cen(es);
     const theta = hyp(ex - px, ey - py) > 0.05 ? Math.atan2(ey - py, ex - px) : -Math.PI / 2;
-    const T = genTerrain(CG, B, W, H, rng, theta);
+    // 터의 꼴: 고개·협곡이면 좁고 긴 전장 (군세는 앞뒤로 늘어선다)
+    const site = o.site ? Object.assign({}, SITE[o.site], { k: o.site, narrow: o.site === 'pass' || o.site === 'gorge' }) : siteOf(CG, B, theta); site.ps = ps; site.es = es;
+    const dep = s => Math.ceil(nReg(s) / 2.6) * 8 + 10;
+    let W, H;
+    if (site.narrow) { W = Math.round(clamp(170 + nMax * 2, 180, 232) / CS) * CS; H = Math.round(clamp(dep(ps) + dep(es) + 104, W * 0.95, 460) / CS) * CS; }
+    else { W = Math.round(clamp(110 + nMax * 10.5, 170, 300) / CS) * CS; H = Math.round(W * 0.7 / CS) * CS; }
+    const T = genTerrain(CG, B, W, H, rng, theta, site);
     const { M, hg } = mkMap(T, B.nm);
     const objs = objectives(T, M, B, rng);
     for (const ob of objs) { const c = { i: M.cities.length, nm: ob.nm, x: ob.x, y: ob.y, size: ob.vp, port: 0, cell: M.cell(ob.x, ob.y), kind: ob.kind }; M.cities.push(c); M.CITY[c.nm] = c; }
@@ -369,7 +598,7 @@ const BAT = (() => {
       aiSides: [es], aiState: { 1: {}, 2: {} }, toasts: [], diff: 0, srcCells: [null, [], []], infA: new Uint8Array(N), infB: new Uint8Array(N),
       dlMode: 'none', deadline: 1e9, dlExt: 0, vpLog: [], genNo: {}, hgt: hg,
     };
-    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm, R };
+    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm, R, site };
     // 시간 제한은 없다: 한쪽이 물러나기로 하거나, 무너지거나, 항복할 때까지 밤에도 싸운다
     Bt.dusk = Math.max(0, (18 - hour0) * 60); Bt.lastFight = 0;
     // 전역 지도에서 포위된 쪽은 물러날 수 없다 (그 편의 군세가 모두 포위되어 있으면)
@@ -379,15 +608,24 @@ const BAT = (() => {
     // 처음 땅: 가운데 선을 기준으로 위는 적, 아래는 아군
     for (let i = 0; i < N; i++) if (M.land[i]) G.own[i] = M.cy(i) > M.H * 0.5 ? ps : es;
     G.own0.set(G.own);
-    deploySide(Bt, ps, A[ps], { x0: M.W * 0.1, x1: M.W * 0.9, yF: M.H * 0.74, up: -1 });
-    deploySide(Bt, es, A[es], { x0: M.W * 0.9, x1: M.W * 0.1, yF: M.H * 0.26, up: 1 });
+    if (site.narrow) {
+      const yP = clamp(M.H + 2 - dep(ps), M.H * 0.55, M.H * 0.85), yE = clamp(dep(es) - 2, M.H * 0.15, M.H * 0.45), runAt = (y, loose) => corridorRun(Bt, y, loose);
+      Bt.zone = { [ps]: [Math.max(M.H * 0.52, yP - 10), M.H - 2], [es]: [2, Math.min(M.H * 0.48, yE + 10)] };
+      deploySide(Bt, ps, A[ps], { yF: yP, up: -1, narrow: true, runAt });
+      deploySide(Bt, es, A[es], { yF: yE, up: 1, narrow: true, runAt });
+      Bt.events.push({ t: 0, kind: 'site', side: 0, big: true, msg: `${site.nm} (${site.kj}): ${site.d}${T.trails.length ? ` — ${T.trails.map(t => (t.sd < 0 ? '왼쪽' : '오른쪽')).join('·')} 산허리에 좁은 산길이 있습니다` : ''}` });
+    } else {
+      deploySide(Bt, ps, A[ps], { x0: M.W * 0.1, x1: M.W * 0.9, yF: M.H * 0.74, up: -1 });
+      deploySide(Bt, es, A[es], { x0: M.W * 0.9, x1: M.W * 0.1, yF: M.H * 0.26, up: 1 });
+      if (site.k !== 'field') Bt.events.push({ t: 0, kind: 'site', side: 0, msg: `${site.nm} (${site.kj}): ${site.d}` });
+    }
     settle(Bt);
     digWorks(Bt);
     G.vpTotal = 0; for (const k in sc.vp) G.vpTotal += sc.vp[k];
     G.vpCell = new Uint8Array(N); for (const k in sc.vp) { const c = M.CITY[k]; if (c) { G.vpCell[c.cell] = 1; } }
     computeSupply(G, 1); computeSupply(G, 2); for (const u of G.units) u.sup = supAt(G, u);
     updateVP(G);
-    Bt.zone = { [ps]: [M.H * 0.6, M.H - 2], [es]: [2, M.H * 0.4] };
+    Bt.zone = Bt.zone || { [ps]: [M.H * 0.6, M.H - 2], [es]: [2, M.H * 0.4] };
     Bt.A = A;
     TAC.setup(Bt, A);
     for (const u of G.units) { u.bx = null; }
@@ -500,8 +738,8 @@ const BAT = (() => {
     for (const s of [1, 2]) for (const id of B.s[s].ids) {
       if (Bt.joinChk.has(id)) continue; const a = CG.A.get(id); if (!a || a.dead || a.bat !== B.id) continue;
       Bt.joinChk.add(id);
-      const left = Bt.rng() < 0.5, M = Bt.M; const x0 = left ? M.W * 0.06 : M.W * 0.94;
-      const yc = M.H * (0.35 + Bt.rng() * 0.3);
+      const left = Bt.rng() < 0.5, M = Bt.M, nar = Bt.site && Bt.site.narrow; // 고개·협곡에서는 제 편 뒤쪽 골짜기로 들어온다
+      const yc = nar ? (s === Bt.ps ? M.H * 0.9 : M.H * 0.1) : M.H * (0.35 + Bt.rng() * 0.3), x0 = nar ? Bt.T.cxAt(yc) : left ? M.W * 0.06 : M.W * 0.94;
       const before = G.units.length;
       deploySide(Bt, s, [a], { x0: x0 - 1, x1: x0 + 1, yF: yc, up: s === Bt.ps ? -1 : 1 });
       const nu = G.units.slice(before);
@@ -638,5 +876,5 @@ const BAT = (() => {
     sorted.forEach((u, k) => { const [x, y] = at(L * (k + 0.5) / n); const nx = clamp(x, 3, M.W - 3), ny = clamp(y, y0, y1); if (!M.pass[M.cell(nx, ny)]) return; u.x = u.px = u.hx = nx; u.y = u.py = u.hy = ny; u.bx = null; if (u.hid && !TAC.coverOK(Bt, u)) u.hid = false; });
   }
 
-  return { PLAN, build, tick, apply, runAuto, autoAll, withdraw, surrender, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
+  return { PLAN, SITE, siteOf, build, tick, apply, runAuto, autoAll, withdraw, surrender, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
 })();

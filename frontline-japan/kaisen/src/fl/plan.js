@@ -82,20 +82,23 @@ const PLAN = (() => {
     const room = Math.max(C.eMin - 6, M.W - 6 - C.eMax);
     const eh = TAC.hqUnit(Bt, 3 - s), enemyRash = !!eh && (eh.gs.per === 'rash' || eh.gs.per === 'bold');
     const myHill = (Bt.objs || []).some(ob => ob.kind === 'hill' && (C.f > 0 ? ob.y < M.H / 2 : ob.y > M.H / 2));
+    // 고개·협곡: 정면이 좁아 날개를 펼 수 없다. 지키는 쪽이 유리하고, 우회는 산길이 있을 때 작은 별동대로만
+    const nar = !!(Bt.site && Bt.site.narrow), trail = nar && Bt.T.trails && Bt.T.trails.length > 0;
     return {
       o, sc: {
-        hold: 0.9 + (dug ? 1.4 : 0) + (def ? 0.5 : 0) + (R < 1 ? (1 - R) * 2 : 0) + ({ cautious: 0.8, calm: 0.3 }[per] || 0) + sht * 0.8 + (myHill ? 0.3 : 0) + (enemyRash ? 0.4 : 0) - (att ? 0.9 : 0) - Math.max(0, R - 1.1) * 2.2,
+        hold: 0.9 + (nar && def ? 0.7 : 0) + (dug ? 1.4 : 0) + (def ? 0.5 : 0) + (R < 1 ? (1 - R) * 2 : 0) + ({ cautious: 0.8, calm: 0.3 }[per] || 0) + sht * 0.8 + (myHill ? 0.3 : 0) + (enemyRash ? 0.4 : 0) - (att ? 0.9 : 0) - Math.max(0, R - 1.1) * 2.2,
         line: 0.7 + (R - 1) * 1.4 + (per === 'calm' ? 0.3 : 0) + (att ? 0.4 : 0),
-        wing: R >= 1.2 ? 0.5 + (R - 1.2) * 1.5 + (o.t - 60) / 40 + (o.i - 60) / 60 + (cav > 0.12 ? 0.3 : 0) : -9,
-        flank: (cav >= 0.1 || o.i >= 70) && room > 18 ? 0.3 + (o.i - 60) / 30 + cav * 2 + (R >= 0.9 ? 0.2 : -0.6) + (tr.includes('騎') ? 0.4 : 0) : -9,
-        pierce: ({ bold: 0.9, rash: 1.1 }[per] || 0.1) + (o.w - 60) / 30 + (R - 0.95) * 1.2 + (cav > 0.15 ? 0.2 : 0),
-        lure: (o.i >= 78 || tr.includes('伏') || tr.includes('謀')) && R >= 0.6 ? 0.4 + (o.i - 75) / 20 + sht * 0.6 + (enemyRash ? 0.6 : 0) + (hid ? 0.5 : 0) - (att ? 0.6 : 0) : -9,
+        wing: nar ? -9 : R >= 1.2 ? 0.5 + (R - 1.2) * 1.5 + (o.t - 60) / 40 + (o.i - 60) / 60 + (cav > 0.12 ? 0.3 : 0) : -9,
+        flank: nar ? (trail && o.i >= 62 ? 0.2 + (o.i - 60) / 25 + (tr.includes('伏') || tr.includes('謀') ? 0.6 : 0) + (R >= 0.8 ? 0.2 : -0.5) : -9) : (cav >= 0.1 || o.i >= 70) && room > 18 ? 0.3 + (o.i - 60) / 30 + cav * 2 + (R >= 0.9 ? 0.2 : -0.6) + (tr.includes('騎') ? 0.4 : 0) : -9,
+        pierce: ({ bold: 0.9, rash: 1.1 }[per] || 0.1) + (o.w - 60) / 30 + (R - 0.95) * 1.2 + (cav > 0.15 && !nar ? 0.2 : 0) + (nar && att ? 0.3 : 0),
+        lure: (o.i >= 78 || tr.includes('伏') || tr.includes('謀')) && R >= 0.6 ? 0.4 + (o.i - 75) / 20 + sht * 0.6 + (enemyRash ? 0.6 : 0) + (hid ? 0.5 : 0) - (att ? 0.6 : 0) + (nar ? 0.3 : 0) : -9,
         delay: R < 0.6 && !(Bt.trap && Bt.trap[s]) ? 1.4 + (0.6 - R) * 3 + (per === 'cautious' ? 0.5 : 0) : -9,
       },
     };
   }
   function pick(Bt, sc, only) { let best = null; for (const k in sc) { if (only && !only.includes(k)) continue; const v = sc[k] + Bt.rng() * 0.35; if (best === null || v > best[1]) best = [k, v]; } return best ? best[0] : 'hold'; }
   function pickFlank(Bt, s, C) {
+    if (Bt.site && Bt.site.narrow) { const ts = Bt.T.trails || []; if (ts.length) { const t = ts[Math.floor(Bt.rng() * ts.length)]; return t.sd; } return -1; }
     const M = Bt.M, w = Math.max(6, (C.eMax - C.eMin) / 3); let sl = 0, sr = 0;
     for (const e of C.eok) { if (e.x < C.eMin + w) sl += str(e); else if (e.x > C.eMax - w) sr += str(e); }
     const a = (C.eMin - 6 > 18 ? 1 : 0.05) / (sl + 0.5), b = (M.W - 6 - C.eMax > 18 ? 1 : 0.05) / (sr + 0.5);
@@ -112,6 +115,7 @@ const PLAN = (() => {
   function formation(Bt, a, k) {
     const us = Bt.G.units.filter(u => u.aid === a.id), n = us.length;
     if (n < 3 || (Bt.dug || []).some(w => w.aid === a.id)) return 'yoko';
+    if (Bt.site && Bt.site.narrow) return k === 'pierce' || k === 'line' ? 'gyorin' : 'yoko'; // 골짜기에서는 날개를 펼 수 없다
     const cav = us.filter(u => u.type === 'c').length / n, sh = us.filter(u => u.type === 's').length / n;
     switch (k) {
       case 'hold': return sh > 0.4 ? 'gankou' : 'yoko';
@@ -154,7 +158,7 @@ const PLAN = (() => {
     else if ((P.k === 'hold' || P.k === 'delay') && G.t - P.t0 > 45 && C.R >= (Bt.att === s ? 0.85 : 1.2) && (idle > 80 || press(C) < 0.25)) { nk = pick(Bt, scores(Bt, s, C).sc, ['line', 'wing', 'flank', 'pierce']); why = ['적이 움직이지 않자', '아군이 움직이지 않자']; }
     else if (P.k === 'lure' && P.st === 0 && G.t - P.t0 > 70) { nk = C.R >= 1.1 ? 'line' : 'hold'; why = ['적이 미끼를 물지 않자', '아군이 미끼를 물지 않자']; }
     else if (P.k === 'flank' && P.st === 0 && G.t - P.t0 > 120) { P.st = 1; }
-    if (nk && nk !== P.k) { P.k = nk; P.t0 = G.t; P.st = 0; P.home = null; if (nk === 'flank') P.fs = pickFlank(Bt, s, C); announce(Bt, s, P, why); }
+    if (nk && nk !== P.k) { P.k = nk; P.t0 = G.t; P.st = 0; P.home = null; P.grp = null; if (nk === 'flank') P.fs = pickFlank(Bt, s, C); announce(Bt, s, P, why); }
   }
   function announce(Bt, s, P, why) {
     const nm = K[P.k].nm;
@@ -167,6 +171,29 @@ const PLAN = (() => {
   const seeIt = (Bt, s, msg, big) => { if (s === Bt.ps) return; const I = Bt.intel || (Bt.intel = {}); I.k = Bt.plan[s].k; I.known = true; I.t = Bt.G.t; ev(Bt, s, msg, big); };
 
   /* ---------------- 작전 실행 ---------------- */
+  // 산길 우회 (고개·협곡): 발 빠른 창대·사격대 두셋이 산허리 길로 적의 등 뒤 골짜기에 내려선다. 나머지는 골짜기 정면을 붙잡는다
+  function trailFlank(Bt, s, P, C, us) {
+    const G = C.G, tr = (Bt.T.trails || []).find(t => t.sd === P.fs) || (Bt.T.trails || [])[0];
+    if (!tr) return EX.line(Bt, s, P, C, us);
+    const pts = s === Bt.ps ? tr.pts : tr.pts.slice().reverse(); // 제 편 끝에서 적 편 끝으로
+    if (!P.grp) { const cand = us.filter(u => (u.type === 'i' || u.type === 's') && !u.gen).sort((a, b) => hyp(a.x - pts[0][0], a.y - pts[0][1]) - hyp(b.x - pts[0][0], b.y - pts[0][1])); P.grp = cand.slice(0, clamp(Math.round(us.length * 0.18), 1, 3)).map(u => u.id); }
+    const grp = P.grp.map(id => G.U.get(id)).filter(u => u && !u.dead && u.st === 'ok'), gs = new Set(grp.map(u => u.id));
+    const W1 = pts[Math.floor(pts.length * 0.72)], W2 = pts[pts.length - 1];
+    const [gx, gy] = grp.length ? cen(grp) : [0, 0];
+    if (P.st === 0 && grp.length && (hyp(gx - W1[0], gy - W1[1]) < 10 || G.t - P.t0 > 70)) { P.st = 1; seeIt(Bt, s, `적 별동대가 ${lr(tr.sd)} 산길을 타고 아군 뒤 골짜기로 내려옵니다!`, true); }
+    for (const u of grp) {
+      if (u.blockBy) continue;
+      if (P.st === 0) goTo(G, u, W1[0], W1[1], 'move', true);
+      else { const e = nearest(C.eok, W2[0], W2[1]); if (u.combat || (e && hyp(u.x - e.x, u.y - e.y) < 14)) attack(G, u, e); else goTo(G, u, W2[0], W2[1], 'off', true); }
+    }
+    const hit = P.st === 1 && grp.some(u => u.combat);
+    for (const u of us) {
+      if (gs.has(u.id) || u.blockBy) continue;
+      if (u.type === 's' || u.type === 'g') { shootFrom(C, u); continue; }
+      if (hit) { attack(G, u, nearest(C.eok, u.x, u.y)); continue; }
+      goTo(G, u, u.x, C.efront - C.f * 9, 'line');
+    }
+  }
   const EX = {
     hold(Bt, s, P, C, us) {
       const G = C.G;
@@ -255,6 +282,7 @@ const PLAN = (() => {
       for (const u of us.filter(u => u.type === 'g')) shootFrom(C, u);
     },
     flank(Bt, s, P, C, us) {
+      if (Bt.site && Bt.site.narrow) return trailFlank(Bt, s, P, C, us);
       const G = C.G, fs = P.fs || -1, T = thirds(us.filter(u => u.type === 'i' || u.type === 's'));
       const side = fs < 0 ? T.L : T.R, grp = [...us.filter(u => u.type === 'c'), ...(C.R >= 1.05 ? side.filter(u => u.type === 'i') : [])];
       const gs = new Set(grp.map(u => u.id));

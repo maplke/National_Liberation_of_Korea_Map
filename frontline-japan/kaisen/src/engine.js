@@ -198,7 +198,7 @@ const SIM = (() => {
     const off = v >= 0 ? hyp(M.vx[v] - x, M.vy[v] - y) : 99;
     if (off > 6 && typeof process !== 'undefined' && process.env.PLWARN) console.warn('place far from road', key, off.toFixed(1));
     if (v >= 0) { x = M.vx[v]; y = M.vy[v]; }
-    const p = { id: G.places.length, key, nm: o.nm || key, kj: o.kj || (c && c.kj) || '', kind, side, side0: side, walls: walls || 0, vp: vp || 0, food: food == null ? (kind === 'castle' ? 60 : 0) : food, food0: 0, x, y, v, sg: null, cap: o.cap || 0, hold: 0, note: o.note || '', big: !!o.big };
+    const p = { id: G.places.length, key, nm: o.nm || key, kj: o.kj || (c && c.kj) || '', kind, side, side0: side, walls: walls || 0, vp: vp || 0, food: food == null ? (kind === 'castle' ? 60 : 0) : food, food0: 0, x, y, v, sg: null, cap: o.cap || 0, hold: 0, note: o.note || '', big: !!o.big, site: o.site || null };
     p.food0 = p.food || 30; p.food = p.food0;
     G.places.push(p); G.PL[key] = p; if (o.nm) G.PL[o.nm] = p;
     return p;
