@@ -756,6 +756,7 @@ const TACUI = (() => {
     if (u.enc >= 7) tags.push('<b class="bad">포위됨</b>'); else if (u.enc >= 5) tags.push('<b class="warn">반쯤 포위</b>');
     if (u.hid) tags.push('<b class="ok">숨음</b>'); if (u.wait) tags.push(`<b class="warn">${u.wait === 'dis' ? '의심' : '관망'}</b>`);
     if (u.pend) tags.push(`<b class="warn">전령 ${Math.max(0, u.pend.t1 - S.G.t)}분 뒤</b>`);
+    if (u.dr) tags.push(u.drC > 0 ? `<b class="warn">${TAC.DR[u.drTo].nm}으로 바꾸는 중</b>` : `<b>${TAC.DR[u.dr].nm}</b>`);
     return `<div class="ti-psy"><span class="m">심리</span><span class="pbar"><i style="left:${(p + 100) / 2}%"></i></span><b class="md-${md}">${nm}</b><span class="m">진형</span><b>${fm.nm}</b>${tags.join('')}</div>`;
   }
   function stratState(k) {
@@ -901,6 +902,7 @@ const TACUI = (() => {
     const k = clock();
     $('tEnd').innerHTML = `<div class="card"><div class="sub2">${esc(S.B.nm)} · ${k.hm}에 끝남 · ${Math.floor(S.G.t / 60)}시간 ${S.G.t % 60}분</div><h1 class="${w === ps ? 'win' : w ? 'lose' : ''}">${head}</h1><p>${esc(r.why)}</p>
       <table class="tt"><thead><tr><th>군세</th><th>처음</th><th>손실</th><th>뒤</th></tr></thead><tbody>${rows}</tbody></table>
+      ${[ps, 3 - ps].map(sd => { const L = S.B.s[sd].lossD; if (!L) return ''; const f = n => sd === ps ? fmtMen(Math.round(n)) : '약 ' + fmtMen(Math.round(n / 100) * 100); return `<p class="sub2"><span class="dot" style="background:${S.o.col(sd)}"></span>${[['전사', L.kia], ['부상', L.wia], ['도주', L.fled], ['포로', L.pow], ['흩어져 뒤따름', L.strag]].filter(x => x[1] >= 50).map(x => `${x[0]} ${f(x[1])}`).join(' · ')}</p>`; }).join('')}
       <div class="row"><button class="btn pri" data-a="close">전역 지도로</button></div></div>`;
     $('tEnd').hidden = false;
   }

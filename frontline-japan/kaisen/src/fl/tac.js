@@ -27,6 +27,27 @@ const TAC = (() => {
     hoen: { nm: '방원진', kj: '方', d: '둥글게 모여 사방을 막는다. 측면·배후의 불리가 거의 없고 잘 버티나 (받는 피해 −15%), 치는 힘이 약하다.', atk: 0.85, def: 1.18, fire: 0.95, flank: 0.35 },
     gankou: { nm: '안행진', kj: '雁', d: '기러기 떼처럼 비스듬히 늘어선다. 사격이 겹쳐 +12%, 측면이 단단하다.', atk: 1, def: 1, fire: 1.12, flank: 0.8 },
   };
+  // 대형 (양식 보병의 시대: 막부 말·메이지): 횡대는 쏘기 좋고, 종대는 빨리 걷고 밀어붙이며, 방진은 기마를 막는다.
+  // 바꾸는 데 몇 분 걸리고 (잘 훈련된 병사일수록 빠르다), 그동안은 쏘기도 막기도 서툴다
+  const DR = { line: { nm: '횡대', atk: 1, def: 1, fire: 1, hit: 1, mv: 1 }, col: { nm: '종대', atk: 1.12, def: 1, fire: 0.4, hit: 1.3, mv: 1.25 }, sq: { nm: '방진', atk: 0.6, def: 1.1, fire: 0.6, hit: 1, art: 1.6, chg: 0.3, mv: 0.35 } };
+  const drOn = Bt => Bt.CG && (Bt.CG.era === 'bak' || Bt.CG.era === 'mei');
+  const drv = (u, k) => { if (!u.dr) return 1; const v = DR[u.dr][k]; const c = u.drC > 0 ? (k === 'fire' ? 0.5 : k === 'def' ? 0.85 : 1) : 1; return (v == null ? 1 : v) * c; };
+  function drillTick(Bt) {
+    if (!drOn(Bt)) return; const G = Bt.G;
+    for (const u of G.units) {
+      if (u.dead || (u.type !== 'i' && u.type !== 's') || u.st !== 'ok') { if (u.dr) { u.drK = 1; } continue; }
+      if (!u.dr) { u.dr = 'line'; u.drC = 0; }
+      let cav = 99, foe = 99;
+      for (const e of G.units) { if (e.dead || e.side === u.side || e.st !== 'ok' || e.hid) continue; const d = hyp(e.x - u.x, e.y - u.y); if (d < foe) foe = d; if (e.type === 'c' && d < cav) cav = d; }
+      const want = cav < 16 ? 'sq' : foe < 24 || !u.path ? 'line' : 'col';
+      if (u.drC > 0) { u.drC--; if (u.drC <= 0) u.dr = u.drTo; }
+      else if (want !== u.dr && (u.drW === want ? ++u.drN : (u.drW = want, u.drN = 1)) >= (want === 'sq' ? 1 : 2)) {
+        u.drTo = want; u.drC = Math.max(1, Math.round((want === 'sq' ? 2 : 3) / clamp(u.q || 1, 0.6, 1.5)));
+        if (want === 'sq' && (u.side === Bt.ps) && (!u.sqN || G.t - u.sqN > 30)) { u.sqN = G.t; ev(Bt, 'form', u.side, `${u.nm}${jo(u.nm, '이', '가')} 기마를 보고 방진을 짭니다`, false, u.id); }
+      }
+      u.drK = u.drC > 0 ? 0.5 : DR[u.dr].mv;
+    }
+  }
   const fmv = (u, k) => { const f = FM[u.fm]; if (!f || f[k] == null || u.rtN) return 1; return 1 + (f[k] - 1) * (u.fmK || 1); };
 
   /* ---------------- 부대 만들기 ---------------- */
@@ -95,6 +116,7 @@ const TAC = (() => {
           if (!d.wallN || G.t - d.wallN > 20) { d.wallN = G.t; ev(Bt, 'wall', d.side, `${d.nm}의 창벽이 ${a.nm}의 돌격을 막아 냅니다`, false, d.id); }
         } else {
           let ch = (TA.charge || 1.5) * (a.chgK || 1) * fmv(a, 'chg');
+          if (d.dr === 'sq' && !(d.drC > 0)) ch = 1; // 방진: 기마 돌격이 먹히지 않는다
           if (d.type === 's' || d.type === 'g') ch *= 1.2;
           if (d.type === 'i') ch = 1 + (ch - 1) * (sd ? 0.8 : 0.35);
           k *= ch;
@@ -117,6 +139,7 @@ const TAC = (() => {
       if (!a.ambHit) { a.ambHit = 1; d.org = Math.max(0, d.org - UT[d.type].org * 0.1); shock(d, -20); for (const e of G.units) if (!e.dead && e.side === d.side && e !== d && hyp(e.x - d.x, e.y - d.y) < 18) shock(e, -8); }
     }
     // 진형
+    k *= drv(a, 'atk'); k /= drv(d, 'def'); if (a.type === 'c' && d.dr === 'sq' && !(d.drC > 0)) k *= 0.45;
     k *= fmv(a, 'atk'); if (a.fmPos === 'wing') k *= fmv(a, 'wing'); if (a.fmPos === 'front') k *= fmv(a, 'front');
     k /= fmv(d, 'def'); if (d.fmPos === 'center') k /= fmv(d, 'center');
     // 포대는 근접에 짓밟힌다
@@ -151,7 +174,7 @@ const TAC = (() => {
     const off = Math.abs(wrap(Math.atan2(u.y - tgt.y, u.x - tgt.x) - (tgt.fa == null ? 0 : tgt.fa)));
     if (off > 1.05) k *= 1.2;
     if (u.ambT != null && G.t - u.ambT <= 3) k *= 1.6;
-    k *= fmv(u, 'fire');
+    k *= fmv(u, 'fire') * drv(u, 'fire') * (tgt.dr ? (u.type === 'g' && tgt.dr === 'sq' ? DR.sq.art : DR[tgt.dr].hit || 1) : 1);
     if (tgt.type === 'c' && G.t - (tgt.chgT || -99) < 3) k *= 1.2; // 달려드는 기마
     return k;
   }
@@ -408,6 +431,7 @@ const TAC = (() => {
   function strength(Bt, s, all) { let p = 0; for (const u of Bt.G.units) if (u.side === s && !u.dead && u.st === 'ok' && (all || !u.wait)) p += u.men0 * (u.hp / 100) * (0.3 + 0.7 * u.org / UT[u.type].org) * u.q; return p; }
   function pre(Bt) {
     const G = Bt.G, t = G.t;
+    drillTick(Bt);
     // 전령 도착
     if (Bt.q && Bt.q.length) { const due = Bt.q.filter(m => m.t1 <= t); Bt.q = Bt.q.filter(m => m.t1 > t); for (const m of due) { try { m.fn(); } catch (e) { /* 지시 오류는 회전을 멈추지 않는다 */ } } }
     for (const u of G.units) {
@@ -578,5 +602,5 @@ const TAC = (() => {
     if (G.aiSides.includes(Bt.ps)) aiAmbush(Bt, Bt.ps);
     for (const s2 of [1, 2]) for (const u of G.units) if (!u.dead && u.side === s2 && u.wait === 'loy' && !Bt.waitMsg?.[u.aid]) { (Bt.waitMsg = Bt.waitMsg || {})[u.aid] = 1; ev(Bt, 'wait', s2, `${josaW(u.cm.ldr, '이', '가')} 싸움에 나서지 않고 형세를 관망합니다 (의리 ${u.cm.loy})`, s2 === Bt.ps, u.id); }
   }
-  return { isNight, FM, STRAT, MOOD, mood, psyK, initUnit, subGens, melee, ret, fireK, pre, post, onRout, relay, relayDir, cancel, recallDir, pendDir, springAmb, delay, cmdR, hqUnit, layout, setup, begin, canAmbush, setAmbush, coverOK, rally, rallyInfo, discord, discordInfo, discordChance, strength, OF };
+  return { isNight, DR, drv, FM, STRAT, MOOD, mood, psyK, initUnit, subGens, melee, ret, fireK, pre, post, onRout, relay, relayDir, cancel, recallDir, pendDir, springAmb, delay, cmdR, hqUnit, layout, setup, begin, canAmbush, setAmbush, coverOK, rally, rallyInfo, discord, discordInfo, discordChance, strength, OF };
 })();

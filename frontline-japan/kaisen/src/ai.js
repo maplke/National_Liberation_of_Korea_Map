@@ -423,7 +423,7 @@ const AI = (() => {
           else if (a.st === 'march' && a.dest === g.p.v) SIM.stop(G, a);
         } else {
           const sv = stageV(G, a, g.f, stageH);
-          if (sv >= 0 && goNeed(G, a, sv)) { if (a.inPl >= 0) SIM.leavePlace(G, a); safeGo(G, a, sv, { fm: a._d > 40 && !!S.fm, pen: g.pen || (g.pen = new Set()) }, 5); } // 같은 목표로 가는 군세들은 분진
+          if (sv >= 0 && goNeed(G, a, sv)) { if (a.inPl >= 0) SIM.leavePlace(G, a); safeGo(G, a, sv, { fm: a._d > 40 && !!S.fm, pen: g.pen || (g.pen = new Map()) }, 5); } // 같은 목표로 가는 군세들은 분진
         }
       }
     }

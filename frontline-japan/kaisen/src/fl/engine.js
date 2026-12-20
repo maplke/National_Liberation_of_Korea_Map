@@ -815,7 +815,7 @@ function step(G) {
     const cost = (T.wheel ? M.costW[c] : M.costF[c]) * ((sc.tmove && !(M.grid[c] & F_ROAD) && sc.tmove[M.grid[c] & 7]) || 1);
     // 연료·탄약이 바닥나면 기계화 부대는 거의 움직이지 못한다
     const supF = u.sup < 0.05 ? (T.wheel ? 0.2 : 0.6) : T.wheel ? 0.35 + 0.65 * u.sup : 0.7 + 0.3 * u.sup;
-    let v = T.spd / Math.min(cost, 6) * supF * (u.st === 'retreat' ? 1.15 : 1) * (u.org < UT[u.type].org * 0.2 ? 0.75 : 1) * (wx ? wx.mv : 1) * (typeof sc.spd === 'object' ? (sc.spd[u.side] || 1) : (sc.spd || 1));
+    let v = T.spd / Math.min(cost, 6) * supF * (u.st === 'retreat' ? 1.15 : 1) * (u.org < UT[u.type].org * 0.2 ? 0.75 : 1) * (u.drK || 1) * (wx ? wx.mv : 1) * (typeof sc.spd === 'object' ? (sc.spd[u.side] || 1) : (sc.spd || 1));
     let dx = tx - u.x, dy = ty - u.y; const dd = hyp(dx, dy);
     if (dd < 0.01) { if (follow) u.pi++; continue; }
     dx /= dd; dy /= dd;

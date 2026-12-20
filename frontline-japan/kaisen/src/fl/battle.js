@@ -398,7 +398,7 @@ const BAT = (() => {
     for (const x of q) x.c = Math.floor(x.f);
     let left = N - q.reduce((t, x) => t + x.c, 0);
     q.slice().sort((x, y) => (y.f - y.c) - (x.f - x.c)).forEach(x => { if (left > 0) { x.c++; left--; } });
-    const out = [], byK = {};
+    let out = []; const byK = {};
     for (const x of q) if (x.c > 0) {
       const t = U[x.k], ty = typeOf(t); byK[x.k] = [];
       for (let i = 0; i < x.c; i++) { const r = { k: x.k, t, ty, men: x.n / x.c, mix: { [x.k]: x.n / x.c }, idx: i + 1, cnt: x.c }; out.push(r); byK[x.k].push(r); }
@@ -409,12 +409,23 @@ const BAT = (() => {
       if (!tg) tg = out;
       for (const r of tg) { const m = x.n / tg.length; r.men += m; r.mix[x.k] = (r.mix[x.k] || 0) + m; }
     }
+    // 備 (전국·열도전): 창·활·철포를 한 장수 아래 섞어 짠 부대. 사격대의 2/3를 창대에 나눠 넣고,
+    // 나머지는 앞에 서는 사격대(先手)로 남긴다. 기마·대통은 따로
+    if (CG.era === 'sen' || CG.era === 'rt') {
+      const I = out.filter(r => r.ty === 'i'), Sx = out.filter(r => r.ty === 's');
+      if (I.length && Sx.length) {
+        const mg = Sx.slice(Math.floor(Sx.length / 3));
+        for (const sr of mg) for (const r of I) { r.men += sr.men / I.length; for (const k in sr.mix) r.mix[k] = (r.mix[k] || 0) + sr.mix[k] / I.length; }
+        out = out.filter(r => !mg.includes(r));
+      }
+      if (I.length) I.forEach((r, i) => { r.nm = '備'; r.idx = i + 1; r.cnt = I.length; });
+    }
     return out;
   }
   const short = s => String(s || '').split(/[ ·]/)[0];
   function mkUnit(Bt, a, r, side, corps, x, y, gen, cm) {
     const G = Bt.G, CG = Bt.CG, ty = r.ty, T = UT[ty];
-    const nm = `${short(a.ldr)} ${r.t.nm}${r.cnt > 1 ? ' ' + r.idx : ''}`;
+    const nm = `${short(a.ldr)} ${r.nm || r.t.nm}${r.cnt > 1 ? ' ' + r.idx : ''}`;
     const u = newUnit(G, side, { ty, nm, nat: 'J' + side }, x, y, corps);
     u.aid = a.id; u.k = r.k; u.men0 = r.men; u.mix = r.mix || { [r.k]: r.men }; u.sz = clamp(r.men / (Bt.R || r.men), 0.25, 2.5); u.ldr = a.ldr; u.anm = a.nm; u.mon = a.mon || ''; u.gen = !!gen; u.tnm = r.t.nm;
     const pw = CG.pw ? (CG.pw[side] || 1) : 1;
@@ -624,8 +635,11 @@ const BAT = (() => {
       deploySide(Bt, es, A[es], { yF: yE, up: 1, narrow: true, runAt });
       Bt.events.push({ t: 0, kind: 'site', side: 0, big: true, msg: `${site.nm} (${site.kj}): ${site.d}${T.trails.length ? ` — ${T.trails.map(t => (t.sd < 0 ? '왼쪽' : '오른쪽')).join('·')} 산허리에 좁은 산길이 있습니다` : ''}` });
     } else {
-      deploySide(Bt, ps, A[ps], { x0: M.W * 0.1, x1: M.W * 0.9, yF: M.H * 0.74, up: -1 });
-      deploySide(Bt, es, A[es], { x0: M.W * 0.9, x1: M.W * 0.1, yF: M.H * 0.26, up: 1 });
+      // 정면 너비: 병력에 맞춘다 (1km에 약 5천 — 두 줄과 예비). 작은 군세는 좁게 서고 큰 군세에 날개를 내준다
+      const fw = s => clamp(men(s) / 5000 * 1000 / FL_M, M.W * 0.22, M.W * 0.84);
+      const wP = fw(ps), wE = fw(es);
+      deploySide(Bt, ps, A[ps], { x0: M.W / 2 - wP / 2, x1: M.W / 2 + wP / 2, yF: M.H * 0.74, up: -1 });
+      deploySide(Bt, es, A[es], { x0: M.W / 2 + wE / 2, x1: M.W / 2 - wE / 2, yF: M.H * 0.26, up: 1 });
       if (site.k !== 'field') Bt.events.push({ t: 0, kind: 'site', side: 0, msg: `${site.nm} (${site.kj}): ${site.d}` });
     }
     settle(Bt);
@@ -824,13 +838,13 @@ const BAT = (() => {
     const by = new Map(); for (const u of G.units) { if (u.aid == null) continue; if (!by.has(u.aid)) by.set(u.aid, []); by.get(u.aid).push(u); }
     for (const [aid, list] of by) {
       const a = CG.A.get(aid); if (!a || a.dead) continue;
-      const m0 = CSIM.menOf(a); let lost = 0, routMen = 0, okMen = 0, mor = 0;
+      const m0 = CSIM.menOf(a); let lost = 0, routMen = 0, okMen = 0, mor = 0, lF = 0, lP = 0;
       const perK = {};
       for (const u of list) {
         const hp = clamp(u.hp, 0, 100) / 100;
         const left = u.leave ? u.men0 * hp : u.fled ? u.men0 * hp * 0.8 : u.dead ? 0 : u.men0 * hp; // 괴멸·항복한 대는 흩어진다 (싸우지 않고 떠난 대는 그대로)
         const mx = u.mix || { [u.k]: u.men0 }; for (const k in mx) { const f0 = mx[k] / Math.max(1, u.men0); perK[k] = perK[k] || [0, 0]; perK[k][0] += mx[k]; perK[k][1] += left * f0; }
-        const T = UT[u.type];
+        const T = UT[u.type]; if (u.dead || u.fled) lP += Math.max(0, u.men0 - left); else lF += Math.max(0, u.men0 - left);
         if (u.leave) { okMen += left; mor += 45 * left; }
         else if (u.fled || u.st === 'retreat' || u.dead) { routMen += left; mor += Math.min(18, 100 * u.org / T.org) * left; }
         else { okMen += left; mor += clamp(25 + 75 * u.org / T.org, 5, 100) * left; }
@@ -839,6 +853,7 @@ const BAT = (() => {
       const now = CSIM.menOf(a);
       a.mor = clamp(now ? mor / Math.max(1, okMen + routMen) : 0, 5, 100); a.fat = Math.min(100, (a.fat || 0) + 12); a.ent = (a.ent || 0) * 0.6; { const w = CSIM.workAt(CG, a.x, a.y); if (w && a.ent > 0) w.lvl = Math.min(w.lvl, a.ent); } // 싸움으로 진지가 허물어진다
       B.s[a.side].lost += lost; CG.sides[a.side].lost += lost; CG.sides[3 - a.side].kills += lost;
+      { const z = Math.max(1, lF + lP); CSIM.book(CG, a, lost * lF / z, 'fight', B); CSIM.book(CG, a, lost * lP / z, 'pursuit', B); }
       res.armies.push({ a, side: a.side, m0, lost, rout: routMen / Math.max(1, okMen + routMen) });
     }
     B.hrs += Math.max(1, Math.round(G.t / 60));
@@ -851,7 +866,7 @@ const BAT = (() => {
         // 전역 엔진과 같은 규칙: 무너진 군세에서는 병사들이 흩어지고, 거듭 무너지면 군세가 사라진다
         const rn = a.routN || 0, df = clamp(0.12 + 0.15 * rn + (r.rout - 0.45) * 0.4 + (a.q < 1 ? 0.08 : 0), 0.1, 0.5), D = CSIM.menOf(a) * df;
         const m1 = CSIM.menOf(a); if (m1 > 0) for (const k in a.units) a.units[k] = Math.max(0, a.units[k] * (1 - D / m1));
-        B.s[a.side].lost += D; CG.sides[a.side].lost += D; a.strag = (a.strag || 0) + D * 0.3; a.routN = rn + 1;
+        B.s[a.side].lost += D; CG.sides[a.side].lost += D; a.strag = (a.strag || 0) + D * 0.3; a.routN = rn + 1; CSIM.book(CG, a, D * 0.7, 'scatter', B); a.lossD.strag += D * 0.3;
         a.bat = -1; a.st = 'rout'; a.routT = CG.t; a.mor = Math.max(a.mor, 8); CSIM.dropEnt(CG, a); a.dis = CG.t + 6; a.wdT = CG.t + 12; a.avoid = { x: B.x, y: B.y, t: CG.t + 96 };
         B.s[a.side].rout++; B.log.push({ t: CG.t, msg: `${a.ldr} 패주 (흩어짐 −${Math.round(D).toLocaleString()})` });
         if (a.routN >= 3) { CSIM.destroy(CG, a, '거듭 패주해 군세가 흩어졌습니다'); return; }
