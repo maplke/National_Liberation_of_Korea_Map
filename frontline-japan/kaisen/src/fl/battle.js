@@ -579,7 +579,7 @@ const BAT = (() => {
       name: B.nm, year: 0, start: [2000, 1, 1, hour0], days: 99, attacker: att || es, sideNm: { 1: CG.sc.sides[1].nm, 2: CG.sc.sides[2].nm },
       vp: Object.fromEntries(objs.map(ob => [ob.nm, ob.vp])), src: { [ps]: { edges: 'S' }, [es]: { edges: 'N' } }, sup: { r0: 2000, r1: 2000 },
       spd: 2.4, cmb: 1, orgRec: 0.011, hpRec: 0, entRate: 1 / 80, entMax: 0.7, win: { decisive: 2, minor: 2 }, zocR: 11, zocHold: 5,
-      ai: { 1: null, 2: null }, q: {}, fireMul: CG.era === 'sen' ? 0.85 : CG.era === 'mei' ? 1.15 : CG.era === 'rt' ? 0.9 : 1,
+      ai: { 1: null, 2: null }, q: {}, fireMul: (CG.era === 'sen' ? 0.85 : CG.era === 'mei' ? 1.15 : CG.era === 'rt' ? 0.9 : 1) * (CG.wx && (CG.wx.rain || CG.wx.snow) ? 0.6 : 1), wxNm: CG.wx ? CG.wx.nm : '',
       ech: [['사단', '부대'], ['군단', '진']],
     };
     // 공격하는 쪽은 밀고, 지키는 쪽은 형세를 본다 (전력이 크게 앞서면 나간다)
@@ -605,6 +605,15 @@ const BAT = (() => {
     Bt.trap = {}; Bt.trapWhy = {};
     for (const s of [1, 2]) { const L = CSIM.inBattle(CG, B, s); const T = L.map(a => CSIM.trapInfo(CG, a)); Bt.trap[s] = L.length > 0 && T.every(t => t.trapped); Bt.trapWhy[s] = Bt.trap[s] ? T[0].why : ''; }
     G.btl = hooks(Bt);
+    // 가까이 있던 군세 (30km 안): 회전 소식을 듣고 오는 데 걸리는 시간 (분). 전역 지도에서 이 회전으로 오던 군세는 그 길로
+    Bt.sched = [];
+    for (const a of CG.armies) {
+      if (a.dead || a.bat >= 0 || a.inPl >= 0 || a.st === 'rout' || a.passive || a.waver || hyp(a.x - B.x, a.y - B.y) > 30) continue;
+      const toB = a.tac && a.tac.k === 'reinf' && a.tac.bat === B.id, dest = a.path && a.path.length && hyp(CG.M.vx[a.path[a.path.length - 1]] - B.x, CG.M.vy[a.path[a.path.length - 1]] - B.y) < 4;
+      if (!toB && !dest) continue;
+      const h = CSIM.pathHours(CG, a); if (!(h < 16)) continue;
+      Bt.sched.push({ id: a.id, t: Math.max(30, Math.round((h - 1) * 60)), side: a.side, nm: a.ldr });
+    }
     // 처음 땅: 가운데 선을 기준으로 위는 적, 아래는 아군
     for (let i = 0; i < N; i++) if (M.land[i]) G.own[i] = M.cy(i) > M.H * 0.5 ? ps : es;
     G.own0.set(G.own);
@@ -729,23 +738,39 @@ const BAT = (() => {
     checkEnd2(Bt);
   }
   function scenHook(Bt) {
-    const G = Bt.G, CG = Bt.CG, B = Bt.B; if (!CG.sc.onBattleHour) return;
-    const P = [strength(Bt, 1), strength(Bt, 2)];
-    const hrs0 = B.hrs; B.hrs = Math.max(B.hrs, 2) + Math.floor(G.t / 60);
-    try { CG.sc.onBattleHour(CG, B, P); } catch (e) { /* 시나리오 오류는 회전을 멈추지 않는다 */ }
-    B.hrs = hrs0;
+    const G = Bt.G, CG = Bt.CG, B = Bt.B;
+    if (CG.sc.onBattleHour) {
+      const P = [strength(Bt, 1), strength(Bt, 2)];
+      const hrs0 = B.hrs; B.hrs = Math.max(B.hrs, 2) + Math.floor(G.t / 60);
+      try { CG.sc.onBattleHour(CG, B, P); } catch (e) { /* 시나리오 오류는 회전을 멈추지 않는다 */ }
+      B.hrs = hrs0;
+    }
+    // 소리를 듣고 달려오는 군세: 전역 지도의 행군 시간대로 도착한다
+    for (const q of Bt.sched || []) {
+      if (q.done || G.t < q.t) continue; q.done = true;
+      const a = CG.A.get(q.id); if (!a || a.dead || a.bat >= 0 || a.inPl >= 0 || a.st === 'rout') continue;
+      a.joinBr = Math.atan2(a.y - B.y, a.x - B.x);
+      const d = 3; a.x = B.x + Math.cos(a.joinBr) * d; a.y = B.y + Math.sin(a.joinBr) * d; const v = CG.M.nearV(a.x, a.y, 10); if (v >= 0) a.v = v;
+      CSIM.joinBattle(CG, B, a);
+    }
     // 새로 회전에 든 군세 (배반·늦게 온 군세): 옆구리에서 나타난다
     for (const s of [1, 2]) for (const id of B.s[s].ids) {
       if (Bt.joinChk.has(id)) continue; const a = CG.A.get(id); if (!a || a.dead || a.bat !== B.id) continue;
       Bt.joinChk.add(id);
-      const left = Bt.rng() < 0.5, M = Bt.M, nar = Bt.site && Bt.site.narrow; // 고개·협곡에서는 제 편 뒤쪽 골짜기로 들어온다
-      const yc = nar ? (s === Bt.ps ? M.H * 0.9 : M.H * 0.1) : M.H * (0.35 + Bt.rng() * 0.3), x0 = nar ? Bt.T.cxAt(yc) : left ? M.W * 0.06 : M.W * 0.94;
+      let left = Bt.rng() < 0.5; const M = Bt.M, nar = Bt.site && Bt.site.narrow; // 고개·협곡에서는 제 편 뒤쪽 골짜기로 들어온다
+      let yc = nar ? (s === Bt.ps ? M.H * 0.9 : M.H * 0.1) : M.H * (0.35 + Bt.rng() * 0.3), x0 = nar ? Bt.T.cxAt(yc) : left ? M.W * 0.06 : M.W * 0.94, up = s === Bt.ps ? -1 : 1;
+      // 넓은 들: 실제로 온 방위에서 들어온다 (전역 지도에서 이 군세가 있던 쪽)
+      if (!nar && a.joinBr != null && Bt.T.theta != null) {
+        const ph = a.joinBr - Bt.T.theta, lx = Math.sin(ph), ly = -Math.cos(ph);
+        const k = Math.min(M.W * 0.44 / Math.max(1e-6, Math.abs(lx)), M.H * 0.42 / Math.max(1e-6, Math.abs(ly)));
+        x0 = clamp(M.W / 2 + lx * k, M.W * 0.06, M.W * 0.94); yc = clamp(M.H / 2 + ly * k, M.H * 0.08, M.H * 0.92); left = lx < 0; up = ly > 0 ? -1 : 1;
+      }
       const before = G.units.length;
-      deploySide(Bt, s, [a], { x0: x0 - 1, x1: x0 + 1, yF: yc, up: s === Bt.ps ? -1 : 1 });
+      deploySide(Bt, s, [a], { x0: x0 - 1, x1: x0 + 1, yF: yc, up });
       const nu = G.units.slice(before);
       nu.forEach((u, i) => { u.x = clamp(x0 + (left ? 1 : -1) * (i % 3) * 7, 3, M.W - 3); u.y = clamp(yc + (Math.floor(i / 3) - 1) * 8, 3, M.H - 3); u.flash = 6; });
       settle({ G: { units: nu }, M });
-      Bt.events.push({ t: G.t, kind: 'join', side: s, big: true, msg: `${a.ldr}의 ${josaW(a.nm, '이', '가')} ${Bt.sideNm[s]} 편으로 전장에 들어옵니다!` });
+      Bt.events.push({ t: G.t, kind: 'join', side: s, big: true, msg: `${a.ldr}의 ${josaW(a.nm, '이', '가')} ${compass(Bt.T, x0, yc)}쪽에서 ${Bt.sideNm[s]} 편으로 전장에 들어옵니다!` });
     }
     // 편을 바꾼 군세 (배반): 그 자리에서 칼끝을 돌린다
     for (const u of G.units) {

@@ -62,6 +62,13 @@ const AI = (() => {
     const goals = (S.goals || defaultGoals(G, side)).map(g => ({ ...g, p: G.PL[g.key] })).filter(g => g.p && (g.hold || g.p.side !== side));
     const post = S.post || {};
     const danger = AD ? dangerGoals(G, side, goals) : [];
+    // 後詰: 포위된 아군 성을 구하러 간다 (병량이 줄수록 서두른다)
+    for (const p of G.places) {
+      if (p.side !== side || !p.sg || p.vp < 1) continue;
+      const bes = G.armies.filter(b => !b.dead && b.siege === p.id && b.side !== side && b.inPl < 0 && b.st !== 'rout'); if (!bes.length) continue;
+      const b = bes.slice().sort((x, y) => strength(G, y) - strength(G, x))[0], tk = p.sg.tsuke || 0;
+      goals.push({ key: 'relief' + p.id, strike: b, relief: p.id, w: (4 + p.vp * 1.5) * (p.food < 15 ? 1.6 : 1) * (1 - 0.4 * tk), p: { id: -b.id, x: b.x, y: b.y, v: b.v, side: b.side, kind: 'army', vp: 0, walls: 0 } });
+    }
     const free = [];
     for (const a of L) {
       if (a.bat >= 0 || a.st === 'rout' || a.fixed) { if (a.st === 'rout') a.tac = null; continue; }
@@ -89,6 +96,9 @@ const AI = (() => {
         const long = p.sg && G.t - p.sg.t0 > 24 * (S.siegeDays || 12);
         const relief = enemyNear(G, side, p.x, p.y, 25);
         if (relief > ps2 * 1.2) { free.push(a); continue; }
+        // 오래 걸릴 포위는 付城을 쌓아 굶기고, 이틀마다 사자를 보낸다 (조략)
+        if (!a.tsuke && p.walls >= 2 && ps2 < pd * (S.assaultK || 4.5)) a.tsuke = true;
+        if (p.sg && G.t >= (p.chouT || 0) && SIM.chouChance(G, a, p) > 0.12) { SIM.persuadeCastle(G, a, p); if (p.side === side) continue; }
         if (ps2 > pd * (S.assaultK || 4.5) || (long && ps2 > pd * 2.2) || (p.sg && p.sg.breach > 0.55 && ps2 > pd * 1.6)) { if (G.rng() < 0.5) assault(G, a); }
         continue;
       }
@@ -181,9 +191,11 @@ const AI = (() => {
       if (B.assault >= 0) continue;
       const own = inBattle(G, B, side), foe = inBattle(G, B, 3 - side); if (!own.length || !foe.length) continue;
       let po = incoming(G, side, B), pf = 0; for (const a of own) po += strength(G, a); for (const a of foe) pf += strength(G, a);
-      const near = C.filter(c => !c.used && hyp(c.a.x - B.x, c.a.y - B.y) < c.h * 2.6 + 2); if (!near.length) continue;
-      const f = dij(G, [[B.v, 0]], { max: 13 });
-      const L = near.map(c => ({ c, d: armyD(G, c.a, f) })).filter(x => x.d <= x.c.h && x.d <= 10).sort((x, y) => x.d - y.d);
+      // 함성을 듣고 달려간다: 30km 안, 반나절 남짓 거리까지 (지키는 자리가 있으면 덜 멀리)
+      const rh = c => Math.min(14, c.h * 1.5);
+      const near = C.filter(c => !c.used && hyp(c.a.x - B.x, c.a.y - B.y) < Math.min(30, rh(c) * 2.6 + 2)); if (!near.length) continue;
+      const f = dij(G, [[B.v, 0]], { max: 15 });
+      const L = near.map(c => ({ c, d: armyD(G, c.a, f) })).filter(x => x.d <= rh(x.c)).sort((x, y) => x.d - y.d);
       const add = L.reduce((t, x) => t + x.c.s, 0);
       if (!L.length || po + add * 0.8 < pf * 0.9) continue;  // 보태도 가망이 없다
       let sent = 0;
@@ -411,7 +423,7 @@ const AI = (() => {
           else if (a.st === 'march' && a.dest === g.p.v) SIM.stop(G, a);
         } else {
           const sv = stageV(G, a, g.f, stageH);
-          if (sv >= 0 && goNeed(G, a, sv)) { if (a.inPl >= 0) SIM.leavePlace(G, a); safeGo(G, a, sv, { fm: a._d > 40 && !!S.fm }, 5); }
+          if (sv >= 0 && goNeed(G, a, sv)) { if (a.inPl >= 0) SIM.leavePlace(G, a); safeGo(G, a, sv, { fm: a._d > 40 && !!S.fm, pen: g.pen || (g.pen = new Set()) }, 5); } // 같은 목표로 가는 군세들은 분진
         }
       }
     }
