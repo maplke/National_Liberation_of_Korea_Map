@@ -62,8 +62,10 @@
   const TERR = ['들판', '숲', '습지', '구릉', '산지', '마을', '모래땅', '험지'];
   const KIND = { castle: '성', town: '마을', port: '항구', pass: '길목', fort: '보루' };
   const ST = { idle: '대기', march: '행군', battle: '회전 중', rout: '패주', siege: '포위', garrison: '주둔' };
-  const fmtDate = t => { const d = SIM.dateOf(G.sc, t); return `${d.getUTCFullYear()}. ${d.getUTCMonth() + 1}. ${d.getUTCDate()}.`; };
-  const fmtDT = t => { const d = SIM.dateOf(G.sc, t); return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}시`; };
+  // 양력이 없는 세계 (sc.cal === 'lunar')는 음력 날짜만 보인다
+  const lunOnly = t => G.sc.cal === 'lunar' ? SIM.lunarOf(G.sc, t) : null;
+  const fmtDate = t => { const L = lunOnly(t); if (L) return `${L.leap ? '윤' : ''}${L.m}월 ${L.d}일`; const d = SIM.dateOf(G.sc, t); return `${d.getUTCFullYear()}. ${d.getUTCMonth() + 1}. ${d.getUTCDate()}.`; };
+  const fmtDT = t => { const d = SIM.dateOf(G.sc, t), L = lunOnly(t); return `${L ? L.m : d.getUTCMonth() + 1}/${L ? L.d : d.getUTCDate()} ${String(d.getUTCHours()).padStart(2, '0')}시`; };
   const tod = h => h >= 4 && h < 7 ? '새벽' : h < 11 && h >= 7 ? '오전' : h >= 11 && h < 14 ? '한낮' : h >= 14 && h < 18 ? '오후' : h >= 18 && h < 21 ? '저녁' : '밤';
   const lockedA = a => SIM.locked(G, a);
   const cmdOK = a => !!a && G.player && SIM.canCmd(G, a, G.player) && !lockedA(a);
@@ -669,11 +671,16 @@
   }
   $('speeds').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !G) return; const s = +b.dataset.sp; if (!s) setPaused(!UI.paused); else { UI.speed = s; setPaused(false); } hideBanner(); });
   function renderHud() {
-    const d = SIM.dateOf(G.sc, G.t), h = d.getUTCHours();
+    const d = SIM.dateOf(G.sc, G.t), h = d.getUTCHours(), LO = lunOnly(G.t);
+    if (LO) {
+      $('hDate').textContent = `${LO.leap ? '윤' : ''}${LO.m}월 ${LO.d}일 ${String(h).padStart(2, '0')}시`;
+      $('hTod').textContent = `${tod(h)} · ${SIM.eraOf(G.sc, G.t)} · ${Math.floor(G.t / 24) + 1}일째 / ${G.sc.days}일`; $('hTod').title = '';
+    } else {
     $('hDate').textContent = `${d.getUTCFullYear()}. ${d.getUTCMonth() + 1}. ${d.getUTCDate()}. ${String(h).padStart(2, '0')}시`;
     const cal = [SIM.eraOf(G.sc, G.t), SIM.lunarTxt(G.sc, G.t)].filter(Boolean).join(' ');
     $('hTod').textContent = `${tod(h)}${cal ? ' · ' + cal : ''} · ${Math.floor(G.t / 24) + 1}일째 / ${G.sc.days}일`;
     $('hTod').title = cal ? `양력 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 = ${cal}` : '';
+    }
     if (UI.supOv && UI.supLgT !== G.t) { UI.supLgT = G.t; supLegend(); }
     $('wills').innerHTML = [1, 2].map(s => { const S = G.sides[s], sd = sideOf(s), w = Math.round(S.will); return `<div class="wl"><span style="color:${s === G.player ? 'var(--ink)' : ''}">${esc(sd.nm)}</span><span class="bar" title="전의 ${w} · 승점 ${SIM.vpOf(G, s)}"><i style="width:${clamp(w, 0, 130) / 1.3}%;background:${sd.c};filter:brightness(1.5)"></i></span><b>${w}</b></div>`; }).join('');
   }
@@ -1003,11 +1010,11 @@
   $('bMenu').addEventListener('click', () => { if (G) setPaused(true); showStart(); });
 
   /* ---------------- 시작 ---------------- */
-  const SEAL = { sk00: '慶長<br>五年', bo68: '慶應<br>四年', se77: '明治<br>十年' };
+  const SEAL = { sk00: '慶長<br>五年', bo68: '慶應<br>四年', se77: '明治<br>十年', rt09: '安政<br>九年' };
   function showStart() {
     const el = $('start'); el.hidden = false;
     renderDiffs();
-    $('scs').innerHTML = SCEN.map(sc => `<div class="sc"><div class="seal">${SEAL[sc.id] || sc.year}</div><div class="yr">${sc.year} · ${sc.map === 'kyushu' ? '규슈' : '혼슈·시코쿠·규슈'}</div><h2>${esc(sc.name.replace(/^\d+\s*/, ''))}</h2><div class="op">${esc(sc.op)}</div>
+    $('scs').innerHTML = SCEN.map(sc => `<div class="sc"><div class="seal">${SEAL[sc.id] || sc.year}</div><div class="yr">${esc(sc.yearTxt || sc.year)} · ${sc.houses ? '메이고쿠 열도' : sc.map === 'kyushu' ? '규슈' : '혼슈·시코쿠·규슈'}</div><h2>${esc(sc.name.replace(/^\d+\s*/, ''))}</h2><div class="op">${esc(sc.op)}</div>
       <p style="display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;overflow:hidden">${esc(sc.desc)}</p>
       <div class="sides">${[1, 2].map(s => `<button data-sc="${sc.id}" data-s="${s}" style="background:${sc.sides[s].c}">${esc(sc.sides[s].nm)}<small>${esc(sc.sides[s].kj)}</small></button>`).join('')}</div>
       <button class="watch" data-sc="${sc.id}" data-s="0">관전 · AI 대 AI</button></div>`).join('');
@@ -1018,7 +1025,28 @@
     $('diffs').innerHTML = `<div class="dl">난이도</div><div class="dsel">${D.map(d => `<button data-dif="${d.id}" class="${d.id === UI.diff ? 'on' : ''}"><b>${esc(d.nm)}</b><small>${esc(d.kj)}</small></button>`).join('')}</div><div class="dd">${esc(cur.desc)}</div>`;
   }
   $('diffs').addEventListener('click', e => { const b = e.target.closest('[data-dif]'); if (!b) return; UI.diff = +b.dataset.dif; try { localStorage.setItem('kaisen.diff', String(UI.diff)); } catch (err) { /* 저장소 없음 */ } renderDiffs(); });
-  $('scs').addEventListener('click', e => { const b = e.target.closest('[data-sc]'); if (!b) return; const sc = SCEN.find(s => s.id === b.dataset.sc); start(sc, +b.dataset.s); });
+  $('scs').addEventListener('click', e => { const b = e.target.closest('[data-sc]'); if (!b) return; const sc = SCEN.find(s => s.id === b.dataset.sc); if (sc.houses) showSetup(sc, +b.dataset.s); else start(sc, +b.dataset.s); });
+  // 판도 정하기: 참전할 가문과 그 편을 고른다 (기본은 중립)
+  function showSetup(sc, player) {
+    const pick = {}; for (const h of sc.houses) pick[h.id] = h.def || 0;
+    try { const v = JSON.parse(localStorage.getItem('kaisen.houses.' + sc.id) || 'null'); if (v) for (const k in v) if (k in pick && [0, 1, 2].includes(v[k])) pick[k] = v[k]; } catch (err) { /* 저장소 없음 */ }
+    const nm = s => s === 1 ? sc.sides[1].nm : s === 2 ? sc.sides[2].nm : '중립';
+    const men = h => (h.armies || []).reduce((t, a) => t + a.men, 0);
+    const draw = () => {
+      const tot = { 1: 0, 2: 0 }; for (const a of sc.armies) tot[a.side] += a.men; for (const h of sc.houses) if (pick[h.id]) tot[pick[h.id]] += men(h);
+      $('mcard').classList.add('wide');
+      openModal(`<h2>판도 (版圖)</h2><p class="sub2">설정집에서 편이 정해지지 않은 가문들입니다. 어느 편에 서는지 정하고 시작하십시오. <b>중립</b>인 가문은 판에 나오지 않고, 그 영지는 지나갈 수만 있습니다. 병력은 실효 석고 1만석당 250명입니다.</p>
+        <div class="hs">${sc.houses.map(h => `<div class="hrow"><span class="mon" style="background:${h.c};color:#fff">${esc(h.mon)}</span><span class="hnm"><b>${esc(h.nm)}</b> <small>${esc(h.kj)} · ${h.seki}만석 · ${men(h).toLocaleString()}명</small><br><small>${esc(h.note)}</small></span><span class="hsel">${[1, 0, 2].map(s => `<button data-m="h:${h.id}:${s}" class="${pick[h.id] === s ? 'on' : ''}" style="${pick[h.id] === s && s ? `background:${sc.sides[s].c};color:${sc.sides[s].ink}` : ''}">${esc(nm(s))}</button>`).join('')}</span></div>`).join('')}</div>
+        <p class="sub2" style="margin-top:8px">${esc(sc.sides[1].nm)} ${tot[1].toLocaleString()}명 · ${esc(sc.sides[2].nm)} ${tot[2].toLocaleString()}명</p>
+        <div class="row"><button class="btn" data-m="reset">모두 중립</button><button class="btn" data-m="back">돌아가기</button><button class="btn pri" data-m="go">시작</button></div>`, m => {
+        if (m.startsWith('h:')) { const [, id, s] = m.split(':'); pick[id] = +s; draw(); return; }
+        if (m === 'reset') { for (const k in pick) pick[k] = 0; draw(); return; }
+        if (m === 'back') { closeModal(); return; }
+        if (m === 'go') { try { localStorage.setItem('kaisen.houses.' + sc.id, JSON.stringify(pick)); } catch (err) { /* 저장소 없음 */ } closeModal(); start(SIM.withHouses(sc, pick), player); }
+      });
+    };
+    draw();
+  }
   function start(sc, player) {
     $('start').hidden = true; closeModal(); hideBanner();
     const M = getMap(sc.map);
@@ -1135,7 +1163,7 @@
 
   /* ---------------- 처음 ---------------- */
   renderSpeeds(); showStart(); resize();
-  window.__G = () => G; window.__UI = UI; window.__start = (id, s) => start(SCEN.find(x => x.id === id), s);
+  window.__G = () => G; window.__UI = UI; window.__start = (id, s, picks) => { const sc = SCEN.find(x => x.id === id); start(sc.houses ? SIM.withHouses(sc, picks) : sc, s); };
   window.__run = n => { for (let i = 0; i < n && !G.over; i++) tickOnce(); };
   requestAnimationFrame(frame);
 })();

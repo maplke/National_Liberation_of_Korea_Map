@@ -16,7 +16,7 @@ const TACUI = (() => {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const MINCHO = "'Shippori Mincho', 'Hiragino Mincho ProN', 'Yu Mincho', serif";
   const SANS = "'IBM Plex Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
-  const GLY = { gun: '鉄', bow: '弓', spear: '槍', cav: '騎', can: '砲', rifle: '銃', old: '兵', sword: '刀', art: '砲', inf: '歩', sat: '士' };
+  const GLY = { gun: '鉄', bow: '弓', spear: '槍', cav: '騎', can: '砲', rifle: '銃', old: '兵', sword: '刀', art: '砲', inf: '歩', sat: '士', kei: '輕' };
   const TYNM = { i: '백병', s: '사격', c: '기마', g: '포' };
   const SPEEDS = [1, 2, 4, 8];
   const KOKU = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];

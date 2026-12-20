@@ -21,6 +21,8 @@ const SIM = (() => {
   const ERA = {
     sen: { gun: { nm: '철포', f: 1.0, s: 0.35 }, bow: { nm: '궁', f: 0.55, s: 0.25 }, spear: { nm: '창', f: 0.05, s: 0.85 }, cav: { nm: '기마', f: 0.05, s: 1.25, p: 1 }, can: { nm: '대통', f: 1.6, s: 0, sg: 1.2 } },
     bak: { rifle: { nm: '양식 보병', f: 1.5, s: 0.5 }, old: { nm: '구식 번병', f: 0.55, s: 0.75 }, sword: { nm: '검대', f: 0.2, s: 1.35 }, art: { nm: '포병', f: 2.6, s: 0.1, sg: 1.6 }, cav: { nm: '기병', f: 0.3, s: 1.0, p: 1 } },
+    // 냉병기만의 세계 (열도전): 활·창·기마·검사·경보병
+    rt: { bow: { nm: '궁', f: 0.6, s: 0.3 }, spear: { nm: '창', f: 0.05, s: 0.85 }, cav: { nm: '기마', f: 0.05, s: 1.25, p: 1 }, sword: { nm: '검사', f: 0.1, s: 1.35 }, kei: { nm: '경보병', f: 0.3, s: 0.95 } },
     mei: { inf: { nm: '보병', f: 1.7, s: 0.5 }, sword: { nm: '발도대', f: 0.9, s: 1.3 }, sat: { nm: '사족', f: 1.15, s: 1.4 }, art: { nm: '포병', f: 2.8, s: 0.1, sg: 2 }, cav: { nm: '기병', f: 0.3, s: 1.0, p: 1 } },
   };
   const MIX = {
@@ -36,10 +38,16 @@ const SIM = (() => {
     police: { sword: 0.75, inf: 0.25 },
     sat: { sat: 0.94, art: 0.04, cav: 0.02 },
     kyo: { sat: 0.7, inf: 0.3 },
+    rt: { spear: 0.58, bow: 0.22, cav: 0.14, sword: 0.06 },
+    rtC: { spear: 0.5, bow: 0.2, cav: 0.24, sword: 0.06 },
+    rtB: { spear: 0.45, bow: 0.38, cav: 0.1, sword: 0.07 },
+    rtS: { sword: 0.35, spear: 0.35, bow: 0.18, cav: 0.12 },
+    rtK: { kei: 0.85, bow: 0.15 },
+    rtM: { spear: 0.5, bow: 0.3, kei: 0.15, cav: 0.05 },
   };
   function mkUnits(era, men, mix) {
     if (typeof mix === 'object') { const u = {}; for (const k in mix) u[k] = mix[k]; return u; }
-    const m = MIX[mix] || MIX[era === 'sen' ? 'sen' : era === 'bak' ? 'mixed' : 'gov']; const u = {}; let left = men;
+    const m = MIX[mix] || MIX[era === 'sen' ? 'sen' : era === 'rt' ? 'rt' : era === 'bak' ? 'mixed' : 'gov']; const u = {}; let left = men;
     const ks = Object.keys(m); ks.forEach((k, i) => { const n = i === ks.length - 1 ? left : Math.round(men * m[k]); u[k] = n; left -= n; });
     return u;
   }
@@ -189,6 +197,18 @@ const SIM = (() => {
     return G;
   }
   // [이름, 종류, 진영, 성벽, 승점, 병량(일), {lon,lat,kj,nm}]
+  // 참전 가문 (sc.houses): 판도에서 고른 편으로 거점과 군세를 더한다. 0(중립)이면 넣지 않는다
+  function withHouses(sc, picks) {
+    if (!sc.houses) return sc;
+    const o = Object.assign({}, sc, { places: sc.places.slice(), armies: sc.armies.slice(), _hp: {}, _picks: {} });
+    for (const h of sc.houses) {
+      const s = picks && picks[h.id] != null ? +picks[h.id] : (h.def || 0); o._picks[h.id] = s; if (!s) continue;
+      for (const p of h.places || []) { const q = p.slice(); q[2] = s; o.places.push(q); o._hp[q[0]] = s; }
+      for (const a of h.armies || []) o.armies.push(Object.assign({}, a, { side: s, house: h.id }));
+      if (h.subs) o.subs = Object.assign({}, o.subs || {}, h.subs);
+    }
+    return o;
+  }
   function addPlace(G, d) {
     const M = G.M; const [key, kind, side, walls, vp, food, o = {}] = d;
     const c = M.CITY[key]; let x, y;
@@ -243,8 +263,9 @@ const SIM = (() => {
     return best ? { m: best[0][3], leap: !!best[0][4], d: Math.round((k - best[1]) / 864e5) + 1 } : null;
   }
   function eraOf(sc, t) { if (!sc.nengo) return ''; const k = dayKey(dateOf(sc, t)); let e = ''; for (const a of sc.nengo) if (Date.UTC(a[0], a[1] - 1, a[2]) <= k) e = a[3]; return e; }
-  const lunarTxt = (sc, t) => { const L = lunarOf(sc, t); return L ? `음력 ${L.leap ? '윤' : ''}${L.m}월 ${L.d}일` : ''; };
-  function dayTxt(sc, t) { const d = dateOf(sc, t), L = lunarTxt(sc, t); return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일${L ? ` (${L})` : ''}`; }
+  // sc.cal === 'lunar': 양력이 없는 세계. 음력 날짜만 쓴다
+  const lunarTxt = (sc, t) => { const L = lunarOf(sc, t); return L ? `${sc.cal === 'lunar' ? '' : '음력 '}${L.leap ? '윤' : ''}${L.m}월 ${L.d}일` : ''; };
+  function dayTxt(sc, t) { const d = dateOf(sc, t), L = lunarTxt(sc, t); if (sc.cal === 'lunar' && L) return L; return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일${L ? ` (${L})` : ''}`; }
   function say(G, msg, o = {}) { if (typeof msg === 'string' && msg.includes('{D}')) msg = msg.split('{D}').join(dayTxt(G.sc, G.t)); const e = { t: G.t, msg, side: o.side || 0, kind: o.kind || 'info', x: o.x, y: o.y, big: !!o.big }; G.log.push(e); G.toasts.push(e); if (G.log.length > 400) G.log.shift(); }
 
   const jo = (w, a, b) => { const t = String(w), c = t.charCodeAt(t.length - 1); return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? a : b; };
@@ -987,7 +1008,7 @@ const SIM = (() => {
     }
   }
 
-  return { DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
+  return { withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
     ROADS, roadOf, colKm, colF, roadFree, edgeSpeed, pathHours, marchInfo, congest, SUP_CAP, RATION, supTrace, supShare,
     ENT, entStage, entFx, dropEnt, SUP_R, supInfo, forage, entRate, ENT_PASSIVE, workAt, trapInfo, trapped, lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
     vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
