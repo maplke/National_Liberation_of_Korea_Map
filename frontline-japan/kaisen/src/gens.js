@@ -226,15 +226,42 @@ const GEN = (() => {
     cache.set(key, o); return o;
   }
   const has = (o, k) => !!o && o.tr.includes(k);
-  // 군세: 지휘관의 능력치 + 휘하 장수들이 빌려주는 특기
+  // 부장의 직책. 회전에서 날개·기마대·포대를 맡고, 군사·병참은 본진에서 지휘관을 돕는다
+  const ROLE = {
+    wing: { nm: '우익', kj: '翼', d: '회전에서 우익을 맡는다 (전열이 길 때). 통솔·무용·성향이 그 날개에 쓰인다' },
+    cav: { nm: '기마대', kj: '騎', d: '회전에서 기마대를 맡는다. 기마 특기가 있으면 돌격이 세다' },
+    art: { nm: '포대', kj: '砲', d: '회전에서 포대·화포를 맡는다. 포술 특기가 있으면 잘 쏜다' },
+    staff: { nm: '군사', kj: '師', d: '본진에서 계책을 낸다. 지휘관보다 지략이 높으면 그 차이의 7할을 군세의 지략에 더한다 (시야·척후·조략·계략·적정 읽기)' },
+    qm: { nm: '병참', kj: '糧', d: '小荷駄奉行. 지휘관보다 정치가 높으면 그 차이의 7할을 군세의 정치에 더한다 (현지 조달·흩어진 병사 수습)' },
+  };
+  const ROLES = ['wing', 'cav', 'art', 'staff', 'qm'];
+  const blend = (c, s) => s > c ? Math.round(c + (s - c) * 0.7) : c;
+  // 군세: 지휘관의 능력치 + 휘하 장수들이 빌려주는 특기 (직책을 맡은 부장 모두와, 맡지 않은 부장 셋까지)
+  // 군사·병참을 두면 지략·정치를 거든다
   function army(a) {
-    const g0 = a.gens && a.gens[0] ? a.gens[0] : { ldr: a.ldr, sk: a.sk };
+    const gs = a.gens || [], g0 = gs[0] || { ldr: a.ldr, sk: a.sk };
     const o = of(g0.ldr, g0.sk); const tr = new Set(o.tr);
-    if (a.gens) for (const g of a.gens.slice(1, 4)) for (const t of of(g.ldr, g.sk).tr) tr.add(t);
-    return { ...o, tr: [...tr], own: o.tr };
+    const subs = gs.slice(1), lend = subs.filter(g => g.role).concat(subs.filter(g => !g.role).slice(0, 3));
+    for (const g of lend) for (const t of of(g.ldr, g.sk).tr) tr.add(t);
+    const st = subs.find(g => g.role === 'staff'), qm = subs.find(g => g.role === 'qm');
+    const i = st ? blend(o.i, of(st.ldr, st.sk).i) : o.i, p = qm ? blend(o.p, of(qm.ldr, qm.sk).p) : o.p;
+    return { ...o, i, p, i0: o.i, p0: o.p, tr: [...tr], own: o.tr, staff: st ? st.ldr : '', qm: qm ? qm.ldr : '' };
+  }
+  // 직책을 비운 부장들에게 알맞은 직책을 준다 (AI·시작할 때). 이미 정한 직책은 두고, 지휘관은 직책이 없다
+  function autoRoles(a, era) {
+    const gs = a.gens || []; if (gs.length < 2) return;
+    if (gs[0]) gs[0].role = '';
+    const c = of(gs[0].ldr, gs[0].sk), free = () => gs.slice(1).filter(g => !g.role && !g.gen);
+    const has = r => gs.some((g, i) => i > 0 && g.role === r);
+    const pick = (r, score, ok) => { if (has(r)) return; const L = free(); if (!L.length) return; let b = null, bs = -1e9; for (const g of L) { const o = of(g.ldr, g.sk), v = score(o); if (v > bs) { bs = v; b = g; } } if (b && (!ok || ok(of(b.ldr, b.sk)))) b.role = r; };
+    pick('staff', o => o.i - o.t * 0.3 + (o.tr.includes('謀') ? 15 : 0), o => o.i >= c.i + 6);
+    pick('cav', o => o.w + (o.tr.includes('騎') ? 25 : 0) + (o.tr.includes('追') ? 6 : 0));
+    pick('wing', o => o.t + o.w * 0.3);
+    if (era === 'bak' || era === 'mei') pick('art', o => o.i + (o.tr.includes('砲') ? 30 : 0) + (o.tr.includes('鐵') ? 8 : 0));
+    pick('qm', o => o.p - o.w * 0.3 + (o.tr.includes('政') ? 15 : 0), o => o.p >= c.p + 6);
   }
   // 통솔 61 이 보통 (−1 … +1)
   const lead = o => Math.max(-1, Math.min(1, (o.t - 61) / 25));
-  return { TR, PER, DB, of, has, army, lead };
+  return { TR, PER, DB, ROLE, ROLES, of, has, army, autoRoles, blend, lead };
 })();
 if (typeof module !== 'undefined') module.exports = { GEN };

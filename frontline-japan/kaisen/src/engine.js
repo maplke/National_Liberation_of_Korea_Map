@@ -260,6 +260,7 @@ const SIM = (() => {
     // 장수 목록: 맨 앞이 지휘관. 시나리오 태그(사건·승패에 쓰는)는 장수를 따라다닌다
     a.gens = [{ ldr: a.ldr, sk: a.sk, mon: a.mon, nm: a.nm, hq: a.hq, tag: a.tag }];
     for (const [ldr, sk, mon] of (d.sub || (G.sc.subs && d.tag && G.sc.subs[d.tag]) || [])) a.gens.push({ ldr, sk, mon: mon || [...ldr][0], nm: ldr.split(' ')[0] + ' 군', hq: false, tag: '' });
+    GEN.autoRoles(a, G.sc.era);
     G.armies.push(a); G.A.set(a.id, a);
     if (G.started) G.sides[a.side].men0 += a.men0;
     return a;
@@ -372,7 +373,64 @@ const SIM = (() => {
     a.ldr = g.ldr; a.sk = g.sk; a.mon = g.mon; a.nm = g.nm; a.hq = a.gens.some(x => x.hq);
     const t = a.gens.find(x => x.tag); a.tag = t ? t.tag : '';
   }
-  function setCommander(G, a, i) { if (!a.gens || i <= 0 || i >= a.gens.length) return false; const [g] = a.gens.splice(i, 1); a.gens.unshift(g); applyCmd(a); return true; }
+  function setCommander(G, a, i) { if (!a.gens || i <= 0 || i >= a.gens.length) return false; const [g] = a.gens.splice(i, 1); a.gens.unshift(g); fixRoles(G, a); applyCmd(a); return true; }
+  // 직책 정리: 지휘관은 직책이 없고, 한 직책은 한 사람만. 플레이어가 아닌 쪽은 빈 직책을 스스로 채운다
+  function fixRoles(G, a) {
+    const gs = a.gens || []; if (!gs.length) return; const seen = new Set();
+    gs[0].role = '';
+    for (const g of gs.slice(1)) { if (!g.role) continue; if (seen.has(g.role) || !GEN.ROLE[g.role]) g.role = ''; else seen.add(g.role); }
+    if (a.side !== G.player) GEN.autoRoles(a, G.sc.era);
+    a._ab = null;
+  }
+  // 부장 i 에게 직책을 맡긴다 (''이면 직책을 거둔다). 같은 직책을 맡던 부장은 물러난다
+  function setRole(G, a, i, role) {
+    const gs = a.gens || []; if (i <= 0 || i >= gs.length || (role && !GEN.ROLE[role]) || gs[i].gen && role) return false;
+    if (role) for (const g of gs) if (g.role === role) g.role = '';
+    gs[i].role = role || ''; a._ab = null; return true;
+  }
+  /* ---------------- 장수 파견 ---------------- */
+  // 장수는 호위 몇 기와 말을 달려 다른 군세로 간다 (밤에도 쉬엄쉬엄, 하루 약 60km). 가는 동안은 어느 군세에도 없다
+  const GEN_KMH = 2.5;
+  function genETA(G, from, b) { const d = hyp(from.x - b.x, from.y - b.y); return d < 2.5 ? 0 : Math.max(1, Math.ceil(d * 1.3 / GEN_KMH)); }
+  function canSendGen(G, a, i, b) {
+    const g = a.gens && a.gens[i]; if (!g) return '장수가 없습니다';
+    if (g.gen) return '휘하 부장은 자기 군세를 떠나지 않습니다';
+    if (g.hq) return '총대장은 본진을 떠나지 않습니다';
+    if (g.tag) return '이 장수는 자기 가신단을 떠나지 않습니다';
+    if (a.gens.length < 2) return '군세에 남을 장수가 없습니다';
+    if (a.bat >= 0) return '회전 중에는 장수를 보낼 수 없습니다';
+    if (b && (b.dead || b.side !== a.side || b === a)) return '보낼 곳이 아닙니다';
+    return '';
+  }
+  function sendGen(G, a, i, b) {
+    if (canSendGen(G, a, i, b)) return false;
+    const [g] = a.gens.splice(i, 1); g.role = '';
+    if (i === 0) fixRoles(G, a); applyCmd(a);
+    const h = genETA(G, a, b);
+    if (h === 0 && b.bat < 0) { arriveGen(G, g, b); return true; }
+    (G.genT = G.genT || []).push({ g, side: a.side, to: b.id, x0: a.x, y0: a.y, t0: G.t, at: G.t + Math.max(1, h), from: a.nm });
+    return true;
+  }
+  function arriveGen(G, g, b) { g.role = ''; b.gens.push(g); fixRoles(G, b); applyCmd(b); }
+  function genTravel(G) {
+    if (!G.genT || !G.genT.length) return;
+    G.genT = G.genT.filter(T => {
+      let b = G.A.get(T.to);
+      // 가던 군세가 없어졌으면 합쳐진 군세로, 그것도 없으면 가장 가까운 아군 군세로 간다
+      for (let n = 0; b && b.dead && b.merged && n < 6; n++) b = G.A.get(b.merged);
+      if (!b || b.dead) {
+        let best = null, bd = 1e9; const d0 = G.A.get(T.to), px = d0 ? (T.x0 + d0.x) / 2 : T.x0, py = d0 ? (T.y0 + d0.y) / 2 : T.y0;
+        for (const c of G.armies) if (!c.dead && c.side === T.side) { const d = hyp(c.x - px, c.y - py); if (d < bd) { bd = d; best = c; } }
+        if (!best) return false;
+        T.to = best.id; T.at = Math.max(T.at, G.t + genETA(G, { x: px, y: py }, best)); say(G, `${T.g.ldr}: 가던 군세가 없어져 ${best.nm}(으)로 향합니다`, { side: T.side });
+        return true;
+      }
+      if (G.t < T.at || b.bat >= 0) return true;
+      arriveGen(G, T.g, b);
+      if (T.side === G.player) say(G, `${T.g.ldr}이(가) ${b.nm}에 닿았습니다`, { side: T.side, x: b.x, y: b.y });
+      return false;
+    });
+  }
   const genericGen = (o, n) => ({ ldr: o.ldr + ' 휘하 부장', sk: Math.max(1, Math.min(3, o.sk - 1)), mon: o.mon, nm: o.nm.replace(/ 별동대.*$/, '') + ' 별동대' + (n > 1 ? ' ' + n : ''), hq: false, tag: '', gen: true });
   // 재편성: a 와 b(없으면 새 군세) 사이에 병력과 장수를 나눈다.
   // uB: b 쪽이 가질 병종별 수, gA·gB: 각 쪽 장수 목록 (맨 앞이 지휘관)
@@ -406,6 +464,7 @@ const SIM = (() => {
     // 병력이 없는 쪽은 사라지고 장수는 남은 쪽으로
     for (const [x, y, m] of [[a, nb, mA], [nb, a, mB]]) if (m < 1) { y.gens = y.gens.concat(x.gens.filter(g => !g.gen)); x.gens = []; x.units = {}; x.dead = true; x.merged = y.id; }
     for (const [x, y] of [[a, nb], [nb, a]]) if (!x.dead && !x.gens.length) x.gens = [genericGen(y.gens[0] || { ldr: y.ldr, sk: y.sk, mon: y.mon, nm: y.nm }, G.armies.filter(z => !z.dead && z.side === x.side && /별동대/.test(z.nm)).length)];
+    for (const x of [a, nb]) if (!x.dead) fixRoles(G, x);
     applyCmd(a); applyCmd(nb);
     return { a, b: nb };
   }
@@ -425,7 +484,7 @@ const SIM = (() => {
     // 더 나은 장수가 지휘를 맡는다 (본진 장수가 우선)
     const ga = a.gens[0], gb = b.gens[0];
     a.gens = a.gens.concat(b.gens.filter(g => !g.gen || !a.gens.length));
-    if (gb && !gb.gen && (gb.hq && !ga.hq || (!ga.hq && gb.sk > ga.sk) || ga.gen)) setCommander(G, a, a.gens.indexOf(gb)); else applyCmd(a);
+    if (gb && !gb.gen && (gb.hq && !ga.hq || (!ga.hq && gb.sk > ga.sk) || ga.gen)) setCommander(G, a, a.gens.indexOf(gb)); else { fixRoles(G, a); applyCmd(a); }
     a._ab = null; a.men0 += b.men0; a.strag = (a.strag || 0) + (b.strag || 0); a.routN = Math.max(a.routN || 0, b.routN || 0); b.dead = true; b.units = {}; b.gens = []; b.merged = a.id; return true;
   }
 
@@ -1187,7 +1246,7 @@ const SIM = (() => {
   // 전령: 본진(총대장)에서 군세까지 말을 달려 명령이 닿는 시간. 본진 곁(5km)이면 바로
   function hqOf(G, side) { let h = null; for (const a of G.armies) if (!a.dead && a.side === side && a.hq) { h = a; break; } if (h) return h; for (const a of G.armies) if (!a.dead && a.side === side && (!h || menOf(a) > menOf(h))) h = a; return h; }
   function msgDelay(G, a) {
-    if (G.sc.noDelay || (G.dif && G.dif.id === 0)) return 0; const h = hqOf(G, a.side); // 쉬움: 전령 없이 바로 if (!h || h === a) return 0;
+    if (G.sc.noDelay || (G.dif && G.dif.id === 0)) return 0; const h = hqOf(G, a.side); /* 쉬움: 전령 없이 바로 */ if (!h || h === a) return 0;
     const d = hyp(h.x - a.x, h.y - a.y); if (d < 5) return 0;
     let v = 11; if (!daylight(hourOf(G))) v *= 0.6; if (G.wx && (G.wx.rain || G.wx.snow)) v *= 0.8;
     return d * 1.3 / v;
@@ -1230,7 +1289,7 @@ const SIM = (() => {
       let go = false; try { go = ev.at != null ? G.t >= ev.at : ev.when(G); } catch (e) { go = false; }
       if (go) { G.evDone.add(ev.id); if (ev.run) ev.run(G); if (ev.msg) say(G, typeof ev.msg === 'function' ? ev.msg(G) : ev.msg, { kind: 'event', big: true, side: ev.side || 0 }); }
     }
-    runPend(G); initiative(G);
+    runPend(G); initiative(G); genTravel(G);
     // 주둔지에서 정비, 진지 구축
     entHour(G);
     for (const a of G.armies) {
@@ -1272,6 +1331,6 @@ const SIM = (() => {
   return { withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
     ROADS, roadOf, colKm, colF, roadFree, edgeSpeed, pathHours, marchInfo, congest, book, LOSS_K, chouChance, persuadeCastle, splitMarch, visR, seesXY, placeVisR, cavFrac, hqOf, msgDelay, sendOrder, pendOf, cancelPend, wxRoad, weatherDaily, farmSeason, SUP_OUT, SUP_DAYS, supOut, supEff, supWhy, seasonM, RATION, supTrace, supShare,
     ENT, entStage, entFx, dropEnt, SUP_R, supInfo, forage, entRate, ENT_PASSIVE, workAt, trapInfo, trapped, lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
-    vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
+    vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, fixRoles, setRole, genETA, canSendGen, sendGen, GEN_KMH, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
 })();
 if (typeof module !== 'undefined') module.exports = { SIM, SCEN };

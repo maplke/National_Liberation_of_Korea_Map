@@ -78,7 +78,8 @@ const TAC = (() => {
   }
   // 군의 장수 배치: 본대는 지휘관, 날개·기마대는 휘하 부장이 맡는다
   function subGens(a) {
-    const gs = (a.gens || []).slice(1).map(g => ({ ldr: g.ldr, ...OF(g.ldr, g.sk) }));
+    // 군사·병참은 본진에 남으므로 전열을 맡지 않는다
+    const gs = (a.gens || []).slice(1).filter(g => g.role !== 'staff' && g.role !== 'qm').map(g => ({ ldr: g.ldr, role: g.role || '', ...OF(g.ldr, g.sk) }));
     return gs;
   }
 

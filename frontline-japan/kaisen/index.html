@@ -154,6 +154,39 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 .gper { font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 3px; background: #6b6352; color: #fbf3df; } .gper.p-bold { background: #8a4a24; } .gper.p-rash { background: #9a3324; } .gper.p-calm { background: #3c5a6c; } .gper.p-cautious { background: #4c5c40; }
 .gloy { font-size: 10.5px; color: var(--mute); } .gloy.lo { color: #c0503a; font-weight: 700; }
 .gtr { font-size: 10.5px; padding: 0 5px; border-radius: 3px; background: #7a5a20; color: #fbe7b8; font-weight: 600; cursor: help; }
+/* 장수 */
+.pf { border-top: 1px solid var(--line); padding: 8px 10px 10px; background: rgba(22,19,14,.55); flex: none; }
+.pf .cmds { grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.pf .cmd { min-height: 38px; font-size: 11.5px; border-radius: 7px; padding: 3px 2px; gap: 0; line-height: 1.2; }
+.pf .cmd kbd { font-size: 9.5px; }
+.gsort { display: flex; gap: 3px; margin: 0 2px 8px; flex-wrap: wrap; }
+.gsort button { border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: 2px 8px; font-size: 11.5px; color: var(--mute); }
+.gsort button.on { background: #3a3122; color: var(--ink); border-color: #7a6230; }
+.grp h4.gah { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .grp h4.gah:hover { color: var(--mute); }
+.ar.gr { grid-template-columns: 26px 1fr auto; padding: 4px 6px; } .ar.gr .mon { width: 22px; height: 30px; font-size: 13px; }
+.ar .nm .gv b { display: inline; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.gst { display: inline-flex; gap: 6px; } .gst .gv { font-size: 10.5px; } .gst .gv b { font-size: 11px; }
+.gk { display: inline-flex; gap: 5px; } .gk .gv { font-size: 10.5px; }
+.rb { display: inline-block; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 3px; line-height: 16px; vertical-align: 1px; background: #4d4537; color: #efe3c6; white-space: nowrap; }
+.rb.lead { background: #8b2e2a; } .rb.r-wing { background: #3c5a6c; } .rb.r-cav { background: #7a5a20; } .rb.r-art { background: #5a4a6a; } .rb.r-staff { background: #2f5a4a; } .rb.r-qm { background: #6a5a3a; }
+.slot { display: grid; grid-template-columns: 22px 46px 1fr auto; gap: 6px; align-items: center; padding: 4px 4px; border-radius: 6px; font-size: 12.5px; cursor: pointer; }
+.slot:hover { background: #2d271e; } .slot.emp { cursor: default; } .slot.emp:hover { background: none; }
+.slot .rk { width: 20px; height: 20px; border-radius: 3px; display: grid; place-items: center; font-family: var(--mincho); font-weight: 800; font-size: 12px; background: #4d4537; color: #efe3c6; }
+.slot .rk.lead { background: #8b2e2a; } .slot .rk.r-wing { background: #3c5a6c; } .slot .rk.r-cav { background: #7a5a20; } .slot .rk.r-art { background: #5a4a6a; } .slot .rk.r-staff { background: #2f5a4a; } .slot .rk.r-qm { background: #6a5a3a; } .slot .rk.free { background: transparent; color: var(--faint); }
+.slot .rl { color: var(--mute); font-size: 11.5px; } .slot .rw { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; } .slot .rw em { font-style: normal; font-weight: 400; color: var(--faint); }
+.up { color: var(--ok); } .dn { color: var(--bad); }
+.gs { display: grid; grid-template-columns: 34px 1fr 44px; gap: 2px 8px; align-items: center; margin: 3px 0 6px; font-size: 12px; color: var(--mute); }
+.gs i { position: relative; height: 7px; background: #3a3227; border-radius: 4px; overflow: hidden; } .gs i b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; } .gs i b.base { background: rgba(0,0,0,.35); }
+.gs em { font-style: normal; font-family: var(--mono); color: var(--ink); text-align: right; font-size: 12.5px; } .gs em small { color: var(--ok); font-size: 10px; margin-left: 2px; }
+.gs small.d { grid-column: 2 / -1; font-size: 10.5px; color: var(--faint); margin-top: -2px; }
+.gtrs { display: grid; gap: 5px; margin-top: 8px; } .gtrs > div { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: baseline; font-size: 11.5px; color: var(--mute); }
+.gapp { display: grid; gap: 4px; margin-bottom: 8px; } .gapp .btn { padding: 6px 10px; font-size: 12.5px; justify-self: start; } .gapp small { color: var(--mute); font-size: 11px; line-height: 1.5; }
+.roles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.role { border: 1px solid var(--line); background: var(--panel2); border-radius: 7px; padding: 5px 4px; display: grid; justify-items: center; gap: 0; line-height: 1.3; }
+.role b { font-family: var(--mincho); font-size: 14px; } .role span { font-size: 11.5px; font-weight: 600; } .role small { font-size: 10px; color: var(--faint); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role:hover { border-color: var(--faint); } .role.on { background: #5c4a22; border-color: var(--brass); color: #f3e3b0; } .role.on small { color: #d8c690; }
+.gsend { display: grid; grid-template-columns: 1fr auto; gap: 6px; } .gsend select { min-width: 0; font: inherit; font-size: 12.5px; padding: 6px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); } .gsend .btn { padding: 6px 12px; }
+.rg-act select { font: inherit; font-size: 12px; padding: 3px 4px; border: 1px solid #a8956f; border-radius: 3px; background: #f6efdc; color: #2a2116; max-width: 108px; }
 .gen { display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; align-items: center; padding: 4px 0; font-size: 13px; }
 @media (max-width: 600px) { .rg-gens { grid-template-columns: 1fr; } .rg-row { grid-template-columns: 64px 52px minmax(0, 1fr) 52px; gap: 6px; } }
 .card .blog { max-height: 180px; overflow: auto; font-size: 12.5px; background: #e8dcc0; border-radius: 3px; padding: 6px 10px; }
@@ -353,12 +386,13 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
     </div>
   </header>
   <aside class="panel left" id="pL">
-    <div class="ph"><div class="tabs"><button data-tab="army" class="on">군세</button><button data-tab="place">거점</button><button data-tab="log">기록</button></div></div>
+    <div class="ph"><div class="tabs"><button data-tab="army" class="on">군세</button><button data-tab="gen">장수</button><button data-tab="place">거점</button><button data-tab="log">기록</button></div></div>
     <div class="pb" id="pLb"></div>
   </aside>
   <aside class="panel right" id="pR" hidden>
     <div class="ph"><h2 id="pRh"></h2><button class="ib" id="pRx" aria-label="닫기" style="width:30px;height:30px"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="pb" id="pRb"></div>
+    <div class="pf" id="pRf" hidden></div>
   </aside>
   <div id="toasts"></div>
   <div id="banner" hidden></div>
@@ -621,16 +655,43 @@ const GEN = (() => {
     cache.set(key, o); return o;
   }
   const has = (o, k) => !!o && o.tr.includes(k);
-  // 군세: 지휘관의 능력치 + 휘하 장수들이 빌려주는 특기
+  // 부장의 직책. 회전에서 날개·기마대·포대를 맡고, 군사·병참은 본진에서 지휘관을 돕는다
+  const ROLE = {
+    wing: { nm: '우익', kj: '翼', d: '회전에서 우익을 맡는다 (전열이 길 때). 통솔·무용·성향이 그 날개에 쓰인다' },
+    cav: { nm: '기마대', kj: '騎', d: '회전에서 기마대를 맡는다. 기마 특기가 있으면 돌격이 세다' },
+    art: { nm: '포대', kj: '砲', d: '회전에서 포대·화포를 맡는다. 포술 특기가 있으면 잘 쏜다' },
+    staff: { nm: '군사', kj: '師', d: '본진에서 계책을 낸다. 지휘관보다 지략이 높으면 그 차이의 7할을 군세의 지략에 더한다 (시야·척후·조략·계략·적정 읽기)' },
+    qm: { nm: '병참', kj: '糧', d: '小荷駄奉行. 지휘관보다 정치가 높으면 그 차이의 7할을 군세의 정치에 더한다 (현지 조달·흩어진 병사 수습)' },
+  };
+  const ROLES = ['wing', 'cav', 'art', 'staff', 'qm'];
+  const blend = (c, s) => s > c ? Math.round(c + (s - c) * 0.7) : c;
+  // 군세: 지휘관의 능력치 + 휘하 장수들이 빌려주는 특기 (직책을 맡은 부장 모두와, 맡지 않은 부장 셋까지)
+  // 군사·병참을 두면 지략·정치를 거든다
   function army(a) {
-    const g0 = a.gens && a.gens[0] ? a.gens[0] : { ldr: a.ldr, sk: a.sk };
+    const gs = a.gens || [], g0 = gs[0] || { ldr: a.ldr, sk: a.sk };
     const o = of(g0.ldr, g0.sk); const tr = new Set(o.tr);
-    if (a.gens) for (const g of a.gens.slice(1, 4)) for (const t of of(g.ldr, g.sk).tr) tr.add(t);
-    return { ...o, tr: [...tr], own: o.tr };
+    const subs = gs.slice(1), lend = subs.filter(g => g.role).concat(subs.filter(g => !g.role).slice(0, 3));
+    for (const g of lend) for (const t of of(g.ldr, g.sk).tr) tr.add(t);
+    const st = subs.find(g => g.role === 'staff'), qm = subs.find(g => g.role === 'qm');
+    const i = st ? blend(o.i, of(st.ldr, st.sk).i) : o.i, p = qm ? blend(o.p, of(qm.ldr, qm.sk).p) : o.p;
+    return { ...o, i, p, i0: o.i, p0: o.p, tr: [...tr], own: o.tr, staff: st ? st.ldr : '', qm: qm ? qm.ldr : '' };
+  }
+  // 직책을 비운 부장들에게 알맞은 직책을 준다 (AI·시작할 때). 이미 정한 직책은 두고, 지휘관은 직책이 없다
+  function autoRoles(a, era) {
+    const gs = a.gens || []; if (gs.length < 2) return;
+    if (gs[0]) gs[0].role = '';
+    const c = of(gs[0].ldr, gs[0].sk), free = () => gs.slice(1).filter(g => !g.role && !g.gen);
+    const has = r => gs.some((g, i) => i > 0 && g.role === r);
+    const pick = (r, score, ok) => { if (has(r)) return; const L = free(); if (!L.length) return; let b = null, bs = -1e9; for (const g of L) { const o = of(g.ldr, g.sk), v = score(o); if (v > bs) { bs = v; b = g; } } if (b && (!ok || ok(of(b.ldr, b.sk)))) b.role = r; };
+    pick('staff', o => o.i - o.t * 0.3 + (o.tr.includes('謀') ? 15 : 0), o => o.i >= c.i + 6);
+    pick('cav', o => o.w + (o.tr.includes('騎') ? 25 : 0) + (o.tr.includes('追') ? 6 : 0));
+    pick('wing', o => o.t + o.w * 0.3);
+    if (era === 'bak' || era === 'mei') pick('art', o => o.i + (o.tr.includes('砲') ? 30 : 0) + (o.tr.includes('鐵') ? 8 : 0));
+    pick('qm', o => o.p - o.w * 0.3 + (o.tr.includes('政') ? 15 : 0), o => o.p >= c.p + 6);
   }
   // 통솔 61 이 보통 (−1 … +1)
   const lead = o => Math.max(-1, Math.min(1, (o.t - 61) / 25));
-  return { TR, PER, DB, of, has, army, lead };
+  return { TR, PER, DB, ROLE, ROLES, of, has, army, autoRoles, blend, lead };
 })();
 if (typeof module !== 'undefined') module.exports = { GEN };
 
@@ -896,6 +957,7 @@ const SIM = (() => {
     // 장수 목록: 맨 앞이 지휘관. 시나리오 태그(사건·승패에 쓰는)는 장수를 따라다닌다
     a.gens = [{ ldr: a.ldr, sk: a.sk, mon: a.mon, nm: a.nm, hq: a.hq, tag: a.tag }];
     for (const [ldr, sk, mon] of (d.sub || (G.sc.subs && d.tag && G.sc.subs[d.tag]) || [])) a.gens.push({ ldr, sk, mon: mon || [...ldr][0], nm: ldr.split(' ')[0] + ' 군', hq: false, tag: '' });
+    GEN.autoRoles(a, G.sc.era);
     G.armies.push(a); G.A.set(a.id, a);
     if (G.started) G.sides[a.side].men0 += a.men0;
     return a;
@@ -1008,7 +1070,64 @@ const SIM = (() => {
     a.ldr = g.ldr; a.sk = g.sk; a.mon = g.mon; a.nm = g.nm; a.hq = a.gens.some(x => x.hq);
     const t = a.gens.find(x => x.tag); a.tag = t ? t.tag : '';
   }
-  function setCommander(G, a, i) { if (!a.gens || i <= 0 || i >= a.gens.length) return false; const [g] = a.gens.splice(i, 1); a.gens.unshift(g); applyCmd(a); return true; }
+  function setCommander(G, a, i) { if (!a.gens || i <= 0 || i >= a.gens.length) return false; const [g] = a.gens.splice(i, 1); a.gens.unshift(g); fixRoles(G, a); applyCmd(a); return true; }
+  // 직책 정리: 지휘관은 직책이 없고, 한 직책은 한 사람만. 플레이어가 아닌 쪽은 빈 직책을 스스로 채운다
+  function fixRoles(G, a) {
+    const gs = a.gens || []; if (!gs.length) return; const seen = new Set();
+    gs[0].role = '';
+    for (const g of gs.slice(1)) { if (!g.role) continue; if (seen.has(g.role) || !GEN.ROLE[g.role]) g.role = ''; else seen.add(g.role); }
+    if (a.side !== G.player) GEN.autoRoles(a, G.sc.era);
+    a._ab = null;
+  }
+  // 부장 i 에게 직책을 맡긴다 (''이면 직책을 거둔다). 같은 직책을 맡던 부장은 물러난다
+  function setRole(G, a, i, role) {
+    const gs = a.gens || []; if (i <= 0 || i >= gs.length || (role && !GEN.ROLE[role]) || gs[i].gen && role) return false;
+    if (role) for (const g of gs) if (g.role === role) g.role = '';
+    gs[i].role = role || ''; a._ab = null; return true;
+  }
+  /* ---------------- 장수 파견 ---------------- */
+  // 장수는 호위 몇 기와 말을 달려 다른 군세로 간다 (밤에도 쉬엄쉬엄, 하루 약 60km). 가는 동안은 어느 군세에도 없다
+  const GEN_KMH = 2.5;
+  function genETA(G, from, b) { const d = hyp(from.x - b.x, from.y - b.y); return d < 2.5 ? 0 : Math.max(1, Math.ceil(d * 1.3 / GEN_KMH)); }
+  function canSendGen(G, a, i, b) {
+    const g = a.gens && a.gens[i]; if (!g) return '장수가 없습니다';
+    if (g.gen) return '휘하 부장은 자기 군세를 떠나지 않습니다';
+    if (g.hq) return '총대장은 본진을 떠나지 않습니다';
+    if (g.tag) return '이 장수는 자기 가신단을 떠나지 않습니다';
+    if (a.gens.length < 2) return '군세에 남을 장수가 없습니다';
+    if (a.bat >= 0) return '회전 중에는 장수를 보낼 수 없습니다';
+    if (b && (b.dead || b.side !== a.side || b === a)) return '보낼 곳이 아닙니다';
+    return '';
+  }
+  function sendGen(G, a, i, b) {
+    if (canSendGen(G, a, i, b)) return false;
+    const [g] = a.gens.splice(i, 1); g.role = '';
+    if (i === 0) fixRoles(G, a); applyCmd(a);
+    const h = genETA(G, a, b);
+    if (h === 0 && b.bat < 0) { arriveGen(G, g, b); return true; }
+    (G.genT = G.genT || []).push({ g, side: a.side, to: b.id, x0: a.x, y0: a.y, t0: G.t, at: G.t + Math.max(1, h), from: a.nm });
+    return true;
+  }
+  function arriveGen(G, g, b) { g.role = ''; b.gens.push(g); fixRoles(G, b); applyCmd(b); }
+  function genTravel(G) {
+    if (!G.genT || !G.genT.length) return;
+    G.genT = G.genT.filter(T => {
+      let b = G.A.get(T.to);
+      // 가던 군세가 없어졌으면 합쳐진 군세로, 그것도 없으면 가장 가까운 아군 군세로 간다
+      for (let n = 0; b && b.dead && b.merged && n < 6; n++) b = G.A.get(b.merged);
+      if (!b || b.dead) {
+        let best = null, bd = 1e9; const d0 = G.A.get(T.to), px = d0 ? (T.x0 + d0.x) / 2 : T.x0, py = d0 ? (T.y0 + d0.y) / 2 : T.y0;
+        for (const c of G.armies) if (!c.dead && c.side === T.side) { const d = hyp(c.x - px, c.y - py); if (d < bd) { bd = d; best = c; } }
+        if (!best) return false;
+        T.to = best.id; T.at = Math.max(T.at, G.t + genETA(G, { x: px, y: py }, best)); say(G, `${T.g.ldr}: 가던 군세가 없어져 ${best.nm}(으)로 향합니다`, { side: T.side });
+        return true;
+      }
+      if (G.t < T.at || b.bat >= 0) return true;
+      arriveGen(G, T.g, b);
+      if (T.side === G.player) say(G, `${T.g.ldr}이(가) ${b.nm}에 닿았습니다`, { side: T.side, x: b.x, y: b.y });
+      return false;
+    });
+  }
   const genericGen = (o, n) => ({ ldr: o.ldr + ' 휘하 부장', sk: Math.max(1, Math.min(3, o.sk - 1)), mon: o.mon, nm: o.nm.replace(/ 별동대.*$/, '') + ' 별동대' + (n > 1 ? ' ' + n : ''), hq: false, tag: '', gen: true });
   // 재편성: a 와 b(없으면 새 군세) 사이에 병력과 장수를 나눈다.
   // uB: b 쪽이 가질 병종별 수, gA·gB: 각 쪽 장수 목록 (맨 앞이 지휘관)
@@ -1042,6 +1161,7 @@ const SIM = (() => {
     // 병력이 없는 쪽은 사라지고 장수는 남은 쪽으로
     for (const [x, y, m] of [[a, nb, mA], [nb, a, mB]]) if (m < 1) { y.gens = y.gens.concat(x.gens.filter(g => !g.gen)); x.gens = []; x.units = {}; x.dead = true; x.merged = y.id; }
     for (const [x, y] of [[a, nb], [nb, a]]) if (!x.dead && !x.gens.length) x.gens = [genericGen(y.gens[0] || { ldr: y.ldr, sk: y.sk, mon: y.mon, nm: y.nm }, G.armies.filter(z => !z.dead && z.side === x.side && /별동대/.test(z.nm)).length)];
+    for (const x of [a, nb]) if (!x.dead) fixRoles(G, x);
     applyCmd(a); applyCmd(nb);
     return { a, b: nb };
   }
@@ -1061,7 +1181,7 @@ const SIM = (() => {
     // 더 나은 장수가 지휘를 맡는다 (본진 장수가 우선)
     const ga = a.gens[0], gb = b.gens[0];
     a.gens = a.gens.concat(b.gens.filter(g => !g.gen || !a.gens.length));
-    if (gb && !gb.gen && (gb.hq && !ga.hq || (!ga.hq && gb.sk > ga.sk) || ga.gen)) setCommander(G, a, a.gens.indexOf(gb)); else applyCmd(a);
+    if (gb && !gb.gen && (gb.hq && !ga.hq || (!ga.hq && gb.sk > ga.sk) || ga.gen)) setCommander(G, a, a.gens.indexOf(gb)); else { fixRoles(G, a); applyCmd(a); }
     a._ab = null; a.men0 += b.men0; a.strag = (a.strag || 0) + (b.strag || 0); a.routN = Math.max(a.routN || 0, b.routN || 0); b.dead = true; b.units = {}; b.gens = []; b.merged = a.id; return true;
   }
 
@@ -1823,7 +1943,7 @@ const SIM = (() => {
   // 전령: 본진(총대장)에서 군세까지 말을 달려 명령이 닿는 시간. 본진 곁(5km)이면 바로
   function hqOf(G, side) { let h = null; for (const a of G.armies) if (!a.dead && a.side === side && a.hq) { h = a; break; } if (h) return h; for (const a of G.armies) if (!a.dead && a.side === side && (!h || menOf(a) > menOf(h))) h = a; return h; }
   function msgDelay(G, a) {
-    if (G.sc.noDelay || (G.dif && G.dif.id === 0)) return 0; const h = hqOf(G, a.side); // 쉬움: 전령 없이 바로 if (!h || h === a) return 0;
+    if (G.sc.noDelay || (G.dif && G.dif.id === 0)) return 0; const h = hqOf(G, a.side); /* 쉬움: 전령 없이 바로 */ if (!h || h === a) return 0;
     const d = hyp(h.x - a.x, h.y - a.y); if (d < 5) return 0;
     let v = 11; if (!daylight(hourOf(G))) v *= 0.6; if (G.wx && (G.wx.rain || G.wx.snow)) v *= 0.8;
     return d * 1.3 / v;
@@ -1866,7 +1986,7 @@ const SIM = (() => {
       let go = false; try { go = ev.at != null ? G.t >= ev.at : ev.when(G); } catch (e) { go = false; }
       if (go) { G.evDone.add(ev.id); if (ev.run) ev.run(G); if (ev.msg) say(G, typeof ev.msg === 'function' ? ev.msg(G) : ev.msg, { kind: 'event', big: true, side: ev.side || 0 }); }
     }
-    runPend(G); initiative(G);
+    runPend(G); initiative(G); genTravel(G);
     // 주둔지에서 정비, 진지 구축
     entHour(G);
     for (const a of G.armies) {
@@ -1908,7 +2028,7 @@ const SIM = (() => {
   return { withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
     ROADS, roadOf, colKm, colF, roadFree, edgeSpeed, pathHours, marchInfo, congest, book, LOSS_K, chouChance, persuadeCastle, splitMarch, visR, seesXY, placeVisR, cavFrac, hqOf, msgDelay, sendOrder, pendOf, cancelPend, wxRoad, weatherDaily, farmSeason, SUP_OUT, SUP_DAYS, supOut, supEff, supWhy, seasonM, RATION, supTrace, supShare,
     ENT, entStage, entFx, dropEnt, SUP_R, supInfo, forage, entRate, ENT_PASSIVE, workAt, trapInfo, trapped, lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
-    vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
+    vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, fixRoles, setRole, genETA, canSendGen, sendGen, GEN_KMH, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
 })();
 if (typeof module !== 'undefined') module.exports = { SIM, SCEN };
 
@@ -5071,7 +5191,8 @@ const TAC = (() => {
   }
   // 군의 장수 배치: 본대는 지휘관, 날개·기마대는 휘하 부장이 맡는다
   function subGens(a) {
-    const gs = (a.gens || []).slice(1).map(g => ({ ldr: g.ldr, ...OF(g.ldr, g.sk) }));
+    // 군사·병참은 본진에 남으므로 전열을 맡지 않는다
+    const gs = (a.gens || []).slice(1).filter(g => g.role !== 'staff' && g.role !== 'qm').map(g => ({ ldr: g.ldr, role: g.role || '', ...OF(g.ldr, g.sk) }));
     return gs;
   }
 
@@ -6458,14 +6579,15 @@ const BAT = (() => {
       const lineN = front.length + second.length;
       const corpsList = [], subs = TAC.subGens(a), main = { ldr: a.ldr, ...TAC.OF(a.ldr, a.sk) };
       // 부장: 날개와 기마대·포대는 휘하 장수가 맡는다 (기마 특기가 있으면 기마대)
-      const takeSub = pref => { let i = pref ? subs.findIndex(g => g.tr.includes(pref)) : -1; if (i < 0) i = 0; return subs.length ? subs.splice(i, 1)[0] : null; };
+      // 직책을 맡긴 부장이 먼저, 없으면 직책 없는 부장 중에서 고른다 (다른 직책을 맡은 부장은 건드리지 않는다)
+      const takeSub = (role, pref) => { let i = subs.findIndex(g => g.role === role); if (i < 0) { const free = subs.map((g, j) => [g, j]).filter(([g]) => !g.role); const f = (pref && free.find(([g]) => g.tr.includes(pref))) || free[0]; i = f ? f[1] : -1; } return i >= 0 ? subs.splice(i, 1)[0] : null; };
       const mkC = (nm, g) => { const c = newForm(G, side, 'corps', nm, fa); c.cmdr = (g || main).ldr; c.cm = g || main; corpsList.push(c); return c; };
       // 군단: 전열이 많으면 좌·우익으로 나눈다
-      const cavSub = rows.c.length >= 2 || (rows.c.length && lineN >= 4) ? takeSub('騎') : null;
-      const w2 = lineN >= 7 ? takeSub() : null;
+      const cavSub = rows.c.length >= 2 || (rows.c.length && lineN >= 4) ? takeSub('cav', '騎') : null;
+      const w2 = lineN >= 7 ? takeSub('wing') : null;
       const wings = lineN >= 7 ? [mkC(`${short(a.ldr)} 좌익`, null), mkC(`${short((w2 || main).ldr)} 우익`, w2)] : [mkC(`${short(a.ldr)} 본대`, null)];
       const cavC = rows.c.length >= 2 || (rows.c.length && lineN >= 4) ? mkC(`${short((cavSub || main).ldr)} 기마대`, cavSub) : null;
-      const artSub = rows.g.length ? takeSub('砲') : null;
+      const artSub = rows.g.length ? takeSub('art', '砲') : null;
       const artC = rows.g.length ? mkC(`${short((artSub || main).ldr)} 포대`, artSub) : null;
       if (zone.narrow) {
         // 좁은 골짜기: 군세마다 골짜기 너비를 다 쓰고 앞뒤로 줄을 잇는다 (앞: 사격·창, 뒤: 기마·포)
@@ -7863,7 +7985,7 @@ const TACUI = (() => {
   let G = null, TEX = null;
   const cvB = $('cvBase'), cvT = $('cvTop'), cB = cvB.getContext('2d'), cT = cvT.getContext('2d');
   const V = { s: 1, ox: 0, oy: 0, w: 0, h: 0, dpr: 1, minS: 0.5 };
-  const UI = { baseDirty: true, sel: 0, multi: new Set(), selP: -1, selB: 0, mode: null, speed: 3, paused: true, acc: 0, frac: 1, tab: 'army', hits: [], vis: null, preview: null, toasts: [], logI: 0, doneI: 0,
+  const UI = { gn: 0, gm: new Map(), gv: null, gvK: '', gsort: 'role', baseDirty: true, sel: 0, multi: new Set(), selP: -1, selB: 0, mode: null, speed: 3, paused: true, acc: 0, frac: 1, tab: 'army', hits: [], vis: null, preview: null, toasts: [], logI: 0, doneI: 0,
     leftDirty: true, rightDirty: true, rightKey: '', pDown: false, autoPause: false, tacAsk: true, tacOn: false, tacQ: [], diff: 1, modal: null, last: 0, hudT: 0, listT: 0, hover: null, bannerT: 0 };
   const toS = (x, y) => [x * V.s + V.ox, y * V.s + V.oy];
   const toW = (sx, sy) => [(sx - V.ox) / V.s, (sy - V.oy) / V.s];
@@ -8142,6 +8264,30 @@ const TACUI = (() => {
     const o = GEN.of(g.ldr, g.sk), v = (k, n) => `<span class="gv${n >= 80 ? ' hi' : n < 45 ? ' lo' : ''}" title="${k}">${k[0]}<b>${n}</b></span>`;
     const tr = o.tr.map(k => `<span class="gtr" title="${esc(GEN.TR[k].nm)} — ${esc(GEN.TR[k].d)}">${k}${full ? ' ' + esc(GEN.TR[k].nm) : ''}</span>`).join('');
     return `<span class="gl">${v('통솔', o.t)}${v('무용', o.w)}${v('지략', o.i)}${v('정치', o.p)}<span class="gper p-${o.per}" title="${esc(GEN.PER[o.per].d)}">${PERNM[o.per]}</span><span class="gloy${o.loy < 35 ? ' lo' : ''}" title="의리: 낮으면 회전에서 형세를 관망하고 이간에 넘어가기 쉽다">의리 ${o.loy}</span>${tr}</span>`;
+  }
+  /* ---------------- 장수: 찾기·직책·능력 막대 ---------------- */
+  // 장수 객체마다 번호를 붙여 목록·카드에서 가리킨다 (편성으로 군세를 옮겨도 같은 장수)
+  const gid = g => g._k || (g._k = ++UI.gn, UI.gm.set(g._k, g), g._k);
+  function genWhere(g) {
+    for (const a of G.armies) if (!a.dead && a.gens) { const i = a.gens.indexOf(g); if (i >= 0) return { a, i }; }
+    const T = (G.genT || []).find(T => T.g === g); return T ? { T } : null;
+  }
+  const hasGuns = a => Object.keys(a.units).some(k => a.units[k] >= 1 && G.ut[k] && G.ut[k].ty === 'g');
+  const roleList = a => GEN.ROLES.filter(r => r !== 'art' || G.era === 'bak' || G.era === 'mei' || (a && hasGuns(a)) || (a && a.gens.some(g => g.role === 'art')));
+  function roleBadge(g, i) {
+    if (i === 0) return '<span class="rb lead" title="군세를 이끄는 장수">將 지휘</span>';
+    const R = g.role && GEN.ROLE[g.role]; return R ? `<span class="rb r-${g.role}" title="${esc(R.d)}">${R.kj} ${R.nm}</span>` : '';
+  }
+  const SDESC = { t: ['통솔', '전투력·사기·명령이 닿는 거리'], w: ['무용', '근접 싸움·돌격'], i: ['지략', '사격·계략·척후·적정 읽기·조략'], p: ['정치', '현지 조달·흩어진 병사 수습'] };
+  function statBar(k, v, v0) {
+    const c = v >= 80 ? '#d9a441' : v < 45 ? '#b0705e' : '#a99a7c';
+    return `<div class="gs"><span>${SDESC[k][0]}</span><i><b style="width:${clamp(v, 0, 100)}%;background:${c}"></b>${v0 != null && v0 < v ? `<b class="base" style="width:${clamp(v0, 0, 100)}%"></b>` : ''}</i><em>${v}${v0 != null && v0 < v ? `<small>+${v - v0}</small>` : ''}</em><small class="d">${SDESC[k][1]}</small></div>`;
+  }
+  const loyTxt = v => v >= 80 ? '굳건함' : v >= 55 ? '보통' : v >= 35 ? '흔들릴 수 있음' : '형세를 살핌';
+  // 장수 한 줄 (목록용): 문장·이름·직책·능력 넷
+  function genRowS(g, i, side, sub) {
+    const o = GEN.of(g.ldr, g.sk), S = sideOf(side), n = (k, v) => `<span class="gv${v >= 80 ? ' hi' : v < 45 ? ' lo' : ''}">${k}<b>${v}</b></span>`;
+    return `<div class="ar gr${UI.gv === g ? ' sel' : ''}" data-gv="${gid(g)}"><div class="mon" style="background:${S.c};color:${S.ink}">${esc(g.mon || [...g.ldr][0])}</div><div class="nm"><b>${esc(g.ldr)}${g.hq ? ' <span class="badge br">본진</span>' : ''}</b><small><span class="gst">${n('통', o.t)}${n('무', o.w)}${n('지', o.i)}${n('정', o.p)}</span>${sub ? ' · ' + sub : ''}</small></div><div>${i == null ? '' : roleBadge(g, i)}</div></div>`;
   }
   function quality(q) { return q >= 1.3 ? '정예' : q >= 1.1 ? '숙련' : q >= 0.9 ? '보통' : '약졸'; }
   function visibleXY(x, y) {
@@ -8637,7 +8783,7 @@ const TACUI = (() => {
   function openReorg(a, b) {
     if (!a || !cmdOK(a) || a.bat >= 0 || a.st === 'rout') return;
     const was = UI.paused; setPaused(true);
-    RG = { a, b, was, uB: {}, gA: a.gens.slice(), gB: b ? b.gens.slice() : [] };
+    RG = { a, b, was, uB: {}, gA: a.gens.slice(), gB: b ? b.gens.slice() : [], ro: new Map() };
     resetUnits(b ? "keep" : "half"); UI.modalDismiss = false; renderReorg();
   }
   function rgKeys() { const ks = new Set([...Object.keys(RG.a.units), ...Object.keys(RG.b ? RG.b.units : {})]); return [...ks].filter(k => tot(k) >= 1); }
@@ -8647,15 +8793,18 @@ const TACUI = (() => {
     for (const k of ks) RG.uB[k] = how === 'keep' ? Math.round(RG.b ? RG.b.units[k] || 0 : 0) : how === 'half' ? Math.floor(tot(k) / 2) : how === 'right' ? Math.round(tot(k)) : 0;
   }
   const sumB = () => rgKeys().reduce((t, k) => t + RG.uB[k], 0), sumA = () => rgKeys().reduce((t, k) => t + Math.round(tot(k)) - RG.uB[k], 0);
+  const rgRole = g => RG.ro.has(g) ? RG.ro.get(g) : g.role || '';
   function genRow(g, i, side) {
+    const r = rgRole(g), L = side === 'A' ? RG.gA : RG.gB;
+    const sel = i > 0 && !g.gen ? `<select data-rgr="${side}:${i}" aria-label="${esc(g.ldr)} 직책"><option value="">직책 없음</option>${roleList(side === 'A' ? RG.a : RG.b || RG.a).map(k => `<option value="${k}" ${r === k ? 'selected' : ''}>${GEN.ROLE[k].kj} ${GEN.ROLE[k].nm}</option>`).join('')}</select>` : '';
     return `<div class="rg-g"><span class="mon" style="background:${col(RG.a.side)};color:#fff;width:22px;height:26px;font-size:13px">${esc(g.mon)}</span><span><b>${esc(g.ldr)}</b>${g.hq ? ' <small>본진</small>' : ''}${i === 0 ? ' <small class="lead">지휘</small>' : ''}<br>${genLine(g)}</span>
-      <span class="rg-act">${i > 0 ? `<button class="btn" data-rgc="${side}:${i}">지휘 맡기기</button>` : ''}<button class="btn" data-rgm="${side}:${i}" title="${side === 'A' ? '오른쪽으로' : '왼쪽으로'}">${side === 'A' ? '→' : '←'}</button></span></div>`;
+      <span class="rg-act">${sel}${i > 0 ? `<button class="btn" data-rgc="${side}:${i}">지휘 맡기기</button>` : ''}<button class="btn" data-rgm="${side}:${i}" title="${side === 'A' ? '오른쪽으로' : '왼쪽으로'}">${side === 'A' ? '→' : '←'}</button></span></div>`;
   }
   function renderReorg() {
     const { a, b } = RG, M = mates(a);
     const opts = `<option value="0" ${!b ? 'selected' : ''}>새 군세 (떼어 내기)</option>` + M.map(x => `<option value="${x.id}" ${b === x ? 'selected' : ''}>${esc(x.nm)} · ${fmtMen(menOf(x))}</option>`).join('');
     const rows = rgKeys().map(k => { const T = Math.round(tot(k)); return `<div class="rg-row"><span>${esc((G.ut[k] || { nm: k }).nm)}</span><b data-ra="${k}">${(T - RG.uB[k]).toLocaleString()}</b><input type="range" min="0" max="${T}" step="${T > 2000 ? 50 : 10}" value="${RG.uB[k]}" data-rk="${k}" aria-label="${esc((G.ut[k] || { nm: k }).nm)} 나누기"><b data-rb="${k}">${RG.uB[k].toLocaleString()}</b></div>`; }).join('');
-    openModal(`<h1>군세 편성</h1><p class="sub2" style="margin:2px 0 10px">2.5km 안에 함께 있는 군세끼리 병력과 장수를 나눕니다. 오른쪽을 '새 군세'로 두면 떼어 내어 새 군세를 만듭니다. 맨 위 장수가 지휘관이며, 지휘관의 통솔이 회전의 힘과 사기에 듭니다.</p>
+    openModal(`<h1>군세 편성</h1><p class="sub2" style="margin:2px 0 10px">2.5km 안에 함께 있는 군세끼리 병력과 장수를 나눕니다. 오른쪽을 '새 군세'로 두면 떼어 내어 새 군세를 만듭니다. 맨 위 장수가 지휘관이며, 지휘관의 통솔이 회전의 힘과 사기에 듭니다. 부장마다 직책(우익·기마대·포대·군사·병참)을 고를 수 있습니다.</p>
       <div class="rg-head"><div><b>${esc(a.nm)}</b><div class="sub2"><span id="rgSA">${fmtMen(sumA())}</span>명</div></div><span class="sub2">↔</span><div><select id="rgB">${opts}</select><div class="sub2"><span id="rgSB">${fmtMen(sumB())}</span>명</div></div></div>
       <h2>병력</h2><div class="rg-q"><button class="btn" data-rgq="left">모두 왼쪽</button><button class="btn" data-rgq="half">반으로</button><button class="btn" data-rgq="right">모두 오른쪽</button>${b ? '<button class="btn" data-rgq="keep">처음대로</button>' : ''}</div>${rows}
       <h2>장수</h2><div class="rg-gens"><div>${RG.gA.map((g, i) => genRow(g, i, 'A')).join('') || '<p class="sub2">장수 없음 · 부장이 이끕니다</p>'}</div><div>${RG.gB.map((g, i) => genRow(g, i, 'B')).join('') || `<p class="sub2">장수 없음 · ${esc(a.ldr)} 휘하 부장이 이끕니다</p>`}</div></div>
@@ -8663,6 +8812,7 @@ const TACUI = (() => {
       <div class="row"><button class="btn" data-m="cancel">취소</button><button class="btn pri" data-m="ok">편성</button></div>`, m => { if (m === 'ok') applyReorg(); else { closeModal(); setPaused(RG.was); RG = null; } });
     const card = $('mcard'); card.classList.add('wide');
     card.querySelectorAll('[data-rk]').forEach(el => el.addEventListener('input', () => { const k = el.dataset.rk; RG.uB[k] = +el.value; card.querySelector(`[data-ra="${k}"]`).textContent = (Math.round(tot(k)) - RG.uB[k]).toLocaleString(); card.querySelector(`[data-rb="${k}"]`).textContent = RG.uB[k].toLocaleString(); $('rgSA').textContent = fmtMen(sumA()); $('rgSB').textContent = fmtMen(sumB()); warnReorg(); }));
+    card.querySelectorAll('[data-rgr]').forEach(el => el.addEventListener('change', () => { const [sd, i] = el.dataset.rgr.split(':'); const L = sd === 'A' ? RG.gA : RG.gB, g = L[+i], r = el.value; if (r) for (const x of L) if (x !== g && rgRole(x) === r) RG.ro.set(x, ''); RG.ro.set(g, r); renderReorg(); }));
     $('rgB').addEventListener('change', e => { const id = +e.target.value; const nb = id ? G.A.get(id) : null; RG.gA = RG.a.gens.slice(); RG.b = nb; RG.gB = nb ? nb.gens.slice() : []; resetUnits(nb ? 'keep' : 'half'); renderReorg(); });
     warnReorg();
   }
@@ -8677,8 +8827,8 @@ const TACUI = (() => {
   $('mcard').addEventListener('click', e => {
     if (!RG || !UI.modal) return;
     const q = e.target.closest('[data-rgq]'); if (q) { resetUnits(q.dataset.rgq); renderReorg(); return; }
-    const c = e.target.closest('[data-rgc]'); if (c) { const [sd, i] = c.dataset.rgc.split(':'); const L = sd === 'A' ? RG.gA : RG.gB; const [g] = L.splice(+i, 1); L.unshift(g); renderReorg(); return; }
-    const mv = e.target.closest('[data-rgm]'); if (mv) { const [sd, i] = mv.dataset.rgm.split(':'); const [from, to] = sd === 'A' ? [RG.gA, RG.gB] : [RG.gB, RG.gA]; const [g] = from.splice(+i, 1); to.push(g); renderReorg(); }
+    const c = e.target.closest('[data-rgc]'); if (c) { const [sd, i] = c.dataset.rgc.split(':'); const L = sd === 'A' ? RG.gA : RG.gB; const [g] = L.splice(+i, 1); L.unshift(g); RG.ro.set(g, ''); renderReorg(); return; }
+    const mv = e.target.closest('[data-rgm]'); if (mv) { const [sd, i] = mv.dataset.rgm.split(':'); const [from, to] = sd === 'A' ? [RG.gA, RG.gB] : [RG.gB, RG.gA]; const [g] = from.splice(+i, 1); to.push(g); RG.ro.set(g, ''); renderReorg(); }
   });
   function applyReorg() {
     const A = sumA(), B = sumB();
@@ -8686,6 +8836,7 @@ const TACUI = (() => {
     for (const a of G.armies) if (a._undo && a.side === RG.a.side) a._undo = null;
     if ((!RG.b && B < 1) || (A > 0 && A < 200) || (B > 0 && B < 200)) { warnReorg(); return; }
     const uB = {}; for (const k of rgKeys()) uB[k] = RG.uB[k];
+    for (const [g, r] of RG.ro) g.role = r;
     const r = SIM.reorg(G, RG.a, RG.b, uB, RG.gA, RG.gB);
     closeModal(); setPaused(RG.was); RG = null;
     if (!r) { note('편성할 수 없습니다 (회전 중이거나 자리가 떨어져 있습니다)'); return; }
@@ -8838,6 +8989,26 @@ const TACUI = (() => {
           h += `<div class="grp"><h4 style="display:flex;justify-content:space-between;align-items:center">${nm} · ${A.length}${ids.length > 1 ? `<button class="badge br" data-grp="${ids.join(',')}" style="cursor:pointer;background:none">모두 고르기</button>` : ''}</h4>${A.map(armyRow).join('')}</div>`;
         }
       }
+    } else if (UI.tab === 'gen') {
+      const sides = G.player ? [G.player] : [1, 2];
+      h += `<div class="gsort">${[['role', '군세별'], ['t', '통솔'], ['w', '무용'], ['i', '지략'], ['p', '정치']].map(([k, nm]) => `<button class="${UI.gsort === k ? 'on' : ''}" data-gs="${k}">${nm}</button>`).join('')}</div>`;
+      for (const s of sides) {
+        const L = G.armies.filter(a => !a.dead && a.side === s && a.gens && a.gens.length).sort((p, q) => (q.hq - p.hq) || menOf(q) - menOf(p));
+        const T = (G.genT || []).filter(T => T.side === s);
+        const all = []; for (const a of L) a.gens.forEach((g, i) => { if (!g.gen) all.push({ g, i, a }); });
+        if (!G.player) h += `<div class="grp"><h4 style="color:${col(s)};filter:brightness(1.8)">${esc(sideOf(s).nm)} · 장수 ${all.length + T.length}</h4></div>`;
+        else h += `<div class="sub" style="margin:0 4px 8px;font-size:11.5px">장수 ${all.length + T.length}명. 누르면 능력·직책·파견을 봅니다.</div>`;
+        if (T.length) h += `<div class="grp"><h4>이동 중 · ${T.length}</h4>${T.map(t => { const b = G.A.get(t.to); return genRowS(t.g, null, t.side, `→ ${esc(b ? b.nm : '?')} · ${Math.max(0, t.at - G.t)}시간 남음`); }).join('')}</div>`;
+        if (UI.gsort === 'role') {
+          for (const a of L) {
+            const gs = a.gens.map((g, i) => [g, i]).filter(([g, i]) => !g.gen || i === 0); if (!gs.length) continue;
+            h += `<div class="grp"><h4 class="gah" data-a="${a.id}">${esc(a.nm)} · ${ownView(a.side) ? fmtMen(menOf(a)) : roughMen(menOf(a))} · ${esc(a.inPl >= 0 ? G.places[a.inPl].nm : where(a.x, a.y).replace(' 부근', ''))}</h4>${gs.map(([g, i]) => genRowS(g, i, a.side, '')).join('')}</div>`;
+          }
+        } else {
+          const k = UI.gsort; all.sort((x, y) => GEN.of(y.g.ldr, y.g.sk)[k] - GEN.of(x.g.ldr, x.g.sk)[k]);
+          h += `<div class="grp">${all.map(({ g, i, a }) => genRowS(g, i, a.side, esc(a.nm))).join('')}</div>`;
+        }
+      }
     } else if (UI.tab === 'place') {
       for (const s of [G.player || 1, 3 - (G.player || 1), 0]) {
         const L = G.places.filter(p => p.side === s && (p.vp > 0 || p.kind === 'castle')).sort((p, q) => q.vp - p.vp || q.walls - p.walls);
@@ -8857,6 +9028,8 @@ const TACUI = (() => {
   }
   $('pLb').addEventListener('click', e => {
     const gb = e.target.closest('[data-grp]'); if (gb) { selectMany(gb.dataset.grp.split(',').map(Number)); return; }
+    const gs = e.target.closest('[data-gs]'); if (gs) { UI.gsort = gs.dataset.gs; renderLeft(); return; }
+    const gv = e.target.closest('[data-gv]'); if (gv) { openGen(UI.gm.get(+gv.dataset.gv), true); if (window.innerWidth <= 980) $('pL').classList.remove('open'); return; }
     const r = e.target.closest('[data-a],[data-p],[data-x],[data-b]'); if (!r) return;
     if (r.dataset.a) { if (e.shiftKey || e.ctrlKey || e.metaKey) { toggleArmy(+r.dataset.a); return; } selectArmy(+r.dataset.a, true); }
     else if (r.dataset.p) { selectPlace(+r.dataset.p, true); }
@@ -8947,26 +9120,105 @@ const TACUI = (() => {
     const eff = a.ent >= 0.05 ? `<p class="sub2" style="margin:6px 0 0">방어 +${Math.round(fx.def * 100)}% · 적 기마 돌격 −${Math.round(fx.cav * 100)}% · 총·활 엄호 +${Math.round(fx.fire * 100)}%${fx.mor ? ` · 사기 손실 −${Math.round(fx.mor * 100)}%` : ''}. 회전을 직접 지휘하면 전장에 ${E[Math.max(1, es)].nm}이 그려집니다.</p>` : '';
     return `<div class="blk"><h3>진지 · ${E[es].kj} ${E[es].nm}${a.ord === 'entrench' ? ' <small class="sub2">(구축 중)</small>' : ''}</h3>${meter('진지', a.ent, 1, Math.round(a.ent * 100) + '%', '#a8835a')}<div style="display:flex;gap:4px;margin-top:4px">${E.slice(1).map((e, i) => `<span class="badge" style="opacity:${es > i ? 1 : 0.45}">${e.kj} ${e.nm}</span>`).join('')}</div>${eff}<p class="sub2" style="margin:6px 0 0">${next}</p></div>`;
   }
+  /* ---------------- 장수 카드 (오른쪽 창) ---------------- */
+  const gvKey = () => UI.sel + '|' + UI.selP + '|' + UI.selB + '|' + UI.multi.size;
+  function openGen(g, center) {
+    if (!g) return; const w = genWhere(g); if (!w) return;
+    if (w.a) { if (UI.sel !== w.a.id || isGroup()) selectArmy(w.a.id, center); }
+    else { UI.sel = 0; UI.multi = new Set(); UI.selP = -1; UI.selB = 0; }
+    UI.gv = g; UI.gvK = gvKey(); UI.rightKey = ''; UI.leftDirty = true; renderRight(); renderLeft();
+  }
+  // 직책을 맡기면 군세 능력이 어떻게 바뀌는지 (잠시 바꿔 셈하고 되돌린다)
+  function rolePreview(a, g, r) {
+    const keep = a.gens.map(x => x.role), b0 = GEN.army(a);
+    for (const x of a.gens) if (x.role === r) x.role = ''; g.role = r; const b1 = GEN.army(a);
+    a.gens.forEach((x, j) => { x.role = keep[j]; });
+    return { b0, b1 };
+  }
+  function genView(g) {
+    const w = genWhere(g), a = w.a, i = w.a ? w.i : -1, side = a ? a.side : w.T.side, S = sideOf(side), o = GEN.of(g.ldr, g.sk);
+    const can = !!a && cmdOK(a) && a.bat < 0;
+    let h = `<div class="blk"><div class="gh"><div class="mon" style="background:${S.c};color:${S.ink}">${esc(g.mon || [...g.ldr][0])}</div><div style="min-width:0"><b>${esc(g.ldr)}</b><small>${esc(S.nm)}${g.hq ? ' · 총대장' : ''}${a ? ` · ${esc(a.nm)}` : ' · 이동 중'}</small></div></div>`;
+    h += `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">${a ? `<button class="badge br" data-back="1" style="cursor:pointer;background:none">← ${esc(a.nm)}</button>` : ''}${i >= 0 ? roleBadge(g, i) : ''}</div></div>`;
+    // 능력
+    h += `<div class="blk"><h3>능력</h3>${statBar('t', o.t)}${statBar('w', o.w)}${statBar('i', o.i)}${statBar('p', o.p)}`;
+    h += `<dl class="kv" style="margin-top:8px"><dt>성향</dt><dd><span class="gper p-${o.per}">${PERNM[o.per]}</span> <small class="sub">${esc(GEN.PER[o.per].d)}</small></dd><dt>의리</dt><dd><b class="${o.loy < 35 ? 'lo' : ''}" style="font-family:var(--mono)">${o.loy}</b> <small class="sub">${loyTxt(o.loy)}</small></dd></dl>`;
+    h += `<div class="gtrs">${o.tr.length ? o.tr.map(k => `<div><span class="gtr">${k} ${esc(GEN.TR[k].nm)}</span><small>${esc(GEN.TR[k].d)}</small></div>`).join('') : '<small class="sub">특기 없음</small>'}</div>`;
+    if (!o.known) h += `<div class="sub" style="margin-top:6px;font-size:11.5px">이름만 전하는 장수라 능력은 등급(${stars(g.sk)})에 맞춰 어림했습니다.</div>`;
+    h += '</div>';
+    // 소속
+    if (!a) { const T = w.T, b = G.A.get(T.to); h += `<div class="blk"><h3>이동 중</h3><div class="sub">${esc(T.from)}에서 ${esc(b ? b.nm : '?')}(으)로 말을 달리고 있습니다. 약 ${Math.max(0, T.at - G.t)}시간 뒤에 닿습니다. 가는 동안은 어느 군세에도 들지 않습니다.</div></div>`; return { title: g.ldr, h }; }
+    h += `<div class="blk"><h3>소속</h3>${armyRow(a)}<div class="sub" style="margin-top:6px">${i === 0 ? '이 군세를 지휘합니다. 통솔·무용·성향이 군세 전체의 전투력·사기에, 지략·정치가 시야·조략·조달에 쓰입니다.' : g.role ? esc(GEN.ROLE[g.role].d) : '직책 없이 따르는 부장입니다. 회전에서 날개·기마대·포대를 맡을 사람이 없으면 이 장수가 나섭니다. 특기는 (직책 없는 부장 셋까지) 군세에 쓰입니다.'}</div></div>`;
+    if (!can || g.gen) {
+      if (ownView(side) && G.player && !g.gen) h += `<div class="blk"><div class="note lock">${a.bat >= 0 ? '회전 중에는 장수를 바꾸거나 보낼 수 없습니다.' : '이 군세는 지금 명령을 받지 않아 임명·파견을 할 수 없습니다.'}</div></div>`;
+      return { title: g.ldr, h };
+    }
+    // 지휘·직책
+    h += '<div class="blk"><h3>임명</h3>';
+    if (i > 0) {
+      const c = GEN.of(a.gens[0].ldr, a.gens[0].sk), d = (k, x, y) => `<span class="${y > x ? 'up' : y < x ? 'dn' : ''}">${k} ${x}→${y}</span>`;
+      h += `<div class="gapp"><button class="btn" data-gcmd="lead">지휘관으로 세우기</button><small>${d('통', c.t, o.t)} ${d('무', c.w, o.w)} ${d('지', c.i, o.i)} ${d('정', c.p, o.p)} · 지금 지휘관 ${esc(a.gens[0].ldr)}은(는) 부장이 됩니다</small></div>`;
+      h += `<div class="roles">${roleList(a).map(r => { const R = GEN.ROLE[r], who = a.gens.find((x, j) => j > 0 && x.role === r); return `<button class="role${g.role === r ? ' on' : ''}" data-grole="${r}" title="${esc(R.d)}"><b>${R.kj}</b><span>${R.nm}</span><small>${who ? esc(who === g ? '맡고 있음' : who.ldr) : r === 'staff' || r === 'qm' ? '비어 있음' : '자동'}</small></button>`; }).join('')}<button class="role${!g.role ? ' on' : ''}" data-grole=""><b>·</b><span>직책 없음</span><small>&nbsp;</small></button></div>`;
+      const pv = r => {
+        const { b0, b1 } = rolePreview(a, g, r), k = r === 'staff' ? 'i' : 'p', nm = r === 'staff' ? '지략' : '정치', x = b0[k], y = b1[k], cur = a.gens.find((z, j) => j > 0 && z.role === r);
+        return `${GEN.ROLE[r].nm}${r === 'staff' ? '로' : '으로'} 두면 군세 ${nm} ${x} → <b class="${y > x ? 'up' : y < x ? 'dn' : ''}">${y}</b>${y < x && cur ? ` (지금 ${esc(cur.ldr)}보다 낮음)` : y === x ? ` (지휘관보다 ${nm}이 높지 않아 효과 없음)` : ''}`;
+      };
+      h += `<div class="sub" style="margin-top:6px;font-size:11.5px">${g.role === 'staff' || g.role === 'qm' ? '' : pv('staff') + '<br>' + pv('qm') + '<br>'}날개·기마대·포대는 회전에서 그 부대를 이끌고, 군사·병참은 본진에 남아 전열을 맡지 않습니다.</div>`;
+    } else h += '<div class="sub">지휘관입니다. 다른 장수의 카드에서 [지휘관으로 세우기]를 누르면 바뀝니다.</div>';
+    h += '</div>';
+    // 파견
+    const why = SIM.canSendGen(G, a, i, null);
+    h += '<div class="blk"><h3>다른 군세로 보내기</h3>';
+    if (why) h += `<div class="sub">${esc(why)}.</div>`;
+    else {
+      const L = G.armies.filter(b => !b.dead && b !== a && b.side === a.side).map(b => ({ b, d: hyp(b.x - a.x, b.y - a.y), h: SIM.genETA(G, a, b) })).sort((x, y) => x.d - y.d);
+      if (!L.length) h += '<div class="sub">보낼 군세가 없습니다.</div>';
+      else h += `<div class="gsend"><select id="gTo">${L.map(x => `<option value="${x.b.id}">${esc(x.b.nm)} · ${x.h ? `${Math.round(x.d)}km · 약 ${x.h}시간` : '곁 · 바로'}</option>`).join('')}</select><button class="btn" data-gcmd="send">보내기</button></div><div class="sub" style="margin-top:6px;font-size:11.5px">장수는 호위 몇 기와 하루 약 ${Math.round(SIM.GEN_KMH * 24)}km를 달립니다 (길 따라 30% 더 돈다고 셈). 가는 동안은 어느 군세에도 들지 않고, 닿으면 직책 없는 부장이 됩니다. 병력은 함께 가지 않습니다.</div>`;
+    }
+    h += '</div>';
+    return { title: g.ldr, h };
+  }
+  // 군세 창의 진용: 지휘관과 직책별 부장
+  function jinBlock(a, can) {
+    const ab = SIM.AB(a), lent = ab.tr.filter(k => !ab.own.includes(k)), gs = a.gens || [];
+    // 자리마다 쓰이는 능력만 보인다 (지휘: 통·무·지, 날개: 통·무, 기마: 무, 포: 지, 군사: 지, 병참: 정)
+    const KEYS = { lead: 'twi', 'r-wing': 'tw', 'r-cav': 'tw', 'r-art': 'ti', 'r-staff': 'i', 'r-qm': 'p', free: 'tw' }, KN = { t: '통', w: '무', i: '지', p: '정' };
+    const slot = (kj, nm, g, emp, cls) => `<div class="slot${g ? '' : ' emp'}" ${g ? `data-gv="${gid(g)}"` : ''}><span class="rk ${cls}">${kj}</span><span class="rl">${nm}</span><span class="rw">${g ? `${esc(g.ldr)}${g.hq ? ' <span class="badge br">본진</span>' : ''}` : `<em>${emp}</em>`}</span>${g ? `<span class="gk">${(o => [...KEYS[cls]].map(k => `<span class="gv${o[k] >= 80 ? ' hi' : o[k] < 45 ? ' lo' : ''}">${KN[k]}<b>${o[k]}</b></span>`).join(''))(GEN.of(g.ldr, g.sk))}</span>` : ''}</div>`;
+    let h = `<div class="blk"><h3 style="display:flex;justify-content:space-between;align-items:center">진용 · 장수 ${gs.length}${can && gs.length > 1 ? '<button class="badge br" data-autor="1" style="cursor:pointer;background:none" title="비어 있거나 알맞지 않은 직책을 능력에 맞춰 다시 맡깁니다">자동 배치</button>' : ''}</h3>`;
+    h += slot('將', '지휘', gs[0], '', 'lead');
+    for (const r of roleList(a)) { const R = GEN.ROLE[r]; h += slot(R.kj, R.nm, gs.find((g, j) => j > 0 && g.role === r), r === 'staff' || r === 'qm' ? '비어 있음' : '자동', 'r-' + r); }
+    const free = gs.filter((g, j) => j > 0 && !g.role);
+    if (free.length) h += `<div class="sub" style="margin:8px 0 2px;font-size:11px;letter-spacing:.06em">직책 없음 · ${free.length}</div>` + free.map(g => slot('·', '부장', g, '', 'free')).join('');
+    const d = (x, y) => y > x ? `<small class="up">+${y - x}</small>` : '';
+    h += `<div class="sub" style="margin-top:8px">군세 능력 통 <b>${ab.t}</b> · 무 <b>${ab.w}</b> · 지 <b>${ab.i}</b>${d(ab.i0, ab.i)} · 정 <b>${ab.p}</b>${d(ab.p0, ab.p)}</div>`;
+    if (lent.length) h += `<div class="sub" style="margin-top:4px">부장의 특기도 군세에 쓰입니다: ${lent.map(k => `<span class="gtr" title="${esc(GEN.TR[k].d)}">${k} ${esc(GEN.TR[k].nm)}</span>`).join(' ')}</div>`;
+    if (can) h += `<div class="sub" style="margin-top:6px;font-size:11.5px">장수를 누르면 능력·임명·파견을 봅니다. <b>편성</b>(X)으로 곁의 군세와 장수·병력을 나눕니다.</div>`;
+    return h + '</div>';
+  }
   function renderRight() {
-    if (UI.pDown) return; UI.rightDirty = false;
-    const pR = $('pR'), hd = $('pRh'), body = $('pRb');
+    if (UI.pDown) return; if (document.activeElement && document.activeElement.id === 'gTo') return; UI.rightDirty = false;
+    const pR = $('pR'), hd = $('pRh'), body = $('pRb'), ft = $('pRf');
+    if (UI.gv && (UI.gvK !== gvKey() || !genWhere(UI.gv))) UI.gv = null;
     const a = selArmy(), p = UI.selP >= 0 ? G.places[UI.selP] : null, B = UI.selB ? battleOf(UI.selB) : null;
-    if (!a && !p && !B) { pR.hidden = true; UI.sel = 0; return; }
-    pR.hidden = false; let h = '', title = '';
-    if (a && isGroup()) {
+    if (!a && !p && !B && !UI.gv) { pR.hidden = true; UI.sel = 0; return; }
+    pR.hidden = false; let h = '', title = '', foot = '';
+    const cmdGrid = () => `<div class="cmds">${CMDS.map(C => `<button class="cmd ${cmdOn(C) ? 'on' : ''}" data-cmd="${C.k}" ${cmdEnabled(C) ? '' : 'disabled'} title="${C.nm} (${C.key})">${C.nm}<kbd>${C.key}</kbd></button>`).join('')}</div>`;
+    if (UI.gv) { const r = genView(UI.gv); title = r.title; h = r.h; }
+    else if (a && isGroup()) {
       const L = group(), tot = L.reduce((t, b) => t + menOf(b), 0), ok = L.filter(cmdOK), mor = L.reduce((t, b) => t + b.mor * menOf(b), 0) / Math.max(1, tot);
       title = `군세 ${L.length}개`;
       h += `<div class="blk"><dl class="kv"><dt>병력 합계</dt><dd>${fmtMen(tot)}</dd><dt>평균 사기</dt><dd>${Math.round(mor)}</dd><dt>명령을 따름</dt><dd>${ok.length} / ${L.length}</dd></dl></div>`;
       if (G.player && ok.length) {
-        h += `<div class="blk"><h3>일괄 명령</h3><div class="cmds">${CMDS.map(C => `<button class="cmd ${cmdOn(C) ? 'on' : ''}" data-cmd="${C.k}" ${cmdEnabled(C) ? '' : 'disabled'}>${C.nm}<kbd>${C.key}</kbd></button>`).join('')}</div>`;
-        h += `<div class="sub" style="margin-top:8px">우클릭한 곳으로 고른 군세가 저마다 길을 찾아 갑니다. 적을 고르면 함께 칩니다.</div></div>`;
+        foot = cmdGrid();
+        h += `<div class="blk"><div class="sub">아래 명령은 고른 군세 모두에게 갑니다. 우클릭한 곳으로 저마다 길을 찾아 가고, 적을 고르면 함께 칩니다.</div></div>`;
       }
       h += `<div class="blk"><h3>고른 군세 <span style="font-weight:400">· 누르면 하나만 · Shift+누르면 빼기</span></h3>${L.map(armyRow).join('')}</div>`;
     } else if (a) {
       const own = ownView(a.side), S = sideOf(a.side), m = menOf(a), ok = cmdOK(a);
       title = a.nm;
       const stt = a.inPl >= 0 ? `${G.places[a.inPl].nm} 주둔` : a.bat >= 0 ? `회전 중 · ${(battleOf(a.bat) || {}).nm || ''}` : a.st === 'siege' && a.siege >= 0 ? `${G.places[a.siege].nm} 포위` : a.st === 'rout' ? `패주 · ${where(a.x, a.y)}` : a.path ? `행군 · ${where(a.x, a.y)}` : `${a.ord === 'entrench' ? '진지 구축' : '대기'} · ${where(a.x, a.y)}`;
-      h += `<div class="blk"><div class="gh"><div class="mon" style="background:${S.c};color:${S.ink}">${esc(a.mon || '軍')}</div><div><b>${esc(a.ldr)}</b><small>${esc(S.nm)} · <span class="stars" title="장수 등급 ${a.sk}">${stars(a.sk)}</span></small></div></div><div style="margin-top:6px">${genLine(a.gens && a.gens[0] ? a.gens[0] : { ldr: a.ldr, sk: a.sk }, true)}</div><div class="sub" style="margin-top:8px">${esc(stt)}</div></div>`;
+      h += `<div class="blk"><div class="gh"><div class="mon" style="background:${S.c};color:${S.ink}">${esc(a.mon || '軍')}</div><div><b>${esc(a.ldr)}</b><small>${esc(S.nm)} · <span class="stars" title="장수 등급 ${a.sk}">${stars(a.sk)}</span></small></div></div>${own || !G.player ? '' : `<div style="margin-top:6px">${genLine(a.gens && a.gens[0] ? a.gens[0] : { ldr: a.ldr, sk: a.sk }, true)}</div>`}<div class="sub" style="margin-top:8px">${esc(stt)}</div></div>`;
+      if (own || !G.player) h += jinBlock(a, cmdOK(a) && a.bat < 0);
       if (own || !G.player) {
         const mc = a.mor >= 60 ? 'var(--ok)' : a.mor >= 35 ? 'var(--warn)' : 'var(--bad)';
         h += `<div class="blk"><h3>군세</h3>${meter('병력', m, Math.max(m, a.men0), fmtMen(m), '#c9b48a')}${meter('사기', a.mor, 100, Math.round(a.mor), mc)}${meter('피로', a.fat, 100, Math.round(a.fat), a.fat > 60 ? 'var(--bad)' : '#9d8f74')}${meter('병량', a.food, 15, a.food <= 0 ? '없음' : a.food.toFixed(0) + '일', a.food <= 2 ? 'var(--bad)' : '#9fb07a')}`;
@@ -8977,11 +9229,6 @@ const TACUI = (() => {
       } else {
         h += `<div class="blk"><h3>정탐</h3><dl class="kv"><dt>병력</dt><dd>${roughMen(m)}</dd><dt>상태</dt><dd>${ST[a.st] || a.st}</dd><dt>사기</dt><dd>${a.mor >= 60 ? '높음' : a.mor >= 35 ? '보통' : '낮음'}</dd><dt>장수</dt><dd>${(a.gens || []).length}명</dd></dl>${a.waver ? '<div class="note">이 장수는 형세를 살피고 있다는 소문이 있습니다.</div>' : ''}</div>`;
       }
-      if (own || !G.player) {
-        const can = cmdOK(a) && a.bat < 0;
-        const ab = GEN.army(a), lent = ab.tr.filter(k => !ab.own.includes(k));
-        h += `<div class="blk"><h3>장수 · ${a.gens.length}</h3>${lent.length ? `<div class="sub" style="margin:-2px 0 6px">휘하 장수의 특기도 군세 전체에 쓰입니다: ${lent.map(k => `<span class="gtr">${k} ${esc(GEN.TR[k].nm)}</span>`).join(' ')}</div>` : ''}${a.gens.map((g, i) => `<div class="gen"><span class="mon" style="background:${S.c};color:${S.ink};width:22px;height:26px;font-size:13px">${esc(g.mon)}</span><span>${esc(g.ldr)}${g.hq ? ' <span class="badge br">본진</span>' : ''}<br>${genLine(g)}</span>${i === 0 ? '<span class="badge ok">지휘</span>' : can ? `<button class="badge br" data-cmdr="${i}" style="cursor:pointer;background:none">지휘 맡기기</button>` : ''}</div>`).join('')}${can ? `<div class="sub" style="margin-top:6px">지휘관의 통솔은 전투력·사기, 무용은 근접, 지략은 사격·계략, 정치는 현지 조달·병사 수습에 쓰입니다. [편성]으로 장수와 병력을 떼어 새 군세를 만들거나 곁의 군세와 주고받습니다.</div>` : ''}</div>`;
-      }
       if (own && G.player) {
         let why = '';
         if (lockedA(a)) why = a.lock.why || '아직 움직이지 않습니다.';
@@ -8989,10 +9236,7 @@ const TACUI = (() => {
         else if (a.waver) why = (G.sc.waverInfo && G.sc.waverInfo(G, a)) || '이 장수는 마음이 흔들리고 있어 명령을 따르지 않습니다. 회전의 형세에 따라 움직입니다.';
         else if (a.fixed) why = '이 군세는 성을 지키며 움직이지 않습니다.';
         if (why) h += `<div class="blk"><div class="note lock">${esc(why)}</div>${a.waver && G.sc.persuade ? `<div style="margin-top:8px"><button class="btn pri" data-pers="${a.id}">설득 (사자 보내기)</button></div>` : ''}</div>`;
-        else {
-          h += `<div class="blk"><h3>명령</h3><div class="cmds">${CMDS.map(C => `<button class="cmd ${cmdOn(C) ? 'on' : ''}" data-cmd="${C.k}" ${cmdEnabled(C) ? '' : 'disabled'}>${C.nm}<kbd>${C.key}</kbd></button>`).join('')}</div>`;
-          h += `<div class="sub" style="margin-top:8px">지도에서 우클릭하거나, [이동]을 누르고 땅·거점·적을 고르십시오. 적을 고르면 쫓아가 칩니다.</div></div>`;
-        }
+        else foot = cmdGrid();
       }
       // 같은 성·같은 자리의 군세 (깃발이 겹쳐 누르기 어려울 때)
       const here = a.inPl >= 0 ? G.places[a.inPl] : SIM.nearPlace(G, a.x, a.y, 3);
@@ -9029,12 +9273,31 @@ const TACUI = (() => {
       if (B.log.length) h += `<div class="blk"><h3>경과</h3><div class="log">${B.log.slice(-12).reverse().map(l => `<div><time>${fmtDT(l.t)}</time>${esc(l.msg)}</div>`).join('')}</div></div>`;
       if (B.over) h += `<div class="blk"><button class="btn pri" data-rep="${B.id}">전투 보고</button></div>`;
     }
-    const key = title + '|' + h;
+    const key = title + '|' + h + '|' + foot;
     if (key === UI.rightKey) return; UI.rightKey = key;
-    hd.textContent = title; body.innerHTML = h;
+    const keepSel = UI.gv && $('gTo') ? $('gTo').value : null;
+    hd.textContent = title; body.innerHTML = h; ft.innerHTML = foot; ft.hidden = !foot;
+    if (keepSel && $('gTo') && [...$('gTo').options].some(o => o.value === keepSel)) $('gTo').value = keepSel;
   }
+  $('pRf').addEventListener('click', e => { const c = e.target.closest('[data-cmd]'); if (c && !c.disabled) { runCmd(c.dataset.cmd); UI.rightKey = ''; renderRight(); } });
+  function genAct(k, el) {
+    const g = UI.gv, w = g && genWhere(g); if (!w || !w.a || !cmdOK(w.a) || w.a.bat >= 0) return; const a = w.a;
+    if (k === 'lead') { if (SIM.setCommander(G, a, w.i)) note(`${g.ldr}이(가) ${a.nm}을(를) 지휘합니다`); }
+    else if (k === 'role') { const r = el.dataset.grole; if (SIM.setRole(G, a, w.i, r)) note(r ? `${g.ldr}: ${a.nm}의 ${GEN.ROLE[r].nm}을(를) 맡습니다` : `${g.ldr}: 직책을 내려놓습니다`); }
+    else if (k === 'send') {
+      const b = G.A.get(+($('gTo') || {}).value); if (!b) return; const h = SIM.genETA(G, a, b);
+      if (SIM.sendGen(G, a, w.i, b)) note(h ? `${g.ldr}이(가) ${b.nm}(으)로 떠납니다 · 약 ${h}시간` : `${g.ldr}이(가) ${b.nm}에 듭니다`);
+    }
+    UI.gvK = gvKey(); UI.rightKey = ''; UI.leftDirty = true; renderRight(); renderLeft();
+  }
+  $('pRb').addEventListener('change', e => { if (e.target.id === 'gTo') e.stopPropagation(); });
   $('pRb').addEventListener('click', e => {
     const c = e.target.closest('[data-cmd]'); if (c && !c.disabled) { runCmd(c.dataset.cmd); UI.rightKey = ''; renderRight(); return; }
+    if (e.target.closest('[data-back]')) { UI.gv = null; UI.rightKey = ''; UI.leftDirty = true; renderRight(); renderLeft(); return; }
+    const gc = e.target.closest('[data-gcmd]'); if (gc) { genAct(gc.dataset.gcmd, gc); return; }
+    const gr = e.target.closest('[data-grole]'); if (gr) { genAct('role', gr); return; }
+    const gv = e.target.closest('[data-gv]'); if (gv) { openGen(UI.gm.get(+gv.dataset.gv)); return; }
+    if (e.target.closest('[data-autor]')) { const a = selArmy(); if (a && cmdOK(a)) { for (const g of a.gens) g.role = ''; GEN.autoRoles(a, G.era); a._ab = null; note(`${a.nm}: 직책을 능력에 맞춰 다시 맡겼습니다`); UI.rightKey = ''; UI.leftDirty = true; renderRight(); } return; }
     const gb = e.target.closest('[data-grp]'); if (gb) { selectMany(gb.dataset.grp.split(',').map(Number)); return; }
     const cm = e.target.closest('[data-cmdr]'); if (cm) { const a = selArmy(); if (a && cmdOK(a)) { const g = a.gens[+cm.dataset.cmdr]; SIM.setCommander(G, a, +cm.dataset.cmdr); note(`${g.ldr}이(가) ${a.nm}을(를) 지휘합니다`); UI.rightKey = ''; UI.leftDirty = true; renderRight(); } return; }
     const pl = e.target.closest('[data-pl]'); if (pl) { selectPlace(+pl.dataset.pl); return; }
@@ -9143,6 +9406,7 @@ const TACUI = (() => {
       <h2>방향·측면·포위</h2><p class="sub2">부대 말 바깥의 작은 삼각이 바라보는 쪽입니다. 옆(60–120°)에서 치면 1.25배, 뒤에서 치면 1.5배이고, 맞는 쪽은 되받아치지 못하고 마음이 크게 흔들립니다. 옆구리를 계속 맞으면 천천히 돌아섭니다. 사방 여덟 방향 중 일곱이 적·험지로 막히면 <b>포위</b>(붉은 고리): 기세가 돌아오지 않고, 버티다 항복하기도 합니다.</p>
       <h2>심리</h2><p class="sub2">병사들의 마음은 <b>昂</b> 고양 · 평정 · <b>揺</b> 동요 · <b>怯</b> 공포로 바뀝니다. 곁의 아군이 무너지거나, 장수 본진이 꺾이거나, 측면·배후를 맞거나, 포위되면 내려가고, 적이 무너지면 오릅니다. 바탕은 장수의 통솔·성향과 군세의 사기입니다. 고양된 부대는 세고, 공포에 질린 부대는 약해지며 나아가라는 명을 거부하고 끝내 무너집니다.</p>
       <h2>무장</h2><p class="sub2">무장마다 <b>통솔</b>(전투력·사기·명령 반경), <b>무용</b>(근접), <b>지략</b>(사격·계략·척후·전령), <b>정치</b>(현지 조달·흩어진 병사 수습)와 <b>성향</b>, <b>의리</b>, <b>특기</b>가 있습니다. 날개·기마대·포대는 휘하 부장이 맡고, 부장의 성향대로 움직입니다: <b>저돌</b>·<b>용맹</b>한 부장은 명을 기다리지 않고 덤비기도 하고, <b>신중</b>한 부장은 일찍 질서 있게 물러나며, <b>침착</b>한 부장은 잘 흔들리지 않습니다. 의리가 낮은 장수는 <b>観</b> 형세를 관망하다 유리한 쪽에 가세하거나 떠납니다. 능력치는 이 게임을 위해 매긴 어림입니다.</p>
+      <h2>장수와 직책</h2><p class="sub2">왼쪽 <b>장수</b> 탭에 아군 장수가 모두 있습니다 (군세별, 또는 통솔·무용·지략·정치 순). 장수를 누르면 능력·성향·의리·특기와 임명·파견을 봅니다. 군세마다 맨 앞 장수가 <b>지휘</b>하고, 부장에게 직책을 하나씩 맡깁니다: <b>翼 우익</b>(전열이 길 때 오른쪽 날개) · <b>騎 기마대</b> · <b>砲 포대</b>는 회전에서 그 부대를 이끌고 그 장수의 성향대로 움직입니다 (맡긴 사람이 없으면 직책 없는 부장이, 그도 없으면 지휘관이 맡음). <b>師 군사</b>는 지휘관보다 지략이 높으면 그 차이의 7할을 군세의 지략에 더하고 (시야·척후·조략·계략·적정 읽기), <b>糧 병참</b>(小荷駄奉行)은 정치를 같은 식으로 거듭니다 (현지 조달·병사 수습). 군사·병참은 본진에 남아 전열을 맡지 않습니다. 직책을 맡은 부장의 특기는 모두, 직책 없는 부장의 특기는 셋까지 군세에 쓰입니다. 곁(2.5km)의 군세와는 <b>편성</b>(X)으로 바로 주고받고, 멀리 있는 군세에는 장수를 <b>보내면</b> 하루 약 60km를 말 달려 갑니다 (가는 동안은 어느 군세에도 없음). 총대장과 자기 가신단을 거느린 다이묘는 본진을 떠나지 않습니다.</p>
       <h2>진형과 계략</h2><p class="sub2">배치 때 편제에서 군마다 진형을 고릅니다: 횡진(기본) · 학익(날개로 감싸기) · 어린(정면 돌파) · 봉시(좁고 깊은 돌격) · 방원(사방 방어) · 안행(사격·측면). 통솔이 높을수록 효과가 큽니다. <b>계략</b>: <b>伏 복병</b>(배치 때 숲·마을 안 부대를 숨김. 들고 일어나 치는 첫 타격이 매우 세다), <b>鼓 고무</b>(본진 둘레 부대의 마음과 기세를 끌어올림, 관망하는 장수를 다잡기도), <b>離 이간</b>(적 군세 하나를 한동안 멈추게 하거나 떠나게 함. 지략 차이와 상대의 의리로 성공률이 정해짐). 적장도 성향과 지략에 따라 진형·복병·계략을 씁니다.</p>
       <h2>적의 작전 (敵情)</h2><p class="sub2">적 총대장은 병력비·병종·진지·성향(신중/대담/저돌)·통솔·무용·지략을 보고 작전을 고릅니다: <b>守 진지 고수</b>(자리를 지키며 지친 적만 되받아침) · <b>押 정면 압박</b> · <b>包 양익 포위</b>(병력이 넉넉할 때) · <b>迂 측면 우회</b>(기마나 지략이 있을 때 한쪽으로 크게 돌아 옆구리를 침) · <b>錐 중앙 돌파</b>(대담·무용이 높은 장수, 총대장 본진을 노림) · <b>誘 유인</b>(지략이 높은 장수: 가운데가 물러나 끌어들인 뒤 날개가 덮침) · <b>遲 지연</b>(크게 밀릴 때 사격하며 물러남). 싸움의 흐름에 따라 <b>返 반격</b>, <b>追 총공격</b>으로 바꾸거나 공세를 거두고 지키기도 합니다. 배치 때 척후가 적의 작전을 보고하며(아군 장수의 지략이 높을수록 잘 읽음), 계략 줄의 <b>敵情</b> 표에 보입니다. 읽지 못했으면 「?」로 남고, 우회대·유인처럼 눈에 띄는 움직임이 드러나면 그때 알려 줍니다.</p>
       <h2>깃발 표식</h2><p class="sub2"><b>待</b> 아직 명령을 따르지 않음 · <b>?</b> 마음이 흔들리는 장수 · <b>糧</b> 병량이 떨어짐 · <b>急</b> 강행군. 깃발 아래 숫자는 병력입니다 (적은 대략).</p>

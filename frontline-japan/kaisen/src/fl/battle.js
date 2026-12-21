@@ -482,14 +482,15 @@ const BAT = (() => {
       const lineN = front.length + second.length;
       const corpsList = [], subs = TAC.subGens(a), main = { ldr: a.ldr, ...TAC.OF(a.ldr, a.sk) };
       // 부장: 날개와 기마대·포대는 휘하 장수가 맡는다 (기마 특기가 있으면 기마대)
-      const takeSub = pref => { let i = pref ? subs.findIndex(g => g.tr.includes(pref)) : -1; if (i < 0) i = 0; return subs.length ? subs.splice(i, 1)[0] : null; };
+      // 직책을 맡긴 부장이 먼저, 없으면 직책 없는 부장 중에서 고른다 (다른 직책을 맡은 부장은 건드리지 않는다)
+      const takeSub = (role, pref) => { let i = subs.findIndex(g => g.role === role); if (i < 0) { const free = subs.map((g, j) => [g, j]).filter(([g]) => !g.role); const f = (pref && free.find(([g]) => g.tr.includes(pref))) || free[0]; i = f ? f[1] : -1; } return i >= 0 ? subs.splice(i, 1)[0] : null; };
       const mkC = (nm, g) => { const c = newForm(G, side, 'corps', nm, fa); c.cmdr = (g || main).ldr; c.cm = g || main; corpsList.push(c); return c; };
       // 군단: 전열이 많으면 좌·우익으로 나눈다
-      const cavSub = rows.c.length >= 2 || (rows.c.length && lineN >= 4) ? takeSub('騎') : null;
-      const w2 = lineN >= 7 ? takeSub() : null;
+      const cavSub = rows.c.length >= 2 || (rows.c.length && lineN >= 4) ? takeSub('cav', '騎') : null;
+      const w2 = lineN >= 7 ? takeSub('wing') : null;
       const wings = lineN >= 7 ? [mkC(`${short(a.ldr)} 좌익`, null), mkC(`${short((w2 || main).ldr)} 우익`, w2)] : [mkC(`${short(a.ldr)} 본대`, null)];
       const cavC = rows.c.length >= 2 || (rows.c.length && lineN >= 4) ? mkC(`${short((cavSub || main).ldr)} 기마대`, cavSub) : null;
-      const artSub = rows.g.length ? takeSub('砲') : null;
+      const artSub = rows.g.length ? takeSub('art', '砲') : null;
       const artC = rows.g.length ? mkC(`${short((artSub || main).ldr)} 포대`, artSub) : null;
       if (zone.narrow) {
         // 좁은 골짜기: 군세마다 골짜기 너비를 다 쓰고 앞뒤로 줄을 잇는다 (앞: 사격·창, 뒤: 기마·포)
