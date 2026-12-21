@@ -541,7 +541,10 @@ def build(cfg):
     codh = codh_roads(pr, cfg)
     hand = trim_hand([(c, proj_pts(p)) for c, p in cfg['roads']], codh, cfg.get('codh_r', 3.5))
     roads = codh + [(c, rt_road.line(p, cfg['cres'] * 0.6)) for c, p in hand]
-    print('  가도: CODH', sum(1 for c, _ in codh if c != 3), '나루', sum(1 for c, _ in codh if c == 3), '보조', len(hand), flush=True)
+    # 지방 가도·脇往還 (경유지 지명 → 좌표): 이미 그은 길과 겹치는 부분은 버린다
+    side = trim_hand([(c, proj_pts(p)) for c, p in cfg.get('roads2', [])], roads, cfg.get('codh_r', 3.5)) if cfg.get('roads2') else []
+    roads += [(c, rt_road.line(p, cfg['cres'] * 0.6)) for c, p in side]
+    print('  가도: CODH', sum(1 for c, _ in codh if c != 3), '나루', sum(1 for c, _ in codh if c == 3), '보조', len(hand), '지방', len(side), flush=True)
     for c, p in roads:
         if c != 3: stamp_line(p, F_ROAD)
     rails = [rt_rail.line(proj_pts(p), cfg['cres'] * 0.6) for p in cfg.get('rails', [])]
@@ -699,6 +702,45 @@ def dem_rivers_flag(riv1, riv2, cfg):
     # 큰 강(A2 이상)만 '강을 건넌다' 칸으로 찍는다
     return riv2
 
+# ---------------------------------------------------------------- 전국 지도: 지방 가도와 마을, 규슈는 규슈 지도의 것
+OLD_KJ = str.maketrans('沢亀塩広浜関辺青徳姫児荘発横軽条国万桜来恵気楽黒渋豊竜斎県舘', '澤龜鹽廣濱關邊靑德姬兒莊發橫輕條國萬櫻來惠氣樂黑澁豐龍齋縣館')
+KJ_FIX = {'常陸大宮市': '大宮', '鹿嶋市': '鹿島', '香取市': '佐原', '筑西市': '下館', '那須烏山市': '烏山', 'ひたちなか市': '那珂湊', '甲州市': '塩山',
+          '都留市': '谷村', '魚沼市': '小出', '大和郡山市': '郡山', '丹波篠山市': '篠山', '常陸太田市': '太田', '富士宮市': '大宮', '郡上市': '八幡', '美濃市': '上有知', '春野': '秋葉',
+          '小野新町': '小野新町', '五日市': '五日市', '塙町': '塙', '呉市': '呉', '関市': '関', '森町': '森', '河内長野市': '長野'}
+KO_FIX = {'福島町': '마쓰마에 후쿠시마', '福岡': '난부 후쿠오카', '古川': '오사키 후루카와', '小松': '오키타마 고마쓰', '塙町': '무쓰 하나와', '常陸大宮市': '히타치 오미야',
+          '植田': '이와키 우에다', '一宮': '가즈사 이치노미야', '金沢': '무사시 가나자와', '草津町': '조슈 구사쓰', '森町': '엔슈 모리', '白川村': '히다 시라카와',
+          '大野市': '에치젠 오노', '大和郡山市': '야마토 고리야마', '勝山市': '에치젠 가쓰야마', '勝山': '미마사카 가쓰야마', '本荘': '데와 혼조', '春野': '아키하'}
+KY_SKIP = {'다바루자카', '기치지 고개', '구시키노 해안', '후키아게하마', '가이몬다케', '시로야마', '아리아케 해안', '미야자키 해안', '에노다케'}
+
+def kj_old(t):
+    k = KJ_FIX.get(t)
+    if k is None:
+        k = t
+        if len(k) >= 3 and k[-1] in '市町村' and not k.endswith('町村'): k = k[:-1]
+    return k.translate(OLD_KJ)
+
+def jp_extra():
+    """roads_jp2.json (resolve_roads.py 결과) 과 규슈 지도의 길·도시를 전국 지도 설정에 더한다"""
+    J = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'roads_jp2.json'), encoding='utf-8'))
+    in_ky = lambda p: all(lo < 132.2 and la < 34.05 for lo, la in p)
+    roads = [r for r in D.ROADS_JP if not in_ky(r[1])] + list(D.ROADS_KY)
+    roads2 = [(r['c'], [tuple(q) for q in r['pts']]) for r in J['roads']]
+    cities = list(D.CITIES_JP)
+    def km(lo, la, lo2, la2): return math.hypot((lo - lo2) * 111.32 * math.cos(math.radians(la)), (la - la2) * 110.57)
+    def near(lo, la, r=4.0): return any(km(lo, la, c[2], c[3]) < r for c in cities)
+    names = {c[0] for c in cities}; nk = nt = 0
+    for ko, kj, lo, la, size, port, fl in D.CITIES_KY:
+        if ko in KY_SKIP or near(lo, la) or ko in names: continue
+        cities.append((ko, kj, lo, la, 1 if 'c' in fl else 0, port, 'c' if 'c' in fl else '')); names.add(ko); nk += 1
+    for t in J['towns']:
+        lo, la = t['lon'], t['lat']
+        if near(lo, la): continue
+        ko = KO_FIX.get(t['kj'], t['ko'])
+        if ko in names: print('  마을 이름 겹침, 건너뜀:', ko, t['kj']); continue
+        cities.append((ko, kj_old(t['kj']), lo, la, 1 if t['c'] else 0, 1 if t['port'] else 0, 'c' if t['c'] else '')); names.add(ko); nt += 1
+    print('  전국 지도: 길', len(roads), '+ 지방', len(roads2), '· 도시', len(D.CITIES_JP), '+ 규슈', nk, '+ 마을', nt, flush=True)
+    return roads, roads2, cities
+
 # ---------------------------------------------------------------- 설정
 TERR_JP = dict(forest_r=170, forest_e=180, hills_r=380, hills_e=420, mount_r=750, mount_e=900, impass_e=99999, impass2_e=99999, impass2_r=0, marsh_e=5)
 TERR_KY = dict(forest_r=110, forest_e=150, hills_r=230, hills_e=330, mount_r=460, mount_e=750, impass_e=99999, impass2_e=99999, impass2_r=0, marsh_e=4)
@@ -722,6 +764,7 @@ CFGS = [
 
 if __name__ == '__main__':
     out = {}
+    CFGS[0]['roads'], CFGS[0]['roads2'], CFGS[0]['cities'] = jp_extra()
     for cfg in CFGS:
         out[cfg['id']] = build(cfg)
     # 1945 규슈: 같은 지형에 철도만 더한다

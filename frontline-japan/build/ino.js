@@ -42,16 +42,14 @@
     }
     return (M._ct = out);
   }
-  // 통행 불가 산지(険)와 습지(沢): 게임 판정과 같은 칸의 테두리
+  // 습지(沢): 게임 판정과 같은 칸의 테두리
   function inoZones(M) {
     if (M._zn !== undefined) return M._zn;
     const R = M.raw, mk = rs => { if (!rs || !rs.length) return null; const p = new Path2D(); for (const a of rs) { p.moveTo(a[0] / 10, a[1] / 10); for (let k = 2; k < a.length; k += 2) p.lineTo(a[k] / 10, a[k + 1] / 10); p.closePath(); } return p; };
-    const hatch = (() => { const t = document.createElement('canvas'); t.width = t.height = 12; const g = t.getContext('2d'); g.strokeStyle = 'rgba(70,46,28,.55)'; g.lineWidth = 1.1; g.lineCap = 'square';
-      g.beginPath(); g.moveTo(-3, 15); g.lineTo(15, -3); g.moveTo(-3, 3); g.lineTo(3, -3); g.moveTo(9, 15); g.lineTo(15, 9); g.stroke(); return t; })();
     const reed = (() => { const t = document.createElement('canvas'); t.width = 22; t.height = 14; const g = t.getContext('2d'); g.strokeStyle = 'rgba(52,92,104,.7)'; g.lineWidth = 1; g.lineCap = 'round';
       const tuft = (x, y) => { g.moveTo(x - 4, y); g.lineTo(x + 4, y); g.moveTo(x, y); g.lineTo(x - 1.5, y - 3.5); g.moveTo(x, y); g.lineTo(x + 1.5, y - 3.5); g.moveTo(x, y); g.lineTo(x, y - 4); };
       g.beginPath(); tuft(6, 5); tuft(17, 12); g.stroke(); return t; })();
-    return (M._zn = { imp: mk(R.impass), marsh: mk(R.marsh), hatch, reed });
+    return (M._zn = { marsh: mk(R.marsh), reed });
   }
   function drawBaseIno() {
     const M = G.M, R = M.raw, P = TEX.pal, c = cB; c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
@@ -107,9 +105,9 @@
       });
       c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     }
-    // 5b) 습지(沢)와 통행 불가 산지(険): 같은 칸으로 판정하므로 테두리를 분명히 긋는다
+    // 5b) 습지(沢). 군세는 길로만 다니므로 통행 불가 산지(険)는 따로 긋지 않는다 (회전 전장의 절벽 판정에만 쓴다)
     const ZN = inoZones(M), W2S = () => c.setTransform(V.dpr * V.s, 0, 0, V.dpr * V.s, V.dpr * V.ox, V.dpr * V.oy), S2 = () => c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
-    for (const [path, pt, fill, edge, dash] of [[ZN.marsh, ZN.reed, 'rgba(120,160,160,.16)', 'rgba(52,92,104,.55)', [4, 3]], [ZN.imp, ZN.hatch, 'rgba(96,66,40,.20)', 'rgba(70,46,28,.85)', []]]) {
+    for (const [path, pt, fill, edge, dash] of [[ZN.marsh, ZN.reed, 'rgba(120,160,160,.16)', 'rgba(52,92,104,.55)', [4, 3]]]) {
       if (!path) continue;
       c.save(); W2S(); c.fillStyle = fill; c.fill(path, 'evenodd'); c.clip(path, 'evenodd'); S2();
       c.fillStyle = c.createPattern(pt, 'repeat'); c.translate(V.ox % 24, V.oy % 24); c.fillRect(-24, -24, V.w + 48, V.h + 48); c.restore();
