@@ -18,6 +18,24 @@ const AI = (() => {
   function mine(G, side) {
     return G.armies.filter(a => !a.dead && a.side === side && (G.player !== side || a.passive || a.waver || a.fixed || SIM.locked(G, a)));
   }
+  // 시나리오 꼬리표로 군세를 찾는다 (합쳐진 군세에 장수로 들어 있어도)
+  const tagged = (G, tag, side) => G.armies.find(b => !b.dead && b.tag === tag && (!side || b.side === side)) || G.armies.find(b => !b.dead && (!side || b.side === side) && (b.gens || []).some(g => g.tag === tag)) || null;
+  const baseStr = (G, L) => L.reduce((t, a) => t + strength(G, a), 0);
+  /* 강습에 드는 힘 (수비대의 몇 배): 실제로 붙여 본 값. 성벽 0–5단, 성벽이 무너질수록 준다 */
+  const ASK = [2.2, 3, 3.9, 4.9, 6.9, 9.5];
+  const assaultNeed = p => { const w = clamp(p.walls || 0, 0, 5), i = Math.floor(w), k = ASK[i] + ((ASK[i + 1] || ASK[i]) - ASK[i]) * (w - i); return Math.max(1.6, k * (1 - 0.5 * ((p.sg && p.sg.breach) || 0))); };
+  // 이 병력으로 에워싸면 며칠이면 떨어지는가 (강습 · 무너진 성벽 · 굶주림 가운데 가장 빠른 길)
+  function siegeDays(G, p, men, str) {
+    const D = defenders(G, p); if (!D.length) return 1;
+    const ds = Math.max(1, baseStr(G, D)), dm = Math.max(1, D.reduce((t, a) => t + menOf(a), 0)), br = (p.sg && p.sg.breach) || 0;
+    const w = clamp(p.walls || 0, 0, 5), i = Math.floor(w), k = ASK[i] + ((ASK[i + 1] || ASK[i]) - ASK[i]) * (w - i);
+    const rate = 0.025 * clamp(men / (dm + 300), 0.3, 5) / (1 + w * 0.8) * (G.sc.sgK || 1);
+    const brk = clamp((1 - str / (ds * k)) / 0.5, 0, 1), d1 = Math.max(0, brk - br) / Math.max(1e-4, rate);
+    const eat = clamp(men / (dm * 2.5 + 1500) + 0.4, 0.2, 1) * dm / Math.max(1500, p.cap || 3000), d2 = Math.max(0, p.food) / Math.max(1e-4, eat);
+    return 2 + Math.min(d1, d2);
+  }
+  // 이 군세를 따라다니는 군세들 (각본의 follow): 셈할 때 한 몸으로 본다
+  function trainOf(G, a, post) { if (!post) return []; const tg = new Set((a.gens || []).map(g => g.tag).concat(a.tag).filter(Boolean)); return G.armies.filter(b => b !== a && !b.dead && b.side === a.side && b.tag && post[b.tag] && tg.has(post[b.tag].follow) && !b.resting && b.st !== 'rout' && b.bat < 0 && hyp(b.x - a.x, b.y - a.y) < 16); }
   function placePow(G, p) { let s = 0; for (const a of defenders(G, p)) s += strength(G, a); return s * (1 + p.walls * 0.55); }
   function enemyNear(G, side, x, y, r) { let s = 0; for (const b of G.armies) if (!b.dead && b.side !== side && b.inPl < 0 && b.st !== 'rout' && !(b.truce === side) && hyp(b.x - x, b.y - y) < r) s += strength(G, b); return s; }
   function friendNear(G, side, x, y, r, skip) { let s = 0; for (const b of G.armies) if (!b.dead && b.side === side && b !== skip && b.inPl < 0 && b.st !== 'rout' && !b.passive && !b.waver && hyp(b.x - x, b.y - y) < r) s += strength(G, b); return s; }
@@ -60,7 +78,14 @@ const AI = (() => {
   /* ---------- 작전 ---------- */
   // 사람을 상대할 때는 짜인 각본보다 형세를 따른다 (G.aiAdapt 로 강제할 수 있다)
   const adapt = (G, side) => G.aiAdapt ? !!G.aiAdapt[side] : (G.player > 0 && G.player !== side && (!G.dif || G.dif.adapt));
+  // 대치: 거점도 병력도 며칠째 그대로면 문턱을 조금씩 낮춘다 (0: 갓 움직임, 1: 오래 묶임)
+  function frozen(G, side) {
+    let sg = 0; for (const p of G.places) sg = (sg * 3 + p.side) % 1000003; const k = sg + ':' + Math.floor((G.sides[1].lost + G.sides[2].lost) / 2500);
+    if (G._frK !== k) { G._frK = k; G._frT = G.t; }
+    return clamp(((G.t - G._frT) / 24 - 7) / 21, 0, 1);
+  }
   function plan(G, side) {
+    const FZ = G._fz || (G._fz = {}); FZ[side] = adapt(G, side) ? frozen(G, side) : 0;
     const sc = G.sc, S = (sc.ai && sc.ai[side] && sc.ai[side](G)) || {};
     const L = mine(G, side), AD = adapt(G, side);
     // 이미 가진 거점을 '빼앗을' 까닭은 없다
@@ -75,6 +100,13 @@ const AI = (() => {
       const b = bes.slice().sort((x, y) => strength(G, y) - strength(G, x))[0], tk = p.sg.tsuke || 0;
       goals.push({ key: 'relief' + p.id, strike: b, relief: p.id, w: (4 + p.vp * 1.5) * (p.food < 15 ? 1.6 : 1) * (1 - 0.4 * tk), p: { id: -b.id, x: b.x, y: b.y, v: b.v, side: b.side, kind: 'army', vp: 0, walls: 0 } });
     }
+    // 나흘 넘게 제자리에 묶인 목표는 열흘쯤 접어 두고 다른 길을 찾는다
+    const ST = G._stale || (G._stale = {});
+    if (AD) for (const a of L) {
+      if (!a.goal || a.st !== 'idle' || a.v !== a._sv || a.goal.key !== a._sk) { a._sv = a.v; a._sk = a.goal && a.goal.key; a._svT = G.t; continue; }
+      const p = G.PL[a.goal.key]; if (G.t - a._svT > 96 && p && p.side !== side && hyp(a.x - p.x, a.y - p.y) > 4) { ST[side + ':' + a.goal.key] = G.t + 240; a.goal = null; a._svT = G.t; }
+    }
+    for (const g of goals) if (!g.hold && G.t < (ST[side + ':' + g.key] || 0)) g.w *= 0.3;
     const free = [];
     for (const a of L) {
       if (a.bat >= 0 || a.st === 'rout' || a.fixed) { if (a.st === 'rout') a.tac = null; continue; }
@@ -82,13 +114,14 @@ const AI = (() => {
       if (a.tac) continue;
       if (SIM.locked(G, a)) { const ps = a.tag && post[a.tag]; if (!(ps && ps.lockOK)) continue; }
       let ps = (a.tag && post[a.tag]) || null;
+      if (ps && ps.follow) { const b = tagged(G, ps.follow, side); if (!b || b === a) ps = null; else if (b.inPl >= 0 && b.resting && a.mor > 60) ps = null; } // 따를 장수가 없거나 성안에서 추스르는 중이면 제 몫을 한다
       // 각본의 자리가 조용하고 가까운 다른 거점이 위태로우면 각본을 접고 구하러 간다 (release 가 정한 군세만)
       if (ps && a.rel) ps = null;
       // 성안에서 추스르는 군세는 기세가 돌아올 때까지 내보내지 않는다
-      if (ps && AD && a.inPl >= 0 && !a.passive && !a.waver && (a.mor < 45 || (a.resting && a.mor < 62) || menOf(a) < a.men0 * 0.3) && !G.places[a.inPl].sg) { a.resting = true; continue; }
+      if (ps && AD && a.inPl >= 0 && !a.passive && !a.waver && (a.mor < 45 || (a.resting && a.mor < 62)) && !G.places[a.inPl].sg) { a.resting = true; continue; }
       // 큰 적을 피해 물러나는 중: 성에 들어 하루 반은 형세를 본다 (곧바로 되돌아 나가지 않는다)
       if (AD && G.t < (a.fleeT || 0) && !a.passive && !a.waver && (a.inPl >= 0 ? !G.places[a.inPl].sg : a.st === 'march' && a.ord === 'enter')) continue;
-      if (ps && !a.passive && !a.waver && a.inPl < 0 && (a.mor < 38 || menOf(a) < a.men0 * 0.3 || (a.resting && a.mor < 60))) { rest(G, a); continue; }
+      if (ps && !a.passive && !a.waver && a.inPl < 0 && (a.mor < 38 || (menOf(a) < a.men0 * 0.3 && a.mor < 60) || (a.resting && a.mor < 60))) { rest(G, a); continue; }
       if (ps && AD && !a.passive && !a.waver && a.inPl < 0 && (ps.stay || ps.hold) && overwhelmed(G, side, a, 2.3)) { flee(G, a); continue; }
       if (ps) { a.resting = false; doPost(G, a, ps); continue; }
       a.aiHold = false;
@@ -96,27 +129,43 @@ const AI = (() => {
       // 성안 수비대: 주둔을 지시받은 군세는 그대로
       if (a.inPl >= 0 && (a.gar || G.places[a.inPl].sg)) continue;
       // 쉬어야 하는 군세
-      if (a.mor < 38 || a.food < 0.5 || menOf(a) < a.men0 * 0.3) { if (a.st !== 'march' || a.ord !== 'enter') rest(G, a); continue; }
+      if (a.mor < 38 || a.food < 0.5 || (menOf(a) < a.men0 * 0.3 && a.mor < 60)) { if (a.st !== 'march' || a.ord !== 'enter') rest(G, a); continue; }
       if (a.resting && a.mor < 62) continue;
       a.resting = false;
       // 공성 중: 강습할지 따진다
       if (a.st === 'siege' && a.siege >= 0) {
         const p = G.places[a.siege]; const bes = G.armies.filter(b => !b.dead && b.side === side && b.siege === p.id && b.bat < 0);
-        const ps2 = bes.reduce((t, b) => t + strength(G, b), 0), pd = placePow(G, p) * (1 - (p.sg ? p.sg.breach : 0) * 0.6);
-        const long = p.sg && G.t - p.sg.t0 > 24 * (S.siegeDays || 12);
+        const ps2 = baseStr(G, bes), pd = Math.max(1, baseStr(G, defenders(G, p))) * assaultNeed(p);
+        const eta = siegeDays(G, p, bes.reduce((t, b) => t + menOf(b), 0), ps2), ripe = ps2 > pd * 1.12;
         const relief = enemyNear(G, side, p.x, p.y, 25);
         if (relief > ps2 * 1.2) { free.push(a); continue; }
+        // 떨어뜨릴 가망이 없거나 먹을 것이 먼저 떨어지면 에움을 풀고 다른 일을 찾는다
+        const left = sc.days - G.t / 24, fd = Math.min(...bes.map(b => b.food));
+        if (!ripe && (eta > Math.min(left, 60) || (fd < 3 && eta > fd + 6))) { (p.noSg = p.noSg || {})[side] = G.t + 24 * 15; a.tsuke = false; a.goal = null; free.push(a); continue; }
+
         // 오래 걸릴 포위는 付城을 쌓아 굶기고, 이틀마다 사자를 보낸다 (조략)
-        if (!a.tsuke && p.walls >= 2 && ps2 < pd * (S.assaultK || 4.5)) a.tsuke = true;
+        if (!a.tsuke && p.walls >= 2 && !ripe) a.tsuke = true;
         if (p.sg && G.t >= (p.chouT || 0) && SIM.chouChance(G, a, p) > 0.12) { SIM.persuadeCastle(G, a, p); if (p.side === side) continue; }
-        if (ps2 > pd * (S.assaultK || 4.5) || (long && ps2 > pd * 2.2) || (p.sg && p.sg.breach > 0.55 && ps2 > pd * 1.6)) { if (G.rng() < 0.5) assault(G, a); }
+        if (ripe && relief < ps2 * 0.45 && bes.every(b => b.mor >= 50 && b.fat < 60) && SIM.daylight(SIM.hourOf(G) + 2)) { if (G.rng() < 0.6) assault(G, a); }
         continue;
       }
       free.push(a);
     }
-    assign(G, side, free, goals, S);
+    if (AD) leaveGuard(G, side);
+    assign(G, side, free.filter(a => !a.dead), goals, S);
     if (AD) prudence(G, side);
     tactics(G, side, S, post, AD);
+  }
+  // 빼앗은 성을 비워 두지 않는다: 떠나기 전에 부대를 갈라 수비대로 남긴다
+  function leaveGuard(G, side) {
+    for (const p of G.places) {
+      if (p.side !== side || p.kind !== 'castle' || p.vp < 4 || defenders(G, p).length) continue;
+      const a = mine(G, side).filter(a => a.bat < 0 && a.st !== 'rout' && a.inPl < 0 && !a.passive && !a.waver && !a.fixed && !SIM.locked(G, a) && hyp(a.x - p.x, a.y - p.y) < 2.6).sort((x, y) => menOf(y) - menOf(x))[0];
+      if (!a || menOf(a) < 4000 || !G.armies.some(b => fieldFoe(b, side) && hyp(b.x - p.x, b.y - p.y) < 90)) continue;
+      const n = clamp(menOf(a) * 0.12, 500, 500 + p.vp * 80), k = n / menOf(a), u = {}; for (const t in a.units) u[t] = Math.floor(a.units[t] * k);
+      const r = SIM.reorg(G, a, null, u, a.gens.slice(), []); if (!r || !r.b) continue;
+      r.b.gar = true; r.b.goal = null; r.b.tac = null; enterPlace(G, r.b, p);
+    }
   }
   // 어느 군세든: 훨씬 큰 적이 하루 거리 안에 다가오면 들에 서서 맞지 않는다. 성이 곁이면 들고, 아니면 물러난다
   function prudence(G, side) {
@@ -133,7 +182,9 @@ const AI = (() => {
     }
   }
   function flee(G, a) {
-    const p = G.places.filter(p => p.side === a.side && p.kind === 'castle' && !p.sg).sort((p, q) => hyp(p.x - a.x, p.y - a.y) - hyp(q.x - a.x, q.y - a.y))[0];
+    // 가까운 성으로 가되, 큰 군세가 작은 성에 갇혀 굶지 않게 그릇을 본다
+    const m = menOf(a), dd = p => hyp(p.x - a.x, p.y - a.y) + Math.max(0, m / Math.max(1500, p.cap || 3000) - 1.5) * 12;
+    const p = G.places.filter(p => p.side === a.side && p.kind === 'castle' && !p.sg).sort((p, q) => dd(p) - dd(q))[0];
     if (!p) return; a.aiHold = false; a.fleeT = G.t + 36; a.goal = null; a.rel = null;
     if (hyp(p.x - a.x, p.y - a.y) < 2.5) enterPlace(G, a, p); else if (a.dest !== p.v) safeGo(G, a, p.v, { ord: 'enter' }, 5);
   }
@@ -195,8 +246,8 @@ const AI = (() => {
     return s;
   }
   function tacOK(G, a) {
-    return !a.dead && a.bat < 0 && a.st !== 'rout' && a.inPl < 0 && !a.passive && !a.waver && !a.fixed && !SIM.locked(G, a)
-      && a.mor >= 50 && a.food > 0.5 && menOf(a) >= a.men0 * 0.35 && !a.resting && a.fat < 70 && G.t >= (a.tacCD || 0);
+    return !a.dead && a.bat < 0 && a.st !== 'rout' && (a.inPl < 0 || (!a.gar && !G.places[a.inPl].sg)) && !a.passive && !a.waver && !a.fixed && !SIM.locked(G, a)
+      && a.mor >= 50 && a.food > 0.5 && (menOf(a) >= a.men0 * 0.35 || a.mor >= 70) && !a.resting && a.fat < 70 && G.t >= (a.tacCD || 0);
   }
   function tacKeep(G, a) {
     const T = a.tac; if (G.t > T.until) return false;
@@ -215,7 +266,8 @@ const AI = (() => {
   function tacReach(G, a, post) {
     if (!tacOK(G, a) || a.tac) return 0;
     const ps = a.tag && post[a.tag];
-    if (ps) { if (ps.follow || ps.attack) return 0; return ps.hold ? 4 : 6; }
+    const z = (G._fz && G._fz[a.side]) || 0;
+    if (ps) { if (ps.follow || ps.attack) return a.inPl < 0 ? 5 : 0; return ps.hold ? 4 : 6 + 6 * z; }
     if (a.st === 'siege') return 5;
     return 12;
   }
@@ -265,7 +317,7 @@ const AI = (() => {
     }
   }
   function strike(G, side, C, S, AD) {
-    const K = S.strikeK || (AD && G.dif ? G.dif.K : AD ? 1.35 : 1.6), opts = [];
+    const z = (G._fz && G._fz[side]) || 0, K = (S.strikeK || (AD && G.dif ? G.dif.K : AD ? 1.35 : 1.6)) * (1 - 0.32 * z), opts = [];
     for (const T of G.armies) {
       if (!fieldFoe(T, side) || T.bat >= 0) continue;
       const cs = C.filter(c => !c.used && hyp(c.a.x - T.x, c.a.y - T.y) < c.h * 2.6 + 2); if (!cs.length) continue;
@@ -304,7 +356,9 @@ const AI = (() => {
       if (!go && SIM.daylight(SIM.hourOf(G) + 1)) {
         const w = bes.slice().sort((x, y) => strength(G, x) - strength(G, y))[0];
         let all = enemyNear(G, side, p.x, p.y, 12); for (const b of bes) if (hyp(b.x - p.x, b.y - p.y) >= 12) all += strength(G, b);
-        if (sd > Math.max(foeAround(G, side, w) * defK(G, w), all) * 1.7) { go = true; T = w; }
+        // 병량이 떨어져 가면 앉아서 굶기보다 뚫고 나간다
+        const eat = defs.reduce((t, a) => t + menOf(a), 0) / Math.max(1500, p.cap || 3000), hung = p.food / Math.max(0.05, eat) < 5 && defs.some(a => !a.gar);
+        if (sd > Math.max(foeAround(G, side, w) * defK(G, w), all) * (hung ? 0.55 : 1.7)) { go = true; T = w; }
       }
       if (!go || !T) continue;
       // 성을 비우지 않는다: 둘 이상이면 가장 약한 하나는 남긴다
@@ -322,8 +376,10 @@ const AI = (() => {
   }
   function doPost(G, a, ps) {
     if (ps.hold) { if (a.st === 'march') SIM.stop(G, a); a.aiHold = true; if (ps.enter && a.inPl < 0) { const p = SIM.nearPlace(G, a.x, a.y, 3); if (p && p.side === a.side) enterPlace(G, a, p); } return; }
-    if (ps.follow) { const b = G.armies.find(b => !b.dead && b.tag === ps.follow); if (b && hyp(a.x - b.x, a.y - b.y) > 4 && goNeed(G, a, b.v)) order(G, a, b.v, { fm: false }); return; }
-    if (ps.attack) { const b = G.armies.find(b => !b.dead && b.tag === ps.attack && b.side !== a.side); if (b) {
+    if (ps.follow) { const b = tagged(G, ps.follow, a.side);
+      if (b && b.st === 'siege' && b.siege >= 0 && hyp(a.x - b.x, a.y - b.y) < 4.5 && a.inPl < 0) { const p = G.places[b.siege]; if (hyp(a.x - p.x, a.y - p.y) < 3.6) { a.st = 'siege'; a.siege = p.id; a.ord = 'siege'; a.path = null; if (b.tsuke) a.tsuke = true; return; } } // 함께 에워싼다
+      if (b && hyp(a.x - b.x, a.y - b.y) > 4 && goNeed(G, a, b.v)) order(G, a, b.v, { fm: false }); return; }
+    if (ps.attack) { const b = tagged(G, ps.attack, 3 - a.side); if (b) {
       if (adapt(G, a.side) && hyp(a.x - b.x, a.y - b.y) < 16) { // 반나절 앞에서 함께 칠 군세를 기다린다
         const f = strength(G, a) + friendNear(G, a.side, a.x, a.y, 14, a); if (f < foeAround(G, a.side, b) * defK(G, b) * 0.95) { if (a.st === 'march') SIM.stop(G, a); a.tgtA = 0; if (a.st === 'idle' && a.ord !== 'entrench') a.ord = 'entrench'; return; }
       }
@@ -335,7 +391,7 @@ const AI = (() => {
         if (ps.enter && p.side === a.side && a.inPl < 0) enterPlace(G, a, p);
         else if (ps.stay && a.inPl < 0 && a.st === 'idle' && a.ord !== 'entrench' && (p.side === a.side || p.kind !== 'castle' || !defenders(G, p).length)) a.ord = 'entrench';
         else if (p.side !== a.side && p.kind === 'castle' && defenders(G, p).length && a.st !== 'siege') { a.st = 'siege'; a.siege = p.id; a.ord = 'siege'; }
-        else if (a.st === 'siege' && a.siege >= 0) { const q = G.places[a.siege]; const pd = placePow(G, q); const pa = G.armies.filter(b => !b.dead && b.side === a.side && b.siege === q.id).reduce((t, b) => t + strength(G, b), 0); if (pa > pd * (ps.assaultK || 4) && G.rng() < 0.35) assault(G, a); }
+        else if (a.st === 'siege' && a.siege >= 0) { const q = G.places[a.siege], pd = baseStr(G, defenders(G, q)) * assaultNeed(q), pa = baseStr(G, G.armies.filter(b => !b.dead && b.side === a.side && b.siege === q.id)); if (pa > pd * 1.12 * ((ps.assaultK || 4) / 4) && G.rng() < 0.35) assault(G, a); }
         return;
       }
       // 막 물러났는데 가야 할 자리에 더 센 적이 있으면 다시 부딪히지 않고 기다린다
@@ -369,7 +425,7 @@ const AI = (() => {
       const w = a.path[i], x = M.vx[w], y = M.vy[w]; L += hyp(x - px, y - py); px = x; py = y; if (i % 2 && i < a.path.length - 1) continue;
       let e = 0, foe = null, fd = 1e9;
       for (const b of G.armies) if (fieldFoe(b, a.side)) { const d = hyp(b.x - x, b.y - y); if (d < 6) { e += strength(G, b) * (d < 3.5 ? 1 : 0.7); if (d < fd) { fd = d; foe = b; } } }
-      if (!foe || fd > 3.5 || e * defK(G, foe) <= f * 0.95) continue;
+      if (!foe || fd > 3.5 || e * defK(G, foe) <= f * (0.95 + 0.4 * ((G._fz && G._fz[a.side]) || 0))) continue;
       SIM.stop(G, a); a.blockedT = G.t; a.blk = { id: foe.id, t: G.t }; return true;
     }
     return false;
@@ -413,13 +469,15 @@ const AI = (() => {
   /* 목표에 군세를 나눈다.
      군세마다 따로 고르지 않고, 목표마다 '이길 만한 힘이 모이는 데 걸리는 시간'을 재서 값진 것부터 채운다.
      이미 그 목표로 움직이던 군세는 가까운 것으로 쳐서 하던 일을 이어 간다. 모자란 목표에는 아무도 보내지 않는다 */
+  // 기다릴수록 조금씩 눈을 낮춘다. 포위된 아군 성을 구하는 일은 훨씬 빨리
+  const patK = g => (g.relief != null ? g.key : g.strike ? 'strike' : g.key), ease = (g, t) => (g.relief != null ? Math.max(0.62, 1 - t / (24 * 20)) : Math.max(0.7, 1 - t / (24 * 40)));
   function allot(G, side, free, goals, S, agg, massK) {
-    const reach = S.reach || 36, left = new Set(free), sa = new Map(free.map(a => [a, strength(G, a)]));
-    const pat = g => (G._pat && G._pat[side + ':' + (g.strike ? 'strike' : g.key)]) || 0;
+    const reach = S.reach || 36, left = new Set(free), sa = new Map(free.map(a => [a, strength(G, a) + baseStr(G, trainOf(G, a, S.post))]));
+    const pat = g => (G._pat && G._pat[side + ':' + patK(g)]) || 0;
     const give = (g, a) => { left.delete(a); g.own += sa.get(a); g.list.push(a); a._d = g.dm.get(a); if (!a.goal || a.goal.key !== g.key) a.goal = { key: g.key, t: G.t }; };
     for (const g of goals) {
       g.dm = new Map(); for (const a of free) g.dm.set(a, armyD(G, a, g.f));
-      g.need = g.hold ? g.threat * 1.1 - placePow(G, g.p) * 0.4 : g.foe * massK * Math.max(0.7, 1 - pat(g) / (24 * 40));
+      g.need = g.hold ? g.threat * 1.1 - placePow(G, g.p) * 0.4 : g.foe * massK * ease(g, pat(g));
     }
     for (const a of free) if (a.rel) { const g = goals.find(g => g.key === a.rel.key); if (g && isFinite(g.dm.get(a))) give(g, a); }
     // 하던 일은 이틀 안에는 웬만해선 바꾸지 않는다
@@ -461,7 +519,7 @@ const AI = (() => {
   function assign(G, side, free, goals, S) {
     free = mergeSmall(G, side, free, S.post || {});
     if (!free.length || !goals.length) return;
-    const agg = S.agg == null ? 1 : S.agg, stageH = S.stageH || 7, massK = S.massK || 1.3;
+    const agg = S.agg == null ? 1 : S.agg, stageH = S.stageH || 7, massK = (S.massK || 1.3) * (1 - 0.3 * ((G._fz && G._fz[side]) || 0));
     // 적 야전군도 목표가 된다: 가까이 모인 병력이 우세하면 직접 친다
     if (S.strike) {
       const foes = G.armies.filter(b => !b.dead && b.side !== side && b.inPl < 0 && b.st !== 'rout' && b.truce !== side && !b.passive && menOf(b) > 1500)
@@ -481,15 +539,21 @@ const AI = (() => {
       g.threat = g.p.side === side ? enemyNear(G, side, g.p.x, g.p.y, 40) : 0;
       g.own = 0; g.list = [];
       if (g.hold && g.threat < 1) g.w *= 0.25;
+      if (g.relief != null) g.foe = Math.max(0, g.foe - baseStr(G, defenders(G, G.places[g.relief])) * 0.5); // 성안에서도 나와 거든다
+      // 떨어뜨리는 데 오래 걸릴 성은 덜 탐낸다
+      if (!g.hold && !g.strike && g.p.kind === 'castle' && defenders(G, g.p).length) {
+        const L = free.filter(a => armyD(G, a, g.f) < 60), men = L.reduce((t, a) => t + menOf(a) + trainOf(G, a, S.post).reduce((x, b) => x + menOf(b), 0), 0), str = L.reduce((t, a) => t + strength(G, a) + baseStr(G, trainOf(G, a, S.post)), 0);
+        g.w *= clamp(22 / siegeDays(G, g.p, men, str), 0.2, 1) * (g.p.noSg && G.t < (g.p.noSg[side] || 0) ? 0.3 : 1);
+      }
     }
     allot(G, side, free, goals, S, agg, massK);
     if (!G._pat) G._pat = {};
     const per0 = G.dif ? G.dif.period : PERIOD;
     for (const g of goals) {
-      if (!g.list.length) { if (!g.hold && !g.strike) { const k = side + ':' + g.key; G._pat[k] = Math.min(24 * 40, (G._pat[k] || 0) + per0); } continue; }
+      if (!g.list.length) { if (!g.hold && (!g.strike || g.relief != null)) { const k = side + ':' + patK(g); G._pat[k] = Math.min(24 * 40, (G._pat[k] || 0) + per0); } continue; }
       if (g.hold) {
         // 구하러 갈 때도 흩어져 하나씩 닿지 않는다: 반나절 밖에 모여 함께 들어간다
-        let nr = 0; for (const a of g.list) if (a._d <= stageH + 2) nr += strength(G, a);
+        let nr = 0; for (const a of g.list) if (a._d <= stageH + 2) nr += strength(G, a) + baseStr(G, trainOf(G, a, S.post));
         const mass = g.threat < 1 || nr + placePow(G, g.p) * 0.5 >= Math.min(g.threat * 0.95, g.own * 0.85);
         for (const a of g.list) {
           const near = hyp(a.x - g.p.x, a.y - g.p.y) < 2.5;
@@ -507,9 +571,9 @@ const AI = (() => {
         continue;
       }
       // 집결지에 모인 병력으로만 친다
-      const pk = side + ':' + (g.strike ? 'strike' : g.key), pat = G._pat[pk] || 0;
-      const need = g.foe * massK * Math.max(0.7, 1 - pat / (24 * 40));
-      let near = 0; for (const a of g.list) if (a._d <= stageH + 2) near += strength(G, a);
+      const pk = side + ':' + patK(g), pat = G._pat[pk] || 0;
+      const need = g.foe * massK * ease(g, pat);
+      let near = 0; for (const a of g.list) if (a._d <= stageH + 2) near += strength(G, a) + baseStr(G, trainOf(G, a, S.post));
       const ready = near >= need || need < 50;
       { const per = G.dif ? G.dif.period : PERIOD; G._pat[pk] = ready ? Math.max(0, pat - per * 2) : pat + per; }
       for (const a of g.list) {
