@@ -40,7 +40,7 @@ def fl_bundle():
 
 parts = {
     '/*MAPDATA*/': mapdata,
-    '/*ENGINE*/': (SRC / 'gens.js').read_text(encoding='utf-8') + '\n' + (SRC / 'engine.js').read_text(encoding='utf-8'),
+    '/*ENGINE*/': (SRC / 'water.js').read_text(encoding='utf-8') + '\n' + (SRC / 'gens.js').read_text(encoding='utf-8') + '\n' + (SRC / 'engine.js').read_text(encoding='utf-8'),
     '/*AI*/': (SRC / 'ai.js').read_text(encoding='utf-8'),
     '/*TAC*/': fl_bundle() + '\n' + (SRC / 'fbui.js').read_text(encoding='utf-8'),
     '/*SCEN*/': scen,

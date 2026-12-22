@@ -224,12 +224,16 @@
     if (UI.supC && UI.supC.G === G && UI.supC.t === R.t && UI.supC.side === side) return UI.supC;
     const A = G.adj, M = G.M, X = R.max || SIM.SUP_DAYS, bk = [new Path2D(), new Path2D(), new Path2D()], cut = new Path2D();
     for (let u = 0; u < M.nv; u++) for (let k = A.st[u]; k < A.st[u + 1]; k++) {
-      const v = A.to[k]; if (v < u) continue;
+      const v = A.to[k]; if (v < u || A.cls[k] >= 5) continue;
       const du = R.dist[u], dv = R.dist[v];
       if (du <= X && dv <= X) { const d = Math.max(du, dv), b = d < 1.5 ? 0 : d < 3 ? 1 : 2; bk[b].moveTo(M.vx[u], M.vy[u]); bk[b].lineTo(M.vx[v], M.vy[v]); }
       else if (R.dist0[u] <= X && R.dist0[v] <= X) { cut.moveTo(M.vx[u], M.vy[u]); cut.lineTo(M.vx[v], M.vy[v]); }
     }
-    UI.supC = { G, t: R.t, side, bk, cut }; return UI.supC;
+    // 물길: 배가 닿는 수운 구간 (이웃 포구끼리만 그린다)
+    const water = new Path2D(), wn = [];
+    A.wi.forEach((i, k) => { if (i < 0 || !(A.msk[k] & side * 4)) return; const W = A.wl[i]; if (W.legs.length > 1 || A.to[k] !== W.ch.v[W.j]) return; const a = W.ch.v[W.i], b = W.ch.v[W.j]; if (!(R.dist[a] <= X && R.dist[b] <= X) || (W.ch.k === 'l' && Math.abs(W.i - W.j) > 1)) return;
+      const P = SIM.legPts(G, k); P.forEach((p, j) => (j ? water.lineTo(p[0], p[1]) : water.moveTo(p[0], p[1]))); if (!wn.some(q => q.nm === W.ch.nm && hyp(q.x - P[P.length >> 1][0], q.y - P[P.length >> 1][1]) < 120)) wn.push({ nm: W.ch.nm, x: P[P.length >> 1][0], y: P[P.length >> 1][1] }); });
+    UI.supC = { G, t: R.t, side, bk, cut, water, wn }; return UI.supC;
   }
   // 수송로: 거점에서 군세까지 실제로 병량이 지나는 길 (굵기 ∝ 하루 나르는 양)
   function supRoutesOf(side) {
@@ -272,16 +276,20 @@
     const cols = ['rgba(46,128,62,.55)', 'rgba(118,150,52,.5)', 'rgba(196,150,44,.5)'];
     for (let b = 2; b >= 0; b--) { c.strokeStyle = cols[b]; c.lineWidth = lw(4.5 - b * 0.8); c.stroke(P.bk[b]); }
     c.setLineDash([lw(7), lw(5)]); c.strokeStyle = 'rgba(178,44,32,.9)'; c.lineWidth = lw(3); c.stroke(P.cut); c.setLineDash([]);
+    c.strokeStyle = 'rgba(40,104,150,.55)'; c.lineWidth = lw(2.4); c.setLineDash([lw(3), lw(5)]); c.stroke(P.water); c.setLineDash([]);
     // 실제 수송로
-    const M = G.M, sel = selArmy();
+    const sel = selArmy();
     for (const { a, r } of supRoutesOf(side)) {
       const hot = sel && sel.id === a.id, w = 1.6 + 5.5 * Math.sqrt(Math.min(1, r.got / 40000));
-      const pth = new Path2D(); r.path.forEach((v, i) => (i ? pth.lineTo(M.vx[v], M.vy[v]) : pth.moveTo(M.vx[v], M.vy[v])));
+      for (const g of SIM.routeSegs(G, r)) {
+      const pth = new Path2D(); g.p.forEach((p, i) => (i ? pth.lineTo(p[0], p[1]) : pth.moveTo(p[0], p[1])));
       c.strokeStyle = 'rgba(246,240,222,.85)'; c.lineWidth = lw(w + 3); c.stroke(pth);
-      c.strokeStyle = r.eff >= 0.7 ? (hot ? '#1f6b30' : 'rgba(31,107,48,.9)') : r.eff >= 0.45 ? 'rgba(150,120,30,.92)' : 'rgba(170,70,30,.92)';
+      c.strokeStyle = g.w ? (hot ? '#1d5f8f' : 'rgba(29,95,143,.92)') : r.eff >= 0.7 ? (hot ? '#1f6b30' : 'rgba(31,107,48,.9)') : r.eff >= 0.45 ? 'rgba(150,120,30,.92)' : 'rgba(170,70,30,.92)';
       c.setLineDash(hot ? [] : [lw(10), lw(4)]); c.lineWidth = lw(w); c.stroke(pth); c.setLineDash([]);
+      }
     }
     c.restore();
+    if (rel > 3) { c.font = `600 11px 'IBM Plex Sans KR', sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; for (const q of P.wn) { const [x, y] = toS(q.x, q.y); if (x > -40 && y > -20 && x < V.w + 40 && y < V.h + 20) halo(c, q.nm, x, y - 9, '#24587f', 2.8); } }
     // 보급 거점: 하루 산출과 남은 몫
     const F = G.supFlow && G.supFlow[side];
     for (const p of G.places) {
@@ -338,7 +346,7 @@
     const el = $('supLg'); if (!UI.supOv || !G) { el.hidden = true; return; }
     const side = supSide(), out = G.armies.filter(a => !a.dead && a.side === side && a.inPl < 0 && a.fedY === false);
     const sg = G.places.filter(p => p.side === side && p.sg).length;
-    el.innerHTML = `<span><b>${esc(sideOf(side).nm)} 보급망</b></span><span><i style="border-color:#2e803e"></i>수송 1.5일 안</span><span><i style="border-color:#76963a"></i>3일 안</span><span><i style="border-color:#c4962c"></i>끝자락 (4.5일)</span><span><i style="border-color:#b22c20;border-top-style:dashed"></i>적에게 끊긴 길</span><span><i style="border-color:#1f6b30;border-top-width:6px"></i>수송로 (굵기 = 나르는 양)</span><span>糧 거점 · 하루 산출과 쓴 몫</span><span>보급선 밖 군세 <b>${out.length}</b>${sg ? ` · 포위된 성 <b>${sg}</b>` : ''}</span>`;
+    el.innerHTML = `<span><b>${esc(sideOf(side).nm)} 보급망</b></span><span><i style="border-color:#2e803e"></i>수송 1.5일 안</span><span><i style="border-color:#76963a"></i>3일 안</span><span><i style="border-color:#c4962c"></i>끝자락 (4.5일)</span><span><i style="border-color:#b22c20;border-top-style:dashed"></i>적에게 끊긴 길</span><span><i style="border-color:#1f6b30;border-top-width:6px"></i>수송로 (굵기 = 나르는 양)</span><span><i style="border-color:#1d5f8f;border-top-width:5px"></i>배로 나르는 구간</span><span>糧 거점 · 하루 산출과 쓴 몫</span><span>보급선 밖 군세 <b>${out.length}</b>${sg ? ` · 포위된 성 <b>${sg}</b>` : ''}</span>`;
     el.hidden = false;
   }
   function halo(c, txt, x, y, fill, w) { c.lineWidth = w || 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(246,240,222,.92)'; c.strokeText(txt, x, y); c.fillStyle = fill; c.fillText(txt, x, y); }
@@ -701,7 +709,7 @@
     const men = L => L.reduce((t, a) => t + menOf(a), 0);
     const mine = own.filter(a => cmdOK(a)), free = mine.filter(a => !SIM.trapped(G, a)), caught = mine.filter(a => SIM.trapped(G, a));
     const avoidTxt = !free.length ? `<p class="note lock">${esc(SIM.trapInfo(G, caught[0]).why)} 회전을 피할 수 없습니다. 끝까지 싸우거나, 무너지면 항복합니다.</p>`
-      : `<p class="sub2"><b>회전을 피함</b>: 진을 펼치기 전에 물러납니다. 병력 1–2%와 사기를 조금 잃고, 사흘 안에 거듭 물러나면 손실이 커집니다.${caught.length ? ` 포위된 ${caught.map(a => esc(a.ldr)).join(' · ')}은(는) 남아 싸웁니다.` : ''}</p>`;
+      : `<p class="sub2"><b>회전을 피함</b>: 진을 펼치기 전에 물러납니다. 싸우지 않으므로 죽는 병사는 거의 없습니다.${(() => { const m = free.reduce((t, a) => t + menOf(a), 0), C = free.map(a => [SIM.wdCost(G, a, B), menOf(a)]), out = C.reduce((t, [c, n]) => t + c.out * n, 0), lag = C.reduce((t, [c, n]) => t + c.lag * n, 0); return ` ${fmtMen(Math.round(m))}명 가운데 잃는 병력 약 <b>${fmtMen(Math.round(out))}</b>, 뒤처졌다 돌아오는 병력 약 ${fmtMen(Math.round(lag))}. 사기와 체력도 조금 깎입니다.`; })()}${caught.length ? ` 포위된 ${caught.map(a => esc(a.ldr)).join(' · ')}은(는) 남아 싸웁니다.` : ''}</p>`;
     UI.modalDismiss = false;
     openModal(`<div class="sub2">${fmtDT(G.t)} · ${TERR[B.terr] || ''}${B.pass ? ' · 길목' : ''}</div><h1>${esc(B.nm)}</h1>
       <p>${own.map(a => esc(a.ldr)).join(' · ')} <b>${fmtMen(men(own))}</b> 대 ${foe.map(a => esc(a.ldr)).join(' · ')} <b>${roughMen(men(foe))}</b></p>
@@ -709,7 +717,7 @@
       ${avoidTxt}
       <div class="row"><button class="btn" data-m="never">앞으로 묻지 않기</button>${free.length ? `<button class="btn warn" data-m="avoid">회전을 피함</button>` : ''}<button class="btn" data-m="auto">자동으로</button><button class="btn pri" data-m="tac">직접 지휘</button></div>`,
       m => { closeModal();
-        if (m === 'avoid') { let n = 0; for (const a of free) if (SIM.withdraw(G, a, null, true)) n++; note(n ? `${B.nm}: 회전을 피해 ${n}개 군세가 물러납니다` : '물러나지 못했습니다'); UI.leftDirty = UI.rightDirty = true; return; }
+        if (m === 'avoid') { let n = 0, out = 0, lag = 0; const stay = []; for (const a of free) if (SIM.withdraw(G, a, null, true)) { n++; if (a.wdL) { out += a.wdL.out; lag += a.wdL.lag; } } else stay.push(a.ldr); note(n ? `${B.nm}: 회전을 피해 ${n}개 군세가 물러납니다 (잃음 ${fmtMen(Math.round(out))} · 뒤처짐 ${fmtMen(Math.round(lag))})${stay.length ? ` · 길이 없어 남음: ${stay.join(' · ')}` : ''}` : '물러날 길이 없습니다. 그 자리에서 맞서야 합니다'); UI.leftDirty = UI.rightDirty = true; return; }
         if (m === 'tac') openTac(B); else if (m === 'never') { UI.tacAsk = false; UI.leftDirty = true; note('회전이 벌어져도 묻지 않습니다. 회전 정보 창에서 직접 지휘할 수 있습니다'); } });
   }
   function openTac(B) {
@@ -910,7 +918,8 @@
     rows += `<dt>하루 소요</dt><dd>${fmtMen(Math.round(men * SIM.RATION * (a.fm ? 1.4 : 1)))}석 <small class="sub2">(${fmtMen(men)}명 × 5합${a.fm ? ' × 강행군 1.4' : ''})</small></dd>`;
     if (I.kind === 'line' && I.line) {
       const T = I.line, use = men * I.use;
-      rows += `<dt style="grid-column:1/-1">수송로 (거점 → 군세)</dt><dd style="grid-column:1/-1"><table class="suptab"><tr><th>거점</th><th>길</th><th>수송</th><th>보냄→닿음</th></tr>${T.routes.map(r => `<tr${r.got > 1 ? '' : ' style="opacity:.5"'}><td>${esc(r.src.nm)}</td><td>${Math.round(r.km)}km${r.sea > 1 ? ` <small>(뱃길 ${Math.round(r.sea)})</small>` : ''}${r.bnm ? `<br><small>가장 좁은 곳 ${esc(r.bnm)}</small>` : ''}</td><td>${r.d.toFixed(1)}일<br><small>${Math.round(r.eff * 100)}% 닿음</small></td><td>${r.got > 1 ? `${fmtMen(Math.round(r.sent))}→<b>${fmtMen(Math.round(r.got))}</b>` : `<small>${(G.supFlow && G.supFlow[a.side] && (G.supFlow[a.side].left.get(r.src.id) || 0) > 50) ? '쓰지 않음' : '남은 몫 없음'}</small>`}</td></tr>`).join('')}</table></dd>`;
+      rows += `<dt style="grid-column:1/-1">수송로 (거점 → 군세)${T.ways > 1 ? ` · ${T.ways}갈래로 나눠 나름` : ''}</dt><dd style="grid-column:1/-1"><table class="suptab"><tr><th>거점</th><th>길</th><th>수송</th><th>보냄→닿음</th></tr>${T.routes.map(r => `<tr${r.got > 1 ? '' : ' style="opacity:.5"'}><td>${esc(r.src.nm)}</td><td>${Math.round(r.km)}km${r.via.length ? `<br><small style="color:#7aa9cf">${r.via.map(esc).join(' · ')} ${Math.round(r.sea + r.riv)}km</small>` : r.sea > 1 ? ` <small>(뱃길 ${Math.round(r.sea)})</small>` : ''}${r.bnm ? `<br><small>가장 좁은 곳 ${esc(r.bnm)}</small>` : ''}</td><td>${r.day.toFixed(1)}일<br><small>${Math.round(r.eff * 100)}% 닿음</small></td><td>${r.got > 1 ? `${fmtMen(Math.round(r.sent))}→<b>${fmtMen(Math.round(r.got))}</b>` : `<small>${(G.supFlow && G.supFlow[a.side] && (G.supFlow[a.side].left.get(r.src.id) || 0) > 50) ? '쓰지 않음' : '남은 몫 없음'}</small>`}</td></tr>`).join('')}</table></dd>`;
+      { const wt = T.routes.reduce((t, r) => t + (r.via.length || r.sea > 1 ? r.got : 0), 0); if (wt > 1 && T.got > 1) rows += `<dt>수운 몫</dt><dd>${Math.round(100 * wt / T.got)}% <small class="sub2">(배를 거쳐 온 병량)</small></dd>`; }
       rows += `<dt>닿는 양</dt><dd><b style="color:${I.share < 0.97 ? 'var(--warn)' : 'var(--ok)'}">${fmtMen(Math.round(T.gotUse))}</b> / ${fmtMen(Math.round(use))}명분 (먹을 몫 ${Math.round(100 * I.share)}%)${T.got - T.gotUse > 1 ? ` · 비축 +${fmtMen(Math.round(T.got - T.gotUse))}` : ''}</dd>`;
       if (I.share < 0.97) rows += `<dt>모자란 까닭</dt><dd>${esc(SIM.supWhy(G, a))}</dd>`;
       rows += `<dt>하루 병량</dt><dd>쓰는 것 −${I.use.toFixed(1)} · 수송 +${(T.got / Math.max(1, men)).toFixed(2)}${I.share < 0.999 ? ` · 현지 조달 +${(I.forage * (1 - I.share)).toFixed(2)}` : ''} = <b style="color:${I.net < 0 ? 'var(--bad)' : 'var(--ok)'}">${d1(I.net)}</b> <small class="sub2">(15일치까지)</small></dd>`;
@@ -1203,11 +1212,11 @@
       <tr><td>Tab</td><td>다음 아군 군세</td><td>Esc</td><td>선택 풀기</td></tr>
       <tr><td>Shift·Ctrl+클릭</td><td>군세 더하기·빼기</td><td>Shift+끌기</td><td>범위 안 군세 모두 고르기</td></tr>
       <tr><td>Ctrl+A</td><td>성 밖의 내 군세 모두 고르기</td><td>같은 곳 다시 클릭</td><td>겹친 깃발·성 차례로 고르기</td></tr></table>
-      <h2>회전</h2><p class="sub2">맞닥뜨린 첫 시간에는 진을 펼칩니다. 처음 두 시간은 철포와 포의 사격이, 그 뒤로는 창·검·기마의 돌격이 승패를 가릅니다. 사기가 무너진 군세는 패주하고, 상대에 기마가 많을수록 추격으로 크게 잃습니다. 패주한 군세에서는 병사들이 흩어져 달아나며(일부만 며칠에 걸쳐 돌아옵니다), 열이틀 안에 세 번 패주하면 군세가 흩어져 사라집니다. 회전 중에 다른 곳을 고르면 그쪽으로 물러나는데, 사흘 안에 거듭 물러날수록 잃는 것이 커지고 세 번째에는 무너집니다. 회전은 시간 제한 없이 한쪽이 물러나기로 하거나, 무너지거나, 항복할 때까지 이어집니다 (밤에는 칼을 거두고 이튿날 다시 붙습니다). 회전이 벌어지면 <b>회전을 피함</b>으로 진을 펼치기 전에 물러날 수 있습니다. 다만 12km 안의 적에게 사방을 에워싸였거나(150° 넘게 트인 쪽이 없음) 적을 피해 빠져나갈 길이 없으면 <b>포위됨</b>: 회전을 피하거나 물러날 수 없고, 무너지면 군세 전체가 항복합니다.</p>
+      <h2>회전</h2><p class="sub2">맞닥뜨린 첫 시간에는 진을 펼칩니다. 처음 두 시간은 철포와 포의 사격이, 그 뒤로는 창·검·기마의 돌격이 승패를 가릅니다. 사기가 무너진 군세는 패주하고, 상대에 기마가 많을수록 추격으로 크게 잃습니다. 패주한 군세에서는 병사들이 흩어져 달아나며(일부만 며칠에 걸쳐 돌아옵니다), 열이틀 안에 세 번 패주하면 군세가 흩어져 사라집니다. 회전 중에 다른 곳을 고르면 그쪽으로 물러납니다. 싸우다 물러나면 후위가 남아 싸우므로 적의 기마와 우세에 따라 4~7%를 잃고(그 일부는 뒤처졌다 돌아옴), 사흘 안에 거듭 싸우다 물러날수록 커져 세 번째에는 무너집니다. 회전은 시간 제한 없이 한쪽이 물러나기로 하거나, 무너지거나, 항복할 때까지 이어집니다 (밤에는 칼을 거두고 이튿날 다시 붙습니다). 회전이 벌어지면 <b>회전을 피함</b>으로 진을 펼치기 전에 물러날 수 있습니다. 싸우지 않았으므로 잃는 병력은 1% 안팎이고 대부분 뒤처졌다가 돌아옵니다. 거듭 피해도 군세가 무너지지 않으며, 대신 사기와 체력이 조금씩 깎입니다. 다만 12km 안의 적에게 사방을 에워싸였거나(150° 넘게 트인 쪽이 없음) 적을 피해 빠져나갈 길이 없으면 <b>포위됨</b>: 회전을 피하거나 물러날 수 없고, 무너지면 군세 전체가 항복합니다.</p>
       <h2>성과 거점</h2><p class="sub2">지키는 군세가 없는 성·마을은 아군이 곁을 지나가기만 해도 넘어옵니다. 아군이 휩쓴 땅에서 구원이 먼 작은 빈 성·마을은 스스로 귀순하기도 합니다 (도읍과 큰 성은 직접 들어가야 합니다). 수비가 있는 성은 에워싸면 성벽이 조금씩 무너지지만, 대포 없이는 몇 달이 걸립니다. 그래서 보통은 <b>付城</b>(T)을 둘러 쌓아 몰래 드는 병량을 끊고 굶기며 (付城이 높을수록 성 안 병량이 빨리 줄고, 쌓은 군세는 진지에 든 것처럼 구원군을 막습니다), <b>조략</b>(P)으로 성주에게 사자를 보냅니다. 조략의 가망은 내 장수의 지략, 성주의 의리, 성 안 병량, 무너진 성벽, 그 진영의 전의에 달렸고, 큰 군세가 든 성이나 도읍은 쉽게 내놓지 않습니다. 성을 내놓은 수비병은 무기를 들고 아군 성으로 물러갑니다 (일부는 흩어짐). 병량이 바닥나거나 성벽이 다 무너지거나 수비의 기세가 꺾이면 성문을 엽니다. 포위된 쪽은 <b>구원군(後詰)</b>을 보내 포위군을 쳐야 합니다 (AI도 병량이 줄수록 서둘러 구원하러 옵니다).</p>
       <h2>진지</h2><p class="sub2">멈춰 선 군세는 저절로 <b>목책</b>(柵)까지 두르고, <b>진지 구축</b>(E)을 명하면 <b>토루·해자</b>(壘), 끝내 <b>진성</b>(城)까지 쌓습니다 (낮으로 약 20시간, 축성 특기 1.6배, 밤에는 더딤). 진지는 방어를 최대 +50%, 적 기마 돌격을 최대 −30%, 아군 총·활의 엄호를 최대 +10% 바꾸고, 토루 이상이면 사기 손실이 20% 줄어듭니다. 맞붙어 싸우면 조금씩 허물어집니다. 군세가 떠나도 쌓은 진지는 그 자리에 남아(지도의 흙담 표시) 다시 들어가거나 적이 빼앗아 쓸 수 있고, 비워 두면 보름쯤 뒤 허물어집니다. 회전을 직접 지휘하면 진지는 전장의 목책·토루·해자로 그려지고, 그 안의 부대는 근접·사격 피해를 덜 받으며 기마는 넘어 돌격하지 못합니다.</p>
-      <h2>보급망</h2><p class="sub2">병사 한 명은 하루 쌀 5합을 먹습니다. 포위되지 않은 아군 거점마다 <b>하루에 내보낼 수 있는 병량</b>이 있습니다 (성 2~6.8만 명분 · 항구 1.5~5.5만 · 마을 0.8~3.2만 · 보루 0.3만, 석고·크기에 따라. 막 빼앗은 곳은 사흘 동안 거두지 못하고, 성 안에 든 군세가 먼저 먹습니다). 병량은 <b>수송대</b>(짐말·수레·배)가 가도를 따라 나르는데, 수송대는 하루 큰 가도 28km · 산길 15km · 고갯길 10km · 뱃길 90km를 가고, 하루 갈 때마다 실은 것의 16%를 스스로 먹고 흘립니다. 그래서 거점에서 수송 4.5일 넘게 걸리는 곳에는 병량이 닿지 않습니다. 길마다 <b>하루 통행량</b>도 있어 (큰 가도 6만 · 가도 산길 4만 · 가도 고개 2.2만 · 샛길 2.4만 · 산길 1.1만 · 고갯길 0.5만 · 나루 3만 · 뱃길 15만 명분), 같은 길과 같은 거점을 쓰는 군세들은 그 몫을 나눕니다. 군세마다 가까운 거점 다섯 곳까지 실제 수송로를 찾아 먹을 몫부터 고르게 나누고, 남으면 비축(15일치까지)을 채웁니다. 적 군세 둘레 3.5km와 적의 성·마을은 수송대가 지나가지 못합니다. 모자라는 몫은 현지 조달로 메우는데 (작은 군세·정무가 높은 장수일수록 잘 거둠, 가을걷이 뒤에 많고 봄에 적음), 병량이 바닥나면 날마다 병사가 흩어지고 사기가 꺾입니다. 장마·눈에는 수송이 느려지고 거점 산출도 줍니다.</p>
-      <p class="sub2"><b>보급망 보기</b>(U)를 켜면 수송이 닿는 길(초록 1.5일 안 · 연두 3일 안 · 노랑 끝자락), 적에게 끊긴 길(붉은 점선), 군세마다 실제 수송로(굵기 = 하루 나르는 양, 고른 군세는 실선), 거점마다 하루 산출과 이미 쓴 몫(노란 고리)이 보입니다. 군세 창의 <b>보급</b> 칸에는 수송로마다 거점·거리·뱃길·가장 좁은 길·수송 날수·닿는 비율·보낸 양과 닿은 양, 모자란 까닭이 나옵니다.</p>
+      <h2>보급망</h2><p class="sub2">병사 한 명은 하루 쌀 5합을 먹습니다. 포위되지 않은 아군 거점마다 <b>하루에 내보낼 수 있는 병량</b>이 있습니다 (성 2~6.8만 명분 · 항구 1.5~5.5만 · 마을 0.8~3.2만 · 보루 0.3만, 석고·크기에 따라. 막 빼앗은 곳은 사흘 동안 거두지 못하고, 성 안에 든 군세가 먼저 먹습니다). 병량은 <b>수송대</b>(짐말·수레·배)가 가도를 따라 나르는데, 수송대는 하루 큰 가도 28km · 산길 15km · 고갯길 10km · 뱃길 90km를 가고, 하루 갈 때마다 실은 것의 16%를 스스로 먹고 흘립니다. 그래서 거점에서 수송 4.5일 넘게 걸리는 곳에는 병량이 닿지 않습니다. 길마다 <b>하루 통행량</b>도 있어 (큰 가도 6만 · 가도 산길 4만 · 가도 고개 2.2만 · 샛길 2.4만 · 산길 1.1만 · 고갯길 0.5만 · 나루 3만 · 뱃길 15만 명분), 같은 길과 같은 거점을 쓰는 군세들은 그 몫을 나눕니다. 수송대는 <b>한 길에 다 싣지 않습니다</b>: 길이 붐빌수록 옆길과 물길로 나누어 싣고, 꽉 찬 길은 빼고 다른 길과 다른 거점을 다시 찾아 먹을 몫부터 고르게 나누고, 남으면 비축(15일치까지)을 채웁니다. <b>수운</b>: 요도가와·기소가와·도네가와 같은 강, 비와호, 이세만·세토 안바다 같은 바닷길로도 병량이 갑니다. 배는 짐바리보다 덜 먹고 덜 흘려 멀리 닿습니다. 강배는 내려갈 때 하루 40km, 거슬러 오를 때 14km를 가고, 가운데 나루 하나라도 적에게 넘어가면 그 강이 끊깁니다. 바닷배는 하루 55km를 가고 적 포구 앞은 멀리 돌아가며, 포구마다 하루에 싣고 부릴 수 있는 양이 있습니다 (항구가 가장 많음). 큰물이면 강배가 거의 멎고, 북쪽 바다는 겨울(음력 10~1월)에 몹시 더딥니다. 수운은 병량만 나르고 군세는 타지 못합니다. 적 군세 둘레 3.5km와 적의 성·마을은 수송대가 지나가지 못합니다. 모자라는 몫은 현지 조달로 메우는데 (작은 군세·정무가 높은 장수일수록 잘 거둠, 가을걷이 뒤에 많고 봄에 적음), 병량이 바닥나면 날마다 병사가 흩어지고 사기가 꺾입니다. 장마·눈에는 수송이 느려지고 거점 산출도 줍니다.</p>
+      <p class="sub2"><b>보급망 보기</b>(U)를 켜면 수송이 닿는 길(초록 1.5일 안 · 연두 3일 안 · 노랑 끝자락), 적에게 끊긴 길(붉은 점선), 군세마다 실제 수송로(초록은 뭍길, 파랑은 배, 굵기 = 하루 나르는 양, 고른 군세는 실선), 거점마다 하루 산출과 이미 쓴 몫(노란 고리)이 보입니다. 군세 창의 <b>보급</b> 칸에는 수송로마다 거점·거리·뱃길·가장 좁은 길·수송 날수·닿는 비율·보낸 양과 닿은 양, 모자란 까닭이 나옵니다.</p>
       <h2>전령과 척후</h2><p class="sub2">명령은 본진(총대장의 군세)에서 말 탄 전령이 가져갑니다. 본진에서 5km 넘게 떨어진 군세에는 거리에 따라 몇 시간 늦게 닿고 (밤·비에는 더 늦음), 깃발 위에 傳과 남은 시간이 붙습니다. 그사이 신중·침착한 장수는 크게 밀리는 적이 다가오면 스스로 물러납니다. 본진을 앞으로 옮기면 명령이 빨라집니다. 난이도 쉬움에서는 전령 없이 바로 닿습니다. 적은 아군 군세·거점의 <b>시야</b> 안에서만 보입니다. 시야는 기마가 많을수록, 지략이 높을수록 넓고 (척후 K: +14km), 밤·비에는 좁습니다. 시야에서 사라진 적은 마지막으로 본 자리에 흐린 ? 표시와 몇 시간 전 보고인지, 가던 쪽이 사흘까지 남습니다. 적의 병력은 어림수로만 보입니다.</p>
       <h2>날씨와 계절</h2><p class="sub2">날마다 날씨가 바뀝니다 (위쪽 날짜 옆). 비는 행군을 늦추고 (산길은 더) 활·총의 사격을 40% 깎습니다. 큰비가 이어지면 강물이 불어 나루를 건너는 데 하루를 기다립니다. 겨울에는 눈이 내려 높은 고개(900m 넘는 곳)가 거의 막히고 행군·수송이 더딥니다. 장마(음력 5월)에는 비가 잦습니다. 전국·열도전 시대에는 <b>농번기</b>(모내기 음력 4~5월, 거둠 9월)에 들에 나간 군세에서 날마다 병사가 마을로 빠져나가고 사기가 떨어집니다 (성 안은 덜함).</p>
       <h2>행군과 길</h2><p class="sub2">길마다 빠르기와 1km에 늘어서는 병력(짐바리·소부대 사이 간격 포함)이 다릅니다: <b>큰 가도</b>(기준 속도, 1km에 2,000명) · <b>가도 산길</b>(80%, 1,500) · <b>가도 고개</b>(62%, 1,000) · <b>샛길</b>(85%, 1,300) · <b>산길</b>(68%, 800) · <b>고갯길</b>(50%, 500). 3만 명이 큰 가도 한 줄로 가면 행렬이 15km라 꼬리가 따라오느라 하루 행정이 24km로 줄고, 6만 명이면 30km 행렬로 하루 17km밖에 못 갑니다 (최대 절반까지 느려짐). 같은 길로 앞서가는 아군이 있으면 그 행렬에 막힙니다. 그래서 큰 군세는 <b>분진</b>합니다: 여러 군세를 함께 골라 한곳으로 보내면 앞선 군세가 고른 길을 다음 군세가 되도록 피해 나란한 길로 나누어 갑니다 (마지막 길목만 함께 씀). AI도 같은 목표로 모이는 군세들을 나누어 보냅니다. 작은 군세(2,500명 이하)는 조금 더 빠르고, 오르막은 느립니다. <b>나루</b>는 배로 나눠 건너 시간당 3천 명, <b>뱃길</b>은 배를 모으고 바람을 기다린 뒤 시간당 1.2만 명이 탑니다. 걸은 만큼 <b>낙오</b>가 생깁니다 (강행군·비·눈·지침·질 낮은 병사일수록 많고, 그중 6할은 보급을 받으며 쉬면 며칠에 걸쳐 돌아옴). 지도를 확대하면 산길(갈색 점선)·고개(붉은 점선)와 고개 마루(峠)가 보이고, 군세 창의 <b>행군</b> 칸에 지금 길과 행렬 길이·실제 속도가 나옵니다.</p>

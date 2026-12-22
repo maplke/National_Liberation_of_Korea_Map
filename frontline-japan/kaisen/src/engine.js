@@ -92,18 +92,30 @@ const SIM = (() => {
   }
   // 시나리오 뱃길을 더해 인접 목록(CSR)을 만든다
   function buildAdj(G) {
-    const M = G.M, n = M.nv, E = M.edges.slice();
+    const M = G.M, n = M.nv, E = M.edges.slice(), wl = [];
     for (const L of G.sc.sea || []) {
       const [a1, b1] = M.P(L[0], L[1]), [a2, b2] = M.P(L[2], L[3]);
       const va = M.nearV(a1, b1, 40), vb = M.nearV(a2, b2, 40); if (va < 0 || vb < 0) continue;
       E.push([va, vb, 4, L[4] || 3, L[5] || 0]);
     }
+    /* 수운망 (water.js): 수송대만 쓴다 (군세는 시나리오 뱃길만 탄다). 한 물길의 포구끼리는 한 배로 바로 간다.
+       msk 4: 1편 수송, 8: 2편 수송. sc.water: { c, r } 로 편을 제한한다 (서남전쟁: 바다는 정부 함대의 것) */
+    const yr = G.sc.year || 1600, sm = G.sc.water || {};
+    ((typeof WATER !== 'undefined' && WATER[M.id]) || []).forEach((C, id) => {
+      if (yr < C.y || (C.u && yr >= C.u)) return;
+      const v = C.p.map(p => M.nearV(p[1] / 10, p[2] / 10, 1)), ch = { id, k: C.k, nm: C.nm, cap: C.cap, n: C.n, p: C.p, v }, mk = (sm[C.k] || 3) * 4;
+      const legs = C.e.map(([i, j, km, f]) => { const pts = []; for (let q = 0; q < f.length; q += 2) pts.push([f[q] / 10, f[q + 1] / 10]); return { i, j, km, pts }; });
+      const add = (i, j, L) => { if (v[i] < 0 || v[j] < 0 || v[i] === v[j]) return; const km = L.reduce((t, l) => t + l.km, 0), mid = []; for (let q = i + 1; q < j; q++) if (C.k !== 'l' && v[q] >= 0) mid.push(v[q]); wl.push({ ch, i, j, km, mid, legs: L }); E.push([v[i], v[j], C.k === 'r' ? 5 : 6, mk, 0, km, wl.length - 1]); };
+      if (C.k === 'l') for (const l of legs) add(l.i, l.j, [l]);
+      else for (let i = 0; i < legs.length; i++) { let km = 0; for (let j = i; j < legs.length; j++) { km += legs[j].km; if (j > i && km > 240) break; add(i, j + 1, legs.slice(i, j + 1)); } }
+    });
     const deg = new Int32Array(n + 1); for (const e of E) { deg[e[0] + 1]++; deg[e[1] + 1]++; }
     for (let i = 0; i < n; i++) deg[i + 1] += deg[i];
-    const m = deg[n], to = new Int32Array(m), len = new Float32Array(m), cls = new Uint8Array(m), msk = new Uint8Array(m), wait = new Float32Array(m), fill = deg.slice();
-    for (const [a, b, c, mk, w] of E) {
-      const L = hyp(M.vx[a] - M.vx[b], M.vy[a] - M.vy[b]);
-      for (const [u, v] of [[a, b], [b, a]]) { const k = fill[u]++; to[k] = v; len[k] = L; cls[k] = c; msk[k] = mk; wait[k] = w || 0; }
+    const m = deg[n], to = new Int32Array(m), len = new Float32Array(m), cls = new Uint8Array(m), msk = new Uint8Array(m), wait = new Float32Array(m), fill = deg.slice(), rev = new Int32Array(m), wi = new Int32Array(m).fill(-1), up = new Uint8Array(m);
+    for (const [a, b, c, mk, w, km, iw] of E) {
+      const L = km || hyp(M.vx[a] - M.vx[b], M.vy[a] - M.vy[b]);
+      for (const [u, v] of [[a, b], [b, a]]) { const k = fill[u]++; to[k] = v; len[k] = L; cls[k] = c; msk[k] = mk; wait[k] = w || 0; if (iw != null) wi[k] = iw; if (c === 5 && u === a) up[k] = 1; /* 하구 → 상류 */ }
+      rev[fill[a] - 1] = fill[b] - 1; rev[fill[b] - 1] = fill[a] - 1;
     }
     // 길의 지형: 0 평지, 1 산길 (350m 넘거나 3% 넘는 비탈), 2 고개 (700m 넘거나 6% 넘는 비탈)
     const ter = new Uint8Array(m);
@@ -111,7 +123,7 @@ const SIM = (() => {
       if (cls[k] > 2) continue; const v = to[k], zm = Math.max(M.ve[u], M.ve[v]), gr = Math.abs(M.ve[u] - M.ve[v]) / (len[k] * 1000 + 1e-6);
       ter[k] = zm >= 700 || (zm >= 350 && gr >= 0.06) ? 2 : zm >= 350 || gr >= 0.03 ? 1 : 0;
     }
-    G.adj = { st: deg, to, len, cls, msk, wait, ter };
+    G.adj = { st: deg, to, len, cls, msk, wait, ter, rev, wi, up, wl };
   }
   // 길의 종류 (등급 × 지형): sp 기준 행군 속도 배율, dens 길 1km에 늘어서는 병력 (짐바리·소부대 간격 포함),
   // sup 병량 수송 배율 (옛 값, 표시용), cv 수송대(짐말·수레)가 하루에 가는 거리 km, cap 하루에 지나갈 수 있는 병량 (명분)
@@ -169,20 +181,21 @@ const SIM = (() => {
   // srcs: [[v, cost0], ...]. opt: side (뱃길 권한), max (시간 상한), stop (목표 꼭짓점), block (Uint8Array, 지나갈 수 없는 꼭짓점), km (시간 대신 거리)
   function dij(G, srcs, opt = {}) {
     const n = G.M.nv, A = G.adj; const dist = opt.dist || new Float64Array(n); dist.fill(Infinity); const prev = new Int32Array(n).fill(-1);
-    const h = new Heap(), side = opt.side || 3, max = opt.max || Infinity, km = opt.km, block = opt.block;
-    const bit = side === 1 ? 1 : side === 2 ? 2 : 3;
+    const h = new Heap(), side = opt.side || 3, max = opt.max || Infinity, km = opt.km, block = opt.block, pk = opt.pk ? new Int32Array(n).fill(-1) : null; let hit = -1;
+    const bit = (side === 1 ? 1 : side === 2 ? 2 : 3) * (opt.sup ? 5 : 1); // sup: 수송대 (수운망도 쓴다)
     for (const [v, c] of srcs) if (v >= 0 && c < dist[v]) { dist[v] = c; h.push(c, v); }
     while (h.size) {
       const u = h.pop(); const du = dist[u]; if (du > max) break;
       if (u === opt.stop) break;
+      if (opt.until && opt.until(u)) { hit = u; break; }
       for (let k = A.st[u]; k < A.st[u + 1]; k++) {
         if (!(A.msk[k] & bit)) continue; const v = A.to[k];
         if (block && block[v] && v !== opt.stop) continue;
         const w = opt.cost ? opt.cost(k, u) : km ? (A.cls[k] === 4 ? A.len[k] * 0.35 + 25 : A.len[k]) : edgeH(G, k, u, opt.men);
-        const pm = opt.pen ? opt.pen.get(k) : 0, nd = du + (pm ? w * (1 + Math.min(1, pm / 40000)) : w); /* 분진: 앞선 군세가 많이 쓴 길일수록 피한다 */ if (nd < dist[v]) { dist[v] = nd; prev[v] = u; h.push(nd, v); }
+        const pm = opt.pen ? opt.pen.get(k) : 0, nd = du + (pm ? w * (1 + Math.min(1, pm / 40000)) : w); /* 분진: 앞선 군세가 많이 쓴 길일수록 피한다 */ if (nd < dist[v]) { dist[v] = nd; prev[v] = u; if (pk) pk[v] = k; h.push(nd, v); }
       }
     }
-    return { dist, prev };
+    return { dist, prev, pk, hit };
   }
   function trace(prev, v) { const p = []; while (v >= 0) { p.push(v); v = prev[v]; } return p.reverse(); }
   // 군세의 현재 자리 (변 위일 수 있다)에서 출발점 목록
@@ -192,7 +205,7 @@ const SIM = (() => {
     const f = clamp(a.prog / L, 0, 1), hh = k >= 0 ? edgeH(G, k, a.v, menOf(a)) : 1;
     return [[a.v, f * hh], [nx, (1 - f) * hh]];
   }
-  function edgeK(G, u, v) { const A = G.adj; for (let k = A.st[u]; k < A.st[u + 1]; k++) if (A.to[k] === v) return k; return -1; }
+  function edgeK(G, u, v) { const A = G.adj; for (let k = A.st[u]; k < A.st[u + 1]; k++) if (A.to[k] === v && A.cls[k] < 5) return k; return -1; }
 
   /* ---------------- 새 판 ---------------- */
   // 난이도: AI 판단의 과감함과 주기, 적 전력 배율
@@ -764,7 +777,8 @@ const SIM = (() => {
     }
   }
   // 가장 가까운 아군 거점으로 물러난다 (적이 가까운 꼭짓점은 피한다)
-  function retreatTo(G, a, pref, wide) {
+  // soft: 스스로 물러날 때. 길이 없어도 항복하지 않고 false 를 돌려준다 (그 자리에 남는다)
+  function retreatTo(G, a, pref, wide, soft) {
     // 적 둘레를 막고 가장 가까운 아군 거점으로 간다. 스스로 물러날 때(wide)는 길이 없으면
     // 막는 폭을 포위 판정과 같은 폭까지 좁혀 다시 찾는다 (그래도 없으면 그 자리에서 버틴다)
     const steps = wide ? [[4, 0], [2, 0], [2, 4]] : [[4, 0]];
@@ -778,11 +792,12 @@ const SIM = (() => {
         const sc = r.dist[p.v] - (p.kind === 'castle' ? 8 + p.walls * 2 : 0) + (en < 12 ? 60 : en < 25 ? 20 : 0);
         if (sc < bd && r.dist[p.v] > 0.5) { bd = sc; best = p; }
       }
-      if (best) { if (order(G, a, best.v, { force: true, ord: 'enter', block: blk })) return; if (last) { a.path = null; arrive(G, a); return; } continue; }
+      if (best) { if (order(G, a, best.v, { force: true, ord: 'enter', block: blk })) return true; if (last) { if (soft) return false; a.path = null; arrive(G, a); return true; } continue; }
       // 갈 성이 없으면 적에게서 먼 쪽으로
       let fv = -1, fd = -1; for (let i = 0; i < G.M.nv; i++) if (isFinite(r.dist[i]) && r.dist[i] < 30 && (last || r.dist[i] > 0.5)) { const e = nearestEnemyD(G, a.side, G.M.vx[i], G.M.vy[i]); if (e > fd) { fd = e; fv = i; } }
-      if (fv < 0) { if (last) { destroy(G, a, '퇴로가 끊겨 항복했습니다'); return; } continue; }
-      order(G, a, fv, { force: true, block: blk }); return;
+      if (soft && fd < 7) fv = -1; // 적에게서 멀어질 곳이 없으면 물러난 것이 아니다 (제자리에서 피하기만 되풀이하지 않게)
+      if (fv < 0) { if (last) { if (!soft) destroy(G, a, '퇴로가 끊겨 항복했습니다'); return false; } continue; }
+      order(G, a, fv, { force: true, block: blk }); return true;
     }
   }
   function nearestEnemyD(G, side, x, y) { let d = 1e9; for (const b of G.armies) if (!b.dead && b.side !== side && b.inPl < 0 && !(b.truce === side)) d = Math.min(d, hyp(b.x - x, b.y - y)); return d; }
@@ -823,24 +838,40 @@ const SIM = (() => {
     a._trapT = G.t; a._trap = r; return r;
   }
   const trapped = (G, a) => trapInfo(G, a).trapped;
+  /* 물러날 때 잃는 몫. 회피(진을 펼치기 전)와 싸우다 물러나는 것은 다르다.
+     회피: 싸우지 않았으니 죽는 사람은 거의 없고, 급히 걷느라 뒤처지는 병사가 조금 난다 (대부분 며칠 안에 돌아온다).
+     교전 중 퇴각: 후위가 남아 싸운다. 적의 기마와 우세, 이쪽의 지침에 따라 는다. out: 영영 잃는 몫, lag: 뒤처졌다 돌아오는 몫 */
+  function wdCost(G, a, B) {
+    const foe = B ? inBattle(G, B, 3 - a.side) : [], own = B ? inBattle(G, B, a.side) : [a];
+    let fm = 0, fc = 0, pf = 0, po = 0; for (const b of foe) { const m = menOf(b); fm += m; fc += cavFrac(G, b) * m; pf += strength(G, b); } for (const b of own) po += strength(G, b);
+    const cr = fm ? fc / fm : 0, R = clamp(pf / Math.max(1, po) - 1, 0, 2), tired = clamp((a.fat - 50) / 50, 0, 1), k = (HAS(a, '殿') ? 0.6 : 1) * (1.15 - 0.3 * GEN.lead(AB(a)));
+    // 피한 것(wdH)과 싸우다 물러난 것(wdF)은 따로 센다
+    const night = !daylight(hourOf(G)), avoid = !B || B.hrs === 0, n = ((avoid ? a.wdH : a.wdF) || []).filter(t => G.t - t < 72).length;
+    if (avoid) return { avoid, night, n, out: (0.001 + 0.008 * cr) * k, lag: (0.003 + 0.006 * tired + 0.002 * Math.min(n, 3)) * k, mor: Math.min(2 + n, 5) };
+    const f = (night ? 0.25 : 1) * (1 + 1.2 * n);
+    return { avoid, night, n, out: (0.018 + 0.05 * cr + 0.007 * R) * f * k, lag: (0.012 + 0.01 * tired) * f * k, mor: (night ? 3 : 10) + 8 * n };
+  }
   // 회전에서 물러난다 (명령)
   // wide: 플레이어가 명한 퇴각 — 막힌 길을 더 좁게 보고 빠져나갈 길을 다시 찾는다
   function withdraw(G, a, dest, wide) {
     if (a.bat < 0) return order(G, a, dest);
-    if (trapped(G, a)) { const B0 = G.battles.find(B => B.id === a.bat); if (B0 && !(a._trapN === G.t)) { a._trapN = G.t; B0.log.push({ t: G.t, msg: `${a.ldr}: ${trapInfo(G, a).why} 물러날 수 없습니다` }); } return false; }
-    const B = G.battles.find(B => B.id === a.bat); const h = hourOf(G);
-    // 진을 펼치기 전(맞닥뜨린 첫 시간)이나 밤에는 싸움을 피해 빠져나가기 쉽다
-    const night = !daylight(h), fresh = !B || B.hrs === 0;
-    a.wdH = (a.wdH || []).filter(t => G.t - t < 72); const n = a.wdH.length; a.wdH.push(G.t);
-    if (B && n >= 2) { // 사흘 안에 세 번째로 물러나면 군세가 버티지 못하고 무너진다
-      a.mor = Math.min(a.mor, 10); B.log.push({ t: G.t, msg: `${a.ldr} 거듭 물러나다 무너짐` });
-      rout(G, a, B, 1.5); return true;
+    const B = G.battles.find(B => B.id === a.bat);
+    const stuck = () => { if (B && !(a._trapN === G.t)) { a._trapN = G.t; B.log.push({ t: G.t, msg: `${a.ldr}: ${trapInfo(G, a).why} 물러날 수 없습니다` }); } return false; };
+    if (trapped(G, a)) return stuck();
+    const C = wdCost(G, a, B), keep = [a.bat, a.st, a.dis, a.path, a.prog];
+    // 길부터 찾는다: 물러날 길이 없으면 병력을 잃지 않고 그대로 남아 싸운다
+    a.bat = -1; a.st = 'idle'; a.dis = G.t + 5;
+    if (!((dest != null && dest >= 0 && order(G, a, dest, { force: true })) || retreatTo(G, a, null, wide !== false, true))) {
+      [a.bat, a.st, a.dis, a.path, a.prog] = keep; a._trapT = G.t; a._trap = { trapped: true, why: '퇴로가 적에게 끊겼습니다' }; return stuck();
     }
-    const L = menOf(a) * (night ? 0.01 : fresh ? 0.015 : 0.045) * (1 + 1.2 * n);
-    takeLoss(a, L); book(G, a, L, 'withdraw', B); if (B) { B.s[a.side].lost += L; B.log.push({ t: G.t, msg: `${a.ldr} 퇴각` }); }
-    G.sides[a.side].lost += L; a.mor = Math.max(5, a.mor - (night ? 3 : fresh ? 4 : 10) - 8 * n); a.bat = -1; a.st = 'idle'; a.dis = G.t + 5; a.wdT = G.t + 12;
-    if (B) a.avoid = { x: B.x, y: B.y, t: G.t + 72 };
-    if (dest != null && dest >= 0) order(G, a, dest, { force: true }); else retreatTo(G, a, null, !!wide);
+    { const h = C.avoid ? 'wdH' : 'wdF'; a[h] = (a[h] || []).filter(t => G.t - t < 72); a[h].push(G.t); }
+    // 사흘 안에 세 번째로 싸우다 물러나면 군세가 버티지 못하고 무너진다 (싸움을 피하기만 했다면 무너지지 않는다)
+    if (B && !C.avoid && C.n >= 2) { a.path = null; a.prog = 0; a.bat = B.id; a.st = 'battle'; a.mor = Math.min(a.mor, 10); B.log.push({ t: G.t, msg: `${a.ldr} 거듭 물러나다 무너짐` }); rout(G, a, B, 1.5); return true; }
+    const m = menOf(a), L = m * C.out, S = m * C.lag; takeLoss(a, L + S); book(G, a, L, 'withdraw', B); G.sides[a.side].lost += L + S;
+    a.strag = (a.strag || 0) + S; for (const z of [a.lossD, G.sides[a.side].lossD, B && B.s[a.side].lossD]) if (z) z.strag += S;
+    if (B) { B.s[a.side].lost += L + S; B.log.push({ t: G.t, msg: `${a.ldr} ${C.avoid ? '회전을 피함' : '퇴각'} (잃음 −${Math.round(L).toLocaleString()} · 뒤처짐 −${Math.round(S).toLocaleString()})` }); a.avoid = { x: B.x, y: B.y, t: G.t + 72 }; }
+    a.wdL = { t: G.t, out: L, lag: S }; a.mor = C.avoid ? Math.max(Math.min(a.mor, 40), a.mor - C.mor) : Math.max(5, a.mor - C.mor); a.fat = Math.min(100, a.fat + (C.avoid ? 4 : 7));
+    a.wdT = G.t + (C.avoid ? 12 + 6 * Math.min(C.n, 2) : 12); // 거듭 피한 군세는 행군 대형을 갖추어 한동안 다시 붙잡히지 않는다
     return true;
   }
   function endBattles(G) {
@@ -998,7 +1029,7 @@ const SIM = (() => {
      거점(성·항구·마을·보루)마다 하루에 내보낼 수 있는 병량이 있다 (석고·거점 크기에 비례).
      병량은 수송대(짐말·수레·배)가 길을 따라 나른다. 날수가 길수록 수송대가 먹고 흘리는 몫이 커서 닿는 양이 준다.
      길마다 하루에 지나갈 수 있는 양(cap)이 있고, 같은 길을 쓰는 군세들은 그 몫을 나눈다.
-     적 군세 둘레 3.5km와 적의 성·마을은 수송대가 지나가지 못한다. 뱃길은 빠르고 덜 줄어든다. */
+     적 군세 둘레 3.5km와 적의 성·마을은 수송대가 지나가지 못한다. 강배와 바닷배는 덜 줄어든다. */
   const SUP_OUT = { castle: [20000, 6000], port: [15000, 5000], town: [8000, 3000], fort: [3000, 0] };
   const SUP_DAYS = 4.5;   // 수송대가 닿는 한계 (줄어드는 몫으로 따진 날수)
   const SUP_LOSS = 0.16;  // 하루 수송에 줄어드는 몫
@@ -1011,15 +1042,30 @@ const SIM = (() => {
   }
   // 계절·날씨: 수송대 속도 (장마·눈은 느리다)
   function seasonSup(G) { const w = G.wx; return w ? (w.snow ? 0.6 : w.rain ? 0.8 : 1) : 1; }
-  function supCostFn(G) {
-    const A = G.adj, wf = seasonSup(G);
-    return (k) => {
-      const c = A.cls[k], L = A.len[k];
-      if (c === 4) return (L / ROADS.w.cv + 0.6 + A.wait[k] / 24) * 0.3;   // 배: 싣고 부리는 데 하루 남짓, 줄어드는 몫은 적다
-      if (c === 3) return 0.35 + L / 40;
-      const R = ROADS[(c === 2 ? 'm' : 's') + A.ter[k]];
-      return L / (R.cv * wf);
-    };
+  /* 수송 한 구간: day 걸리는 날, w 줄어드는 몫의 배율 (배는 짐바리보다 덜 먹고 덜 흘린다).
+     강배는 내려갈 때 빠르고 거슬러 오를 때는 끌고 간다. 큰물이면 강을 거의 못 쓰고, 북쪽 바다는 겨울에 거의 닫힌다 */
+  function supLeg(G, k) {
+    const A = G.adj, c = A.cls[k], L = A.len[k], w = G.wx || {}, bad = w.rain || w.snow;
+    if (c === 4) return [L / ROADS.w.cv + 0.6 + A.wait[k] / 24, 0.3];   // 배: 싣고 부리는 데 하루 남짓, 줄어드는 몫은 적다
+    if (c === 5) return [(L / (A.up[k] ? 14 : 40) + 0.4) * (w.flood ? 3 : bad ? 1.15 : 1), 0.4];
+    if (c === 6) { const m = seasonM(G), H = A.wl[A.wi[k]].ch; return [(L / 55 + 0.6) * (w.flood ? 1.8 : bad ? 1.3 : 1) * (H.n && (m >= 10 || m <= 1) ? 3 : 1), 0.4]; }
+    if (c === 3) return [0.35 + L / 40, 1];
+    return [L / (ROADS[(c === 2 ? 'm' : 's') + A.ter[k]].cv * seasonSup(G)), 1];
+  }
+  // 물길 한 구간이 막혔나: 강은 가운데 나루 하나라도 적에게 막히면 끊기고, 바다는 적 포구 앞을 멀리 돌아간다
+  function legShut(G, k, blk) { const A = G.adj, i = A.wi[k]; if (i < 0 || !blk) return 1; let n = 0; const W = A.wl[i]; for (const v of W.mid) if (blk[v]) n++; return !n ? 1 : W.ch.k === 'r' ? Infinity : 1 + 0.35 * n; }
+  function supCostFn(G, blk) { return k => { const [d, w] = supLeg(G, k); return d * w * (G.adj.wi[k] >= 0 ? legShut(G, k, blk) : 1); }; }
+  // 구간이 쓰는 그릇: 길은 그 길, 강은 강 전체, 배는 싣고 부리는 두 포구. [열쇠, 하루 통행량, 이름]
+  function supRes(G, k, cache) {
+    let r = cache && cache.get(k); if (r) return r;
+    const A = G.adj, i = A.wi[k], f = seasonSup(G);
+    if (i < 0) { const R = roadOf(G, k); r = [[k, R.cap * f, R.nm]]; }
+    else {
+      const W = A.wl[i], H = W.ch, fl = G.wx && G.wx.flood ? 0.4 : 1; r = [];
+      if (H.k === 'r') r.push([1e7 + H.id, H.cap * fl, H.nm]);
+      else for (const j of [W.i, W.j]) { const v = H.v[j], p = G.places.find(p => (p.v === v || hyp(p.x - G.M.vx[v], p.y - G.M.vy[v]) < 3)); r.push([2e7 + v, (p && p.kind === 'port' ? 90000 : p && p.vp >= 5 ? 70000 : H.k === 'l' ? 40000 : 36000) * fl * (f < 1 ? 0.8 : 1), H.p[j][0] + ' 포구']); }
+    }
+    if (cache) cache.set(k, r); return r;
   }
   // 수송대가 지나가지 못하는 꼭짓점: 적 군세 둘레, 적의 거점
   function supBlock(G, s) {
@@ -1032,12 +1078,11 @@ const SIM = (() => {
   }
   function supply(G) {
     G.supR = G.supR || {};
-    const cost = supCostFn(G);
     for (const s of [1, 2]) {
       const blk = supBlock(G, s), srcs = [], src = new Map();
       for (const p of G.places) if (p.side === s && SUP_OUT[p.kind] && !p.sg && !blk[p.v]) { srcs.push([p.v, 0]); if (!src.has(p.v) || supOut(G, p) > supOut(G, G.places[src.get(p.v)])) src.set(p.v, p.id); }
-      const r = dij(G, srcs, { side: s, block: blk, cost, max: SUP_DAYS });
-      const r0 = dij(G, srcs, { side: s, cost, max: SUP_DAYS });
+      const r = dij(G, srcs, { side: s, sup: true, block: blk, cost: supCostFn(G, blk), max: SUP_DAYS });
+      const r0 = dij(G, srcs, { side: s, sup: true, cost: supCostFn(G), max: SUP_DAYS });
       const ok = new Uint8Array(G.M.nv); for (let i = 0; i < G.M.nv; i++) if (r.dist[i] <= SUP_DAYS) ok[i] = 1;
       G.sup[s] = ok; G.supR[s] = { dist: r.dist, prev: r.prev, src, dist0: r0.dist, blk, t: G.t, max: SUP_DAYS };
     }
@@ -1048,68 +1093,86 @@ const SIM = (() => {
   function forageSeason(G) { const m = seasonM(G); return m >= 8 && m <= 10 ? 1.3 : m >= 3 && m <= 5 ? 0.75 : m === 12 || m <= 1 ? 0.8 : 1; }
   // 계절의 달 (음력). 음력표가 없으면 양력 달에서 한 달을 뺀 값으로 어림한다
   function seasonM(G) { const L = lunarOf(G.sc, G.t); if (L) return L.m; const d = dateOf(G.sc, G.t); return ((d.getUTCMonth() + 11) % 12) || 12; }
-  // 군세 자리에서 거꾸로 길을 따라가 닿는 보급 거점들 (수송로)
-  function supRoutes(G, a, cost, blk) {
-    // 군세 바로 둘레(4km)는 맞붙은 적이 있어도 뒤로 병량이 들어온다
+  // 군세 바로 둘레(4km)는 맞붙은 적이 있어도 뒤로 병량이 들어온다
+  function supOpen(G, a, blk) {
     const s = a.side, M = G.M, b2 = blk.slice(), R = 2, cx = Math.floor(a.x / 4), cy = Math.floor(a.y / 4);
     for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) { const V = M.vg.get((cx + dx) * 4096 + cy + dy); if (V) for (const i of V) if (hyp(M.vx[i] - a.x, M.vy[i] - a.y) < 4) b2[i] = 0; }
     for (const p of G.places) if (p.side && p.side !== s && p.kind !== 'pass') b2[p.v] = 1;
-    blk = b2;
-    const r = dij(G, srcOf(G, a).map(([v, c]) => [v, 0]), { side: s, block: blk, cost, max: SUP_DAYS }), L = [];
-    for (const p of G.places) {
-      if (p.side !== s || !SUP_OUT[p.kind] || p.sg || blk[p.v] || !(r.dist[p.v] <= SUP_DAYS)) continue;
-      const path = trace(r.prev, p.v).reverse(); // 거점 → 군세
-      let km = 0, bot = Infinity, bnm = '', sea = 0; const ks = [];
-      for (let i = 0; i + 1 < path.length; i++) { const k = edgeK(G, path[i], path[i + 1]); if (k < 0) continue; ks.push(k); km += G.adj.len[k]; const R = roadOf(G, k); if (R.cap < bot) { bot = R.cap; bnm = R.nm; } if (G.adj.cls[k] === 4) sea += G.adj.len[k]; }
-      L.push({ src: p, d: r.dist[p.v], eff: supEff(r.dist[p.v]), km, sea, bot: isFinite(bot) ? bot : 1e9, bnm, path, ks, sent: 0, got: 0 });
-    }
-    L.sort((x, y) => y.eff - x.eff);
-    return L.slice(0, 5);
+    return b2;
   }
-  // 날마다 보급을 나눈다: 먹을 몫 먼저, 그다음 비축 (15일치까지). 거점 산출과 길의 통행량을 함께 쓴다
+  // 다익스트라 결과를 거점 → 군세 방향의 수송로로
+  function mkRoute(G, r, pid, d, cache) {
+    const A = G.adj, path = [], ks = []; let v = G.places[pid].v; path.push(v);
+    while (r.prev[v] >= 0) { ks.push(A.rev[r.pk[v]]); v = r.prev[v]; path.push(v); }
+    let km = 0, sea = 0, riv = 0, day = 0, bot = 1e9, bnm = ''; const via = [];
+    for (const k of ks) {
+      const L = A.len[k], c = A.cls[k]; km += L; day += supLeg(G, k)[0]; if (c === 4 || c === 6) sea += L; if (c === 5) riv += L;
+      if (A.wi[k] >= 0) { const n = A.wl[A.wi[k]].ch.nm; if (!via.includes(n)) via.push(n); }
+      for (const [, cap, nm] of supRes(G, k, cache)) if (cap < bot) { bot = cap; bnm = nm; }
+    }
+    return { src: G.places[pid], d, eff: supEff(d), day, km, sea, riv, via, bot, bnm, path, ks, sent: 0, got: 0 };
+  }
+  /* 날마다 보급을 나눈다: 먹을 몫 먼저, 그다음 비축 (15일치까지). 거점 산출과 길의 통행량을 함께 쓴다.
+     한 길에 다 싣지 않는다: 길이 붐빌수록 더디게 쳐서 옆길·물길로 나누어 싣고, 꽉 찬 길은 빼고 다시 찾는다 */
   function supShare(G) {
-    const cost = supCostFn(G);
-    G.supFlow = G.supFlow || {};
+    G.supFlow = G.supFlow || {}; const A = G.adj;
     for (const s of [1, 2]) {
       const R = G.supR && G.supR[s]; if (!R) continue;
-      const left = new Map(), capL = new Map(), L = [];
-      for (const p of G.places) if (p.side === s && SUP_OUT[p.kind] && !p.sg) left.set(p.id, supOut(G, p));
+      const left = new Map(), used = new Map(), rc = new Map(), L = [], at = new Map(), base = supCostFn(G, R.blk), bc = new Float64Array(A.to.length).fill(-1), wf = seasonSup(G);
+      for (const p of G.places) if (p.side === s && SUP_OUT[p.kind] && !p.sg) { left.set(p.id, supOut(G, p)); (at.get(p.v) || at.set(p.v, []).get(p.v)).push(p.id); }
       // 성안의 군세와 성의 비축도 거점 산출에서 먹는다 (성안 1만이면 그만큼 내보낼 몫이 준다)
       for (const a of G.armies) if (!a.dead && a.side === s && a.inPl >= 0) { const p = G.places[a.inPl]; if (left.has(p.id)) left.set(p.id, Math.max(0, left.get(p.id) - menOf(a))); }
+      const cost0 = k => { const q = A.rev[k], c = bc[q]; return c >= 0 ? c : (bc[q] = base(q)); };
+      // 붐비는 만큼 비싸게, 꽉 찼으면 못 간다
+      const cost1 = k => { const c = cost0(k); if (!used.size || c === Infinity) return c; let f = 1;
+        const q = A.rev[k]; if (A.wi[q] < 0) { const u = used.get(q); if (!u) return c; const z = u / (roadOf(G, q).cap * wf); return z >= 0.995 ? Infinity : c * (1 + 0.6 * z * z); }
+        for (const [key, cap] of supRes(G, A.rev[k], rc)) { const u = used.get(key); if (!u) continue; const z = u / cap; if (z >= 0.995) return Infinity; f = Math.max(f, 1 + 0.6 * z * z); } return c * f; };
       for (const a of G.armies) {
         if (a.dead || a.side !== s) continue;
         if (a.inPl >= 0) { a.supT = null; continue; }
-        const m = Math.max(1, menOf(a)), use = a.fm ? 1.4 : 1;
-        a.supT = { routes: G.sup[s] && R.dist0[a.v] <= SUP_DAYS ? supRoutes(G, a, cost, R.blk) : [], need: m * use, ref: m * clamp(15 - (a.food - use), 0, 3), got: 0, gotUse: 0, men: m };
-        if (a.supT.routes.length) L.push(a);
+        const m = Math.max(1, menOf(a)), use = a.fm ? 1.4 : 1, T = a.supT = { routes: [], need: m * use, ref: m * clamp(15 - (a.food - use), 0, 3), got: 0, gotUse: 0, men: m };
+        if (!(G.sup[s] && R.dist0[a.v] <= SUP_DAYS)) continue;
+        T.blk = supOpen(G, a, R.blk); T.v0 = srcOf(G, a).map(([v]) => [v, 0]);
+        const r = dij(G, T.v0, { side: s, sup: true, block: T.blk, cost: cost0, max: SUP_DAYS, pk: true });
+        T.cand = [...left.keys()].filter(id => !T.blk[G.places[id].v] && r.dist[G.places[id].v] <= SUP_DAYS).sort((x, y) => r.dist[G.places[x].v] - r.dist[G.places[y].v]).slice(0, 5).map(id => mkRoute(G, r, id, r.dist[G.places[id].v], rc));
+        T.used = new Map(); if (T.cand.length) { T.routes = T.cand; L.push(a); }
       }
       const take = (a, want) => {
         const T = a.supT; let rem = want;
-        for (const rt of T.routes) {
-          if (rem <= 1) break;
-          const sl = left.get(rt.src.id) || 0; if (sl <= 1 || rt.eff <= 0.01) continue;
-          let room = Infinity; for (const k of rt.ks) { const c = capL.has(k) ? capL.get(k) : roadOf(G, k).cap * seasonSup(G); if (c < room) room = c; }
-          const send = Math.min(rem / rt.eff, sl, room); if (send <= 1) continue;
-          left.set(rt.src.id, sl - send);
-          for (const k of rt.ks) capL.set(k, (capL.has(k) ? capL.get(k) : roadOf(G, k).cap * seasonSup(G)) - send);
-          rt.sent += send; rt.got += send * rt.eff; rem -= send * rt.eff;
+        for (let it = 0; it < 9 && rem > 1 && !T.full; it++) {
+          const r = dij(G, T.v0, { side: s, sup: true, block: T.blk, cost: cost1, max: SUP_DAYS, pk: true, until: v => at.has(v) && at.get(v).some(id => left.get(id) > 1) });
+          if (r.hit < 0) { T.full = true; T.jam = T.cand.some(c => left.get(c.src.id) > 50); break; } // jam: 거점에 남은 몫이 있는데 길이 다 찼다
+          const pid = at.get(r.hit).find(id => left.get(id) > 1), rt = mkRoute(G, r, pid, r.dist[r.hit], rc); if (rt.eff <= 0.01) { T.full = true; break; }
+          const res = new Map(); for (const k of rt.ks) for (const [key, cap] of supRes(G, k, rc)) res.set(key, cap);
+          let room = Infinity; for (const [key, cap] of res) room = Math.min(room, cap - (used.get(key) || 0), Math.max(1500, cap * 0.34)); // 한 번에 길 그릇의 셋에 하나까지만 싣고 다시 견준다
+          const sl = left.get(pid), send = Math.min(rem / rt.eff, sl, room); if (!(send > 0)) { T.full = true; break; }
+          left.set(pid, sl - send < 1 ? 0 : sl - send); for (const key of res.keys()) used.set(key, (used.get(key) || 0) + send);
+          const sig = pid + ':' + rt.ks.join(), o = T.used.get(sig) || rt; if (o === rt) T.used.set(sig, rt);
+          o.sent += send; o.got += send * rt.eff; rem -= send * rt.eff;
         }
         return want - rem;
       };
       // 먹을 몫: 작은 몫부터 고르게 (세 번 돌며 나눠 준다)
-      for (let pass = 0; pass < 3; pass++) {
-        const order = L.slice().sort((x, y) => x.supT.routes[0].d - y.supT.routes[0].d);
-        for (const a of order) { const T = a.supT, want = (T.need - T.gotUse) / (3 - pass); if (want > 1) { const g = take(a, want); T.gotUse += g; T.got += g; } }
-      }
+      const order = L.slice().sort((x, y) => x.supT.cand[0].d - y.supT.cand[0].d);
+      for (let pass = 0; pass < 3; pass++) for (const a of order) { const T = a.supT, want = (T.need - T.gotUse) / (3 - pass); if (want > 1) { const g = take(a, want); T.gotUse += g; T.got += g; } }
       for (const a of L) { const T = a.supT; if (T.ref > 1) T.got += take(a, T.ref); }
       for (const a of L) {
         const T = a.supT; T.k = clamp(T.gotUse / T.need, 0, 1);
-        const best = T.routes.filter(r => r.got > 1).sort((x, y) => y.got - x.got)[0] || T.routes[0];
-        T.src = best.src; T.km = best.km; T.bot = best.bot; T.bnm = best.bnm; T.d = best.d; T.eff = best.eff;
+        const U = [...T.used.values()].filter(r => r.got > 1).sort((x, y) => y.got - x.got); for (const r of U) r.eff = r.got / r.sent;
+        T.ways = U.length; T.routes = U.concat(T.cand.filter(c => !U.some(r => r.src === c.src)).slice(0, Math.max(0, 5 - U.length)));
+        const best = T.routes[0]; T.src = best.src; T.km = best.km; T.bot = best.bot; T.bnm = best.bnm; T.d = best.d; T.eff = best.eff;
+        T.cand = T.used = T.blk = T.v0 = null;
       }
       for (const a of G.armies) if (!a.dead && a.side === s && a.inPl < 0) a.supK = a.supT && a.supT.routes.length ? a.supT.k : 0;
-      G.supFlow[s] = { left, t: G.t };
+      G.supFlow[s] = { left, used, t: G.t };
     }
+  }
+  // 수송로를 그릴 꺾은선 (물길은 실제 물길을 따라): [{ w: 물길인가, p: [[x, y], …] }]
+  function legPts(G, k) { const A = G.adj, M = G.M, W = A.wl[A.wi[k]], v = A.to[k], u = A.to[A.rev[k]], P = [[M.vx[u], M.vy[u]]]; const f = v === W.ch.v[W.j] ? W.legs.map(l => l.pts) : W.legs.slice().reverse().map(l => l.pts.slice().reverse()); for (const q of f) P.push(...q); P.push([M.vx[v], M.vy[v]]); return P; }
+  function routeSegs(G, r) {
+    const A = G.adj, M = G.M, out = []; let cur = null;
+    r.ks.forEach((k, i) => { const w = A.cls[k] >= 4, P = A.wi[k] >= 0 ? legPts(G, k) : [[M.vx[r.path[i]], M.vy[r.path[i]]], [M.vx[r.path[i + 1]], M.vy[r.path[i + 1]]]]; if (!cur || cur.w !== w) out.push(cur = { w, p: P.slice() }); else cur.p.push(...P.slice(1)); });
+    return out;
   }
   // 옛 이름: 한 꼭짓점까지 가장 가까운 거점
   function supTrace(G, s, v) {
@@ -1124,7 +1187,7 @@ const SIM = (() => {
     const F = G.supFlow && G.supFlow[a.side], dry = T.routes.filter(r => F && (F.left.get(r.src.id) || 0) < 50);
     if (T.eff < 0.5) return `${T.src.nm}에서 수송 ${T.d.toFixed(1)}일 — 오는 길에 ${Math.round(100 * (1 - T.eff))}%가 줆`;
     if (dry.length >= Math.min(2, T.routes.length)) return `${dry.map(r => r.src.nm).slice(0, 3).join('·')}의 산출을 여러 군세가 나눠 씀`;
-    return `${T.bnm}의 하루 통행량이 모자람`;
+    return T.jam ? `닿는 길 ${T.ways}갈래의 하루 통행량이 모두 참 (가장 좁은 곳 ${T.bnm})` : `${T.bnm}의 하루 통행량이 모자람`;
   }
   // 군세 하나의 보급 형편
   function supInfo(G, a) {
@@ -1274,7 +1337,7 @@ const SIM = (() => {
       const a = G.A.get(q.id); if (!a || a.dead || a.bat >= 0 || a.inPl >= 0 || a.st === 'rout' || q.self) continue;
       const per = AB(a).per; if (per !== 'cautious' && per !== 'calm') continue;
       let e = 0; for (const b of G.armies) if (fieldOK(b) && hostile(G, a, b) && hyp(b.x - a.x, b.y - a.y) < 10) e += strength(G, b);
-      if (e > strength(G, a) * (per === 'cautious' ? 1.8 : 2.6)) { retreatTo(G, a); q.self = true; say(G, `${a.ldr}: 명령을 기다리다 큰 적이 다가와 스스로 물러납니다`, { kind: 'info', side: a.side, x: a.x, y: a.y }); }
+      if (e > strength(G, a) * (per === 'cautious' ? 1.8 : 2.6)) { retreatTo(G, a, null, true, true); q.self = true; say(G, `${a.ldr}: 명령을 기다리다 큰 적이 다가와 스스로 물러납니다`, { kind: 'info', side: a.side, x: a.x, y: a.y }); }
     }
   }
 
@@ -1329,8 +1392,8 @@ const SIM = (() => {
   }
 
   return { withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
-    ROADS, roadOf, colKm, colF, roadFree, edgeSpeed, pathHours, marchInfo, congest, book, LOSS_K, chouChance, persuadeCastle, splitMarch, visR, seesXY, placeVisR, cavFrac, hqOf, msgDelay, sendOrder, pendOf, cancelPend, wxRoad, weatherDaily, farmSeason, SUP_OUT, SUP_DAYS, supOut, supEff, supWhy, seasonM, RATION, supTrace, supShare,
-    ENT, entStage, entFx, dropEnt, SUP_R, supInfo, forage, entRate, ENT_PASSIVE, workAt, trapInfo, trapped, lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
+    routeSegs, legPts, ROADS, roadOf, colKm, colF, roadFree, edgeSpeed, pathHours, marchInfo, congest, book, LOSS_K, chouChance, persuadeCastle, splitMarch, visR, seesXY, placeVisR, cavFrac, hqOf, msgDelay, sendOrder, pendOf, cancelPend, wxRoad, weatherDaily, farmSeason, SUP_OUT, SUP_DAYS, supOut, supEff, supWhy, seasonM, RATION, supTrace, supShare,
+    ENT, entStage, entFx, dropEnt, SUP_R, supInfo, forage, entRate, ENT_PASSIVE, workAt, trapInfo, trapped, lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, wdCost, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
     vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, fixRoles, setRole, genETA, canSendGen, sendGen, GEN_KMH, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
 })();
 if (typeof module !== 'undefined') module.exports = { SIM, SCEN };

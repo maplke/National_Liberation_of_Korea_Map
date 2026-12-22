@@ -874,14 +874,14 @@ const BAT = (() => {
         if (CSIM.menOf(a) < Math.max(500, (a.men0 || 0) * 0.12)) { CSIM.destroy(CG, a, '흩어졌습니다'); return; }
         CSIM.retreatTo(CG, a);
       };
-      const back = () => { a.bat = -1; a.st = 'idle'; a.dis = CG.t + 5; a.wdT = CG.t + 12; a.avoid = { x: B.x, y: B.y, t: CG.t + 72 }; (a.wdH = a.wdH || []).push(CG.t); B.log.push({ t: CG.t, msg: `${a.ldr} 퇴각` }); CSIM.retreatTo(CG, a); };
+      const back = () => { a.bat = -1; a.st = 'idle'; a.dis = CG.t + 5; a.wdT = CG.t + 12; a.avoid = { x: B.x, y: B.y, t: CG.t + 72 }; (a.wdF = a.wdF || []).push(CG.t); B.log.push({ t: CG.t, msg: `${a.ldr} 퇴각` }); CSIM.retreatTo(CG, a, null, true, true); };
       if (Bt.over && Bt.over.surr === a.side) { a.bat = -1; r.cap = true; B.log.push({ t: CG.t, msg: `${a.ldr} 항복` }); CSIM.destroy(CG, a, `포위된 채 항복했습니다 (${Math.round(CSIM.menOf(a)).toLocaleString()}명 포로)`); continue; }
       if (W && a.side !== W && CSIM.trapped(CG, a)) { a.bat = -1; r.cap = true; B.log.push({ t: CG.t, msg: `${a.ldr} 항복` }); CSIM.destroy(CG, a, `포위된 채 무너져 항복했습니다 (${Math.round(CSIM.menOf(a)).toLocaleString()}명 포로)`); continue; }
       if (W && a.side !== W) { if (r.rout > 0.45) rout(); else back(); }
       else if (W && a.side === W) a.mor = Math.min(100, a.mor + 5);
       else if (!W && r.rout > 0.6) rout();
     }
-    if (Bt.over && Bt.over.wd) for (const r of res.armies) { const a = r.a; if (!a.dead && a.side === Bt.over.wd && a.bat === B.id) { a.bat = -1; a.st = 'idle'; a.dis = CG.t + 5; a.wdT = CG.t + 4; CSIM.retreatTo(CG, a, null, true); } }
+    if (Bt.over && Bt.over.wd) for (const r of res.armies) { const a = r.a; if (!a.dead && a.side === Bt.over.wd && a.bat === B.id) { a.bat = -1; a.st = 'idle'; a.dis = CG.t + 5; a.wdT = CG.t + 12; CSIM.retreatTo(CG, a, null, true, true); } }
     return res;
   }
 

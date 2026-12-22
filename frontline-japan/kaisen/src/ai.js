@@ -58,9 +58,11 @@ const AI = (() => {
   function incoming(G, side, B) { let s = 0; for (const a of G.armies) if (!a.dead && a.side === side && a.bat < 0 && a.tac && a.tac.k === 'reinf' && a.tac.bat === B.id && hyp(a.x - B.x, a.y - B.y) < 14) s += strength(G, a) * (hyp(a.x - B.x, a.y - B.y) < 8 ? 0.8 : 0.5); return s; }
   // 물러난 군세는 한동안 다시 덤비지 않는다 (같은 적에게 거듭 부딪히지 않게)
   function wd(G, a) {
-    const T = a.tac; if (!withdraw(G, a)) return; a.tac = null; a.tacCD = G.t + 30; if (a.dead || a.st === 'rout') return;
+    const T = a.tac; if (!withdraw(G, a)) return; // 길이 없으면 남아 싸운다
+    a.tac = null; a.tacCD = G.t + 30; if (a.dead || a.st === 'rout') return;
     const c = shelter(G, a); if (c) { enterPlace(G, a, c); a.fleeT = G.t + 36; return; } /* 곁에 아군 성이 있으면 그리로 든다 */
-    if (T && T.home != null) { const p = G.places[T.home]; if (p && p.side === a.side) { a.path = null; if (hyp(p.x - a.x, p.y - a.y) < 3) enterPlace(G, a, p); else order(G, a, p.v, { force: true, ord: 'enter' }); if (p.sg || p) p.sortT = G.t + 72; } } }
+    if (T && T.home != null) { const p = G.places[T.home]; if (p && p.side === a.side) { a.path = null; if (hyp(p.x - a.x, p.y - a.y) < 3) enterPlace(G, a, p); else order(G, a, p.v, { force: true, ord: 'enter' }); if (p.sg || p) p.sortT = G.t + 72; } }
+    a.wdGo = a.st === 'march' ? G.t + 30 : 0; } // 물러나는 걸음은 하루 남짓 그대로 간다 (한 시간 만에 멈춰 도로 붙잡히지 않게)
   // 바로 곁의 아군 성 (포위되어 있어도 성문은 열어 준다)
   function shelter(G, a) { return G.places.find(p => p.side === a.side && p.kind === 'castle' && hyp(p.x - a.x, p.y - a.y) < 3) || null; }
   function battles(G, side) {
@@ -130,6 +132,7 @@ const AI = (() => {
       if (SIM.locked(G, a)) { const ps = a.tag && post[a.tag]; if (!(ps && ps.lockOK)) continue; }
       let ps = (a.tag && post[a.tag]) || null;
       if (ps && ps.follow) { const b = tagged(G, ps.follow, side); if (!b || b === a) ps = null; else if (b.inPl >= 0 && b.resting && a.mor > 60) ps = null; } // 따를 장수가 없거나 성안에서 추스르는 중이면 제 몫을 한다
+      if (a.st === 'march' && a.inPl < 0 && G.t < (a.wdGo || 0)) continue;
       // 각본의 자리가 조용하고 가까운 다른 거점이 위태로우면 각본을 접고 구하러 간다 (release 가 정한 군세만)
       if (ps && a.rel) ps = null;
       // 성안에서 추스르는 군세는 기세가 돌아올 때까지 내보내지 않는다
