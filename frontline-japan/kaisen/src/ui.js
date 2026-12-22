@@ -9,9 +9,9 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const MAPS = {};
   let G = null, TEX = null;
-  const cvB = $('cvBase'), cvT = $('cvTop'), cB = cvB.getContext('2d'), cT = cvT.getContext('2d');
+  const cvT = $('cvTop'), cT = cvT.getContext('2d');
   const V = { s: 1, ox: 0, oy: 0, w: 0, h: 0, dpr: 1, minS: 0.5 };
-  const UI = { gn: 0, gm: new Map(), gv: null, gvK: '', gsort: 'role', baseDirty: true, sel: 0, multi: new Set(), selP: -1, selB: 0, mode: null, speed: 3, paused: true, acc: 0, frac: 1, tab: 'army', hits: [], vis: null, preview: null, toasts: [], logI: 0, doneI: 0,
+  const UI = { gn: 0, gm: new Map(), gv: null, gvK: '', gsort: 'role', sel: 0, multi: new Set(), selP: -1, selB: 0, mode: null, speed: 3, paused: true, acc: 0, frac: 1, tab: 'army', hits: [], vis: null, preview: null, toasts: [], logI: 0, doneI: 0,
     leftDirty: true, rightDirty: true, rightKey: '', pDown: false, autoPause: false, tacAsk: true, tacOn: false, tacQ: [], diff: 1, modal: null, last: 0, hudT: 0, listT: 0, hover: null, bannerT: 0 };
   const toS = (x, y) => [x * V.s + V.ox, y * V.s + V.oy];
   const toW = (sx, sy) => [(sx - V.ox) / V.s, (sy - V.oy) / V.s];
@@ -38,8 +38,8 @@
   /* ---------------- 화면 크기와 시점 ---------------- */
   function resize() {
     V.dpr = Math.min(2, window.devicePixelRatio || 1); V.w = window.innerWidth; V.h = window.innerHeight;
-    for (const c of [cvB, cvT]) { c.width = Math.round(V.w * V.dpr); c.height = Math.round(V.h * V.dpr); }
-    UI.baseDirty = true; clampView();
+    for (const c of [cvT]) { c.width = Math.round(V.w * V.dpr); c.height = Math.round(V.h * V.dpr); }
+    clampView(); resetBase();
   }
   function clampView() {
     if (!G) return; const M = G.M;
@@ -48,8 +48,8 @@
     V.ox = clamp(V.ox, Math.min(V.w - mw, 0) - px, Math.max(V.w - mw, 0) + px);
     V.oy = clamp(V.oy, Math.min(V.h - mh, 0) - py, Math.max(V.h - mh, 0) + py);
   }
-  function zoomAt(sx, sy, f) { const [wx, wy] = toW(sx, sy); V.s *= f; clampView(); V.ox = sx - wx * V.s; V.oy = sy - wy * V.s; clampView(); UI.baseDirty = true; }
-  function centerOn(x, y, s) { if (s) V.s = s; clampView(); const offX = V.w > 980 ? (300 - 350) / 2 : 0; V.ox = V.w / 2 + offX - x * V.s; V.oy = V.h / 2 + 20 - y * V.s; clampView(); UI.baseDirty = true; }
+  function zoomAt(sx, sy, f) { const [wx, wy] = toW(sx, sy); V.s *= f; clampView(); V.ox = sx - wx * V.s; V.oy = sy - wy * V.s; clampView(); }
+  function centerOn(x, y, s) { if (s) V.s = s; clampView(); const offX = V.w > 980 ? (300 - 350) / 2 : 0; V.ox = V.w / 2 + offX - x * V.s; V.oy = V.h / 2 + 20 - y * V.s; clampView(); }
   const REL = () => V.s / V.minS;
   // 시나리오별 첫 시점 [경도, 위도, 배율(화면 맞춤 대비)]
   const VIEW = { hn82: [134.95, 34.95, 5], sk00: [136.62, 35.24, 12], bo68: [135.68, 34.88, 12], se77: [130.75, 32.55, 1.35] };
@@ -146,8 +146,7 @@
     UI.hits = [];
     const rel = REL(), now = performance.now();
     drawWeather(c, now);
-    drawRoadKinds(c, rel);
-    drawCities(c, rel);
+    drawGrat(c);
     drawSupply(c, rel);
     drawWorks(c, rel);
     // 행군로
@@ -225,16 +224,25 @@
     const C = UI.wxC && UI.wxC.G === G ? UI.wxC : { G, cv: document.createElement('canvas') }; C.t = G.t; C.cv.width = F.nx; C.cv.height = F.ny; C.on = [];
     const x = C.cv.getContext('2d'), im = x.createImageData(F.nx, F.ny);
     for (let j = 0; j < F.ny; j++) for (let i = 0; i < F.nx; i++) { const w = SIM.wxAt(G, (i + 0.5) * SIM.WC, (j + 0.5) * SIM.WC), k = (j * F.nx + i) * 4, a = w.snow ? 0.3 + 0.35 * w.lv : w.rain ? 0.22 + 0.4 * w.lv : w.fog > 0.2 ? 0.5 * w.fog : 0, q = w.snow ? [244, 246, 250] : w.rain ? [66, 82, 104] : [232, 230, 220]; im.data[k] = q[0]; im.data[k + 1] = q[1]; im.data[k + 2] = q[2]; im.data[k + 3] = Math.round(255 * a); if (w.rain || w.snow) C.on.push([i, j, w]); }
-    x.putImageData(im, 0, 0); return (UI.wxC = C);
+    x.putImageData(im, 0, 0); { const u = C.up || (C.up = document.createElement('canvas')); u.width = F.nx * 8; u.height = F.ny * 8; const q = u.getContext('2d'); q.imageSmoothingQuality = 'high'; q.drawImage(C.cv, 0, 0, u.width, u.height); } return (UI.wxC = C);
+  }
+  // 바탕 위에 까는 층: 캔버스를 CSS 로만 옮긴다
+  function layerCv(cv, z) { if (!cv.parentNode) { cv.style.zIndex = z; $('cvBase').appendChild(cv); } return cv; }
+  const setTf = (cv, tf) => { if (cv._tf !== tf) { cv._tf = tf; cv.style.transform = tf; } };
+  const DROP = new Map();
+  function dropCv(w) { // 빗방울 한 줄기 (미리 그려 두고 찍는다)
+    const q = Math.round(Math.cos(w.wa) * w.wind * 5), key = `${w.snow ? 's' : w.heavy ? 'h' : 'r'}${q}:${V.dpr}`; let d = DROP.get(key); if (d) return d;
+    const L = w.heavy ? 9 : 6, dx = q / 5 * L, W = w.snow ? 4 : Math.abs(dx) + 2, H = w.snow ? 4 : L + 2, cv = document.createElement('canvas'); cv.width = Math.ceil(W * V.dpr); cv.height = Math.ceil(H * V.dpr); const x = cv.getContext('2d'); x.scale(V.dpr, V.dpr);
+    if (w.snow) { x.fillStyle = 'rgba(255,255,255,.9)'; x.arc(2, 2, 1.3, 0, 6.283); x.fill(); }
+    else { x.strokeStyle = w.heavy ? 'rgba(30,48,78,.6)' : 'rgba(44,64,94,.42)'; x.lineCap = 'round'; x.moveTo(1 + Math.max(0, -dx), 1); x.lineTo(1 + Math.max(0, dx), 1 + L); x.stroke(); }
+    d = { cv, w: cv.width / V.dpr, h: cv.height / V.dpr }; DROP.set(key, d); return d;
   }
   function drawWeather(c, now) {
-    if (UI.wxOff) return; const C = wxCanvas(); if (!C) return; const z = SIM.WC * V.s, t = calm ? 0 : now / 1000;
-    c.save(); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(C.cv, V.ox, V.oy, C.cv.width * z, C.cv.height * z);
-    let n = 0; c.lineWidth = 1; c.lineCap = 'round';
-    for (const [i, j, w] of C.on) { const x0 = V.ox + i * z, y0 = V.oy + j * z; if (x0 > V.w || y0 > V.h || x0 + z < 0 || y0 + z < 0 || n > 900) continue; const m = Math.min(90, Math.ceil(z * z / (w.heavy ? 900 : 1700)));
-      if (w.snow) { c.fillStyle = 'rgba(255,255,255,.9)'; for (let k = 0; k < m; k++, n++) { const a = (k * 0.618 + i * 0.37) % 1, b = (k * 0.755 + j * 0.53 + t * 0.09) % 1; c.beginPath(); c.arc(x0 + a * z, y0 + b * z, 1.3, 0, 6.283); c.fill(); } }
-      else { c.strokeStyle = w.heavy ? 'rgba(30,48,78,.6)' : 'rgba(44,64,94,.42)'; c.beginPath(); for (let k = 0; k < m; k++, n++) { const a = (k * 0.618 + i * 0.37) % 1, b = (k * 0.755 + j * 0.53 + t * 0.9) % 1, L = w.heavy ? 9 : 6, dx = Math.cos(w.wa) * w.wind * L; c.moveTo(x0 + a * z, y0 + b * z); c.lineTo(x0 + a * z + dx, y0 + b * z + L); } c.stroke(); } }
-    c.restore();
+    const C = UI.wxOff ? null : wxCanvas(), old = UI.wxEl; if (old && (!C || old !== C.up)) { old.remove(); UI.wxEl = null; } if (!C) return;
+    const z = SIM.WC * V.s, t = calm ? 0 : now / 1000, u = layerCv(C.up, 3); UI.wxEl = u; u.style.width = u.width + 'px'; u.style.height = u.height + 'px'; setTf(u, `translate(${V.ox}px,${V.oy}px) scale(${z / 8})`);
+    let n = 0;
+    for (const [i, j, w] of C.on) { const x0 = V.ox + i * z, y0 = V.oy + j * z; if (x0 > V.w || y0 > V.h || x0 + z < 0 || y0 + z < 0 || n > 900) continue; const m = Math.min(90, Math.ceil(z * z / (w.heavy ? 900 : 1700))), d = dropCv(w), sp = w.snow ? 0.09 : 0.9;
+      for (let k = 0; k < m; k++) { const x = x0 + ((k * 0.618 + i * 0.37 + j * 0.713) % 1) * z, y = y0 + ((k * 0.755 + j * 0.53 + i * 0.291 + t * sp) % 1) * z; if (x < -12 || y < -12 || x > V.w || y > V.h) continue; n++; c.drawImage(d.cv, x, y, d.w, d.h); } }
   }
   const wxNm = w => w.nm.split(' · ')[0];
   const wxLine = (x, y) => { const L = [[0, '지금'], [12, '반나절 뒤'], [24, '하루 뒤']].map(([h, n]) => [n, SIM.wxCast(G, x, y, h)]); return L.map(([n, w], i) => `${i ? `<small class="sub2">${n}</small> ` : ''}<b>${esc(i ? wxNm(w) : w.nm)}</b>`).join(' → '); };
@@ -296,8 +304,20 @@
     for (const [x, y, z] of R.tops) { const [sx, sy] = toS(x, y); if (sx < -20 || sy < -20 || sx > V.w + 20 || sy > V.h + 20) continue; halo(c, '峠', sx, sy - 9, '#8f2a1a', 3); if (rel >= 9) { c.font = `600 9.5px 'IBM Plex Mono', monospace`; halo(c, z + 'm', sx, sy + 9, '#6b3a22', 2.5); c.font = `700 11px 'Shippori Mincho', serif`; } }
     c.restore();
   }
+  // 보급망은 시간·고른 군세·배율이 바뀔 때만 넉넉한 판에 그려 두고, 끄는 동안에는 판을 옮겨 찍는다
   function drawSupply(c, rel) {
-    if (!UI.supOv) return; const side = supSide(), P = supPaths(side); if (!P) return;
+    if (!UI.supOv) { if (UI.supP) UI.supP.cv.style.display = 'none'; return; } const now = performance.now(), key = [G.t, supSide(), UI.sel, G.supR && G.supR[supSide()] && G.supR[supSide()].t].join(), L = UI.supP || (UI.supP = { cv: document.createElement('canvas') });
+    if (L.zs !== V.s) { L.zs = V.s; L.zt = now; }
+    const v = L.v, k = v ? V.s / v.s : 0, x = v ? V.ox - v.ox * k : 0, y = v ? V.oy - v.oy * k : 0, bare = !v || x > 0 || y > 0 || x + v.w * k < V.w || y + v.h * k < V.h;
+    if (!v || L.G !== G || L.key !== key || L.vw !== V.w || L.vh !== V.h || (k === 1 ? bare : now - L.zt > 110 || k > 2 || k < 0.5)) {
+      const m = margin() * 0.7, mx = Math.round(V.w * m), my = Math.round(V.h * m), nv = { s: V.s, ox: V.ox + mx, oy: V.oy + my, w: V.w + 2 * mx, h: V.h + 2 * my }; L.v = nv; L.G = G; L.key = key; L.vw = V.w; L.vh = V.h;
+      const W = Math.round(nv.w * V.dpr), H = Math.round(nv.h * V.dpr); if (L.cv.width !== W || L.cv.height !== H) { L.cv.width = W; L.cv.height = H; }
+      const q = L.cv.getContext('2d'); q.setTransform(V.dpr, 0, 0, V.dpr, 0, 0); q.clearRect(0, 0, nv.w, nv.h); withView(nv, () => paintSupply(q, rel)); L.cv.style.width = nv.w + 'px'; L.cv.style.height = nv.h + 'px';
+    }
+    const p = L.v, kk = V.s / p.s; layerCv(L.cv, 4).style.display = 'block'; setTf(L.cv, `translate(${V.ox - p.ox * kk}px,${V.oy - p.oy * kk}px) scale(${kk})`);
+  }
+  function paintSupply(c, rel) {
+    const side = supSide(), P = supPaths(side); if (!P) return;
     c.save(); c.setTransform(V.dpr * V.s, 0, 0, V.dpr * V.s, V.dpr * V.ox, V.dpr * V.oy);
     const lw = px => px / V.s; c.lineCap = 'round'; c.lineJoin = 'round';
     const cols = ['rgba(46,128,62,.55)', 'rgba(118,150,52,.5)', 'rgba(196,150,44,.5)'];
@@ -756,10 +776,10 @@
   }
   function openTac(B, hist) {
     if (!tacOK(B)) return;
-    setPaused(true); UI.tacOn = true; $('tip').hidden = true;
+    setPaused(true); UI.tacOn = true; document.body.classList.add('tac-on'); $('tip').hidden = true;
     TACUI.open(G, B, { hist, player: G.player, cmdOK: a => cmdOK(a), col: s => col(s), nm: s => sideOf(s).nm,
       onClose: res => {
-        UI.tacOn = false; UI.baseDirty = true; resize();
+        UI.tacOn = false; document.body.classList.remove('tac-on'); resize();
         for (const a of G.armies) { a.px = a.x; a.py = a.y; }
         computeVis();
         if (res) {
@@ -793,8 +813,9 @@
       UI.frac = UI.speed >= 12 ? 1 : clamp(UI.acc, 0, 1);
     } else UI.frac = 1;
     if (G) {
-      if (UI.baseDirty) drawBaseIno();
-      drawTop();
+      baseTick(ts);
+      // 손대지 않을 때는 위층을 초당 30장쯤만 그린다
+      const mv = V.s + V.ox * 7 + V.oy * 13 !== UI.vk; UI.vk = V.s + V.ox * 7 + V.oy * 13; if (mv || UI.box || ts - (UI.topT || 0) > 30) { UI.topT = ts; drawTop(); }
       if (ts - UI.hudT > 200) { UI.hudT = ts; renderHud(); }
       if (ts - UI.listT > 450) { UI.listT = ts; if (UI.leftDirty) renderLeft(); if (UI.rightDirty) renderRight(); }
       tickToasts(ts);
@@ -1356,7 +1377,7 @@
     if (drag) {
       const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0; if (!drag.moved && hyp(dx, dy) > 5) drag.moved = true;
       if (drag.moved && drag.box) UI.box = { x0: drag.x0, y0: drag.y0, x1: e.clientX, y1: e.clientY };
-      else if (drag.moved) { V.ox = drag.ox + dx; V.oy = drag.oy + dy; clampView(); UI.baseDirty = true; }
+      else if (drag.moved) { V.ox = drag.ox + dx; V.oy = drag.oy + dy; clampView(); }
       return;
     }
     if (e.pointerType === 'mouse') {

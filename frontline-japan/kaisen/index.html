@@ -26,7 +26,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 button:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 #app { position: fixed; inset: 0; overflow: hidden; }
 canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-#cvBase { pointer-events: none; }
+#cvBase { pointer-events: none; position: fixed; inset: 0; overflow: hidden; background: #ece2c6; contain: strict; } #cvBase canvas { inset: auto; left: 0; top: 0; position: absolute; transform-origin: 0 0; will-change: transform; }
 svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 /* 상단 */
 #hud { position: absolute; left: 0; right: 0; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 8px;
@@ -193,6 +193,8 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 /* 회전 전장 (전선 사령부 엔진) */
 #tac { position: absolute; inset: 0; z-index: 60; background: #17140f; --oobw: 300px; }
 #tcv { touch-action: none; }
+#tac .tbase { transform-origin: 0 0; will-change: transform; pointer-events: none; }
+.tac-on #cvBase, .tac-on #cvTop { visibility: hidden; }
 #tTop { position: absolute; left: 0; right: 0; top: 0; z-index: 4; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px) minmax(0, 1fr); align-items: center; gap: 14px; padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 8px; background: linear-gradient(180deg, #120f0b 0%, rgba(22,18,13,.97) 100%); border-bottom: 1px solid #3a3024; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
 .tt-l { display: flex; gap: 10px; align-items: center; min-width: 0; }
 .tt-seal { flex: none; width: 38px; height: 38px; border-radius: 4px; background: #a8321f; color: #f7ead0; font-family: var(--mincho); font-weight: 800; font-size: 14px; line-height: 15px; display: grid; place-items: center; text-align: center; box-shadow: inset 0 0 0 2px #a8321f, inset 0 0 0 3px rgba(247,234,208,.6); letter-spacing: .05em; }
@@ -390,7 +392,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 </head>
 <body>
 <div id="app">
-  <canvas id="cvBase"></canvas><canvas id="cvTop"></canvas>
+  <div id="cvBase"></div><canvas id="cvTop"></canvas>
   <header id="hud">
     <div class="hl">
       <button class="ib" id="bMenu" title="시나리오 고르기" aria-label="시나리오 고르기"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
@@ -8160,7 +8162,7 @@ const TACUI = (() => {
   }
   function close() {
     if (!S) return; DG = null; $('tGhost').hidden = true; $('tPick').hidden = true;
-    cancelAnimationFrame(S.raf); const s = S; S = null; $('tac').hidden = true; $('tTip').hidden = true;
+    cancelAnimationFrame(S.raf); const s = S; if (s.base && s.base.c) s.base.c.remove(); S = null; $('tac').hidden = true; $('tTip').hidden = true;
     if (s.o.onClose) s.o.onClose(s.applied, s.Bt);
   }
 
@@ -8424,10 +8426,9 @@ const TACUI = (() => {
   function draw(now) {
     const V = S.V, c = ctx, G = S.G, M = S.M;
     c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
-    c.fillStyle = '#17140f'; c.fillRect(0, 0, V.w, V.h);
-    // 탁자 위 종이 그림자
-    c.save(); c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = 26; c.shadowOffsetY = 6; c.fillStyle = '#e8dcc0'; c.fillRect(V.ox, V.oy, M.W * V.s, M.H * V.s); c.restore();
-    c.imageSmoothingEnabled = true; c.drawImage(S.base.c, V.ox, V.oy, M.W * V.s, M.H * V.s);
+    c.clearRect(0, 0, V.w, V.h);
+    // 전장 그림은 아래 깔린 캔버스를 CSS 로 밀고 늘린다 (프레임마다 다시 칠하지 않는다)
+    { const b = S.base.c, k = M.W * V.s / b.width, tf = `translate(${V.ox}px,${V.oy}px) scale(${k})`; if (b.parentNode !== cv.parentNode) { b.className = 'tbase'; b.style.width = b.width + 'px'; b.style.height = b.height + 'px'; cv.parentNode.insertBefore(b, cv); } if (S.baseTf !== tf) { S.baseTf = tf; b.style.transform = tf; b.style.boxShadow = `0 ${6 / k}px ${26 / k}px rgba(0,0,0,.55)`; } }
     if (TAC.isNight(S.Bt)) { c.fillStyle = 'rgba(12,18,44,.38)'; c.fillRect(V.ox, V.oy, M.W * V.s, M.H * V.s); }
     // 배치 구역
     if (S.Bt.phase === 'deploy') {
@@ -9139,7 +9140,8 @@ const TACUI = (() => {
       S.acc += dt * S.speed; let n = 0;
       while (S.acc >= 1 && n < 12) { S.acc -= 1; n++; stepOnce(); if (S.Bt.over) { S.acc = 0; break; } }
     }
-    draw(now);
+    // 손대지 않고 멈춰 있을 때는 초당 30장쯤만 그린다
+    { const vk = S.V.s + S.V.ox * 7 + S.V.oy * 13, mv = vk !== S.vk || S.drag || S.box || S.draft; S.vk = vk; if (mv || now - (S.drT || 0) > (S.paused || S.Bt.phase === 'deploy' ? 30 : 15)) { S.drT = now; draw(now); } }
     if (now - S.hudT > 250) { S.hudT = now; renderClock(); renderBal(); }
     if (now - (S.stT || 0) > 1000) { S.stT = now; renderStrat(); }
     if (now - S.listT > 700) { S.listT = now; renderOob(); renderInfo(); }
@@ -9231,15 +9233,16 @@ const TACUI = (() => {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const MAPS = {};
   let G = null, TEX = null;
-  const cvB = $('cvBase'), cvT = $('cvTop'), cB = cvB.getContext('2d'), cT = cvT.getContext('2d');
+  const cvT = $('cvTop'), cT = cvT.getContext('2d');
   const V = { s: 1, ox: 0, oy: 0, w: 0, h: 0, dpr: 1, minS: 0.5 };
-  const UI = { gn: 0, gm: new Map(), gv: null, gvK: '', gsort: 'role', baseDirty: true, sel: 0, multi: new Set(), selP: -1, selB: 0, mode: null, speed: 3, paused: true, acc: 0, frac: 1, tab: 'army', hits: [], vis: null, preview: null, toasts: [], logI: 0, doneI: 0,
+  const UI = { gn: 0, gm: new Map(), gv: null, gvK: '', gsort: 'role', sel: 0, multi: new Set(), selP: -1, selB: 0, mode: null, speed: 3, paused: true, acc: 0, frac: 1, tab: 'army', hits: [], vis: null, preview: null, toasts: [], logI: 0, doneI: 0,
     leftDirty: true, rightDirty: true, rightKey: '', pDown: false, autoPause: false, tacAsk: true, tacOn: false, tacQ: [], diff: 1, modal: null, last: 0, hudT: 0, listT: 0, hover: null, bannerT: 0 };
   const toS = (x, y) => [x * V.s + V.ox, y * V.s + V.oy];
   const toW = (sx, sy) => [(sx - V.ox) / V.s, (sy - V.oy) / V.s];
   function ringPath(ctx, r) { ctx.moveTo(r[0] * V.s + V.ox, r[1] * V.s + V.oy); for (let k = 2; k < r.length; k += 2) ctx.lineTo(r[k] * V.s + V.ox, r[k + 1] * V.s + V.oy); ctx.closePath(); }
   function linePath(ctx, r) { ctx.moveTo(r[0] * V.s + V.ox, r[1] * V.s + V.oy); for (let k = 2; k < r.length; k += 2) ctx.lineTo(r[k] * V.s + V.ox, r[k + 1] * V.s + V.oy); }
 
+  /* 이노 화풍 바탕 (build/ino.js 에서 갈라져 나온 회전 사령부용): 판을 나누어 그리고 화면 둘레만 추린다 */
   /* ---------------- 이노 다다타카 「대일본연해여지전도」 화풍 ----------------
      종이(와시) 바탕, 해안을 따라 번지는 쪽빛, 녹청으로 칠한 산, 붉은 측량선(가도),
      바다의 방위반과 16방위선, 교토를 중도(中度)로 삼은 경위선, 천측점 별표, 표제 상자 */
@@ -9276,25 +9279,43 @@ const TACUI = (() => {
     const out = lv.map((v, i) => {
       const t = n > 1 ? i / (n - 1) : 0; // 낮은 산은 녹청, 높은 산은 대자(代赭)로
       const r = Math.round(118 + (128 - 118) * t), g = Math.round(142 + (100 - 142) * t), b = Math.round(86 + (62 - 86) * t);
-      return { lv: v, path: new Path2D(), fill: `rgba(${r},${g},${b},${(0.13 + 0.05 * t).toFixed(3)})` };
+      return { lv: v, rings: [], fill: `rgba(${r},${g},${b},${(0.13 + 0.05 * t).toFixed(3)})` };
     });
-    for (const a of src) {
-      const L = out[lv.indexOf(a[0])]; if (!L) continue;
-      L.path.moveTo(a[1] / 10, a[2] / 10); for (let k = 3; k < a.length; k += 2) L.path.lineTo(a[k] / 10, a[k + 1] / 10); L.path.closePath();
-    }
+    for (const a of src) { const L = out[lv.indexOf(a[0])]; if (L) L.rings.push(a.slice(1).map(v => v / 10)); }
     return (M._ct = out);
   }
   // 습지(沢): 게임 판정과 같은 칸의 테두리
   function inoZones(M) {
     if (M._zn !== undefined) return M._zn;
-    const R = M.raw, mk = rs => { if (!rs || !rs.length) return null; const p = new Path2D(); for (const a of rs) { p.moveTo(a[0] / 10, a[1] / 10); for (let k = 2; k < a.length; k += 2) p.lineTo(a[k] / 10, a[k + 1] / 10); p.closePath(); } return p; };
+    const R = M.raw, mk = rs => rs && rs.length ? rs.map(a => a.map(v => v / 10)) : null;
     const reed = (() => { const t = document.createElement('canvas'); t.width = 22; t.height = 14; const g = t.getContext('2d'); g.strokeStyle = 'rgba(52,92,104,.7)'; g.lineWidth = 1; g.lineCap = 'round';
       const tuft = (x, y) => { g.moveTo(x - 4, y); g.lineTo(x + 4, y); g.moveTo(x, y); g.lineTo(x - 1.5, y - 3.5); g.moveTo(x, y); g.lineTo(x + 1.5, y - 3.5); g.moveTo(x, y); g.lineTo(x, y - 4); };
       g.beginPath(); tuft(6, 5); tuft(17, 12); g.stroke(); return t; })();
     return (M._zn = { marsh: mk(R.marsh), reed });
   }
-  function drawBaseIno() {
-    const M = G.M, R = M.raw, P = TEX.pal, c = cB; c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+  /* 고리·선을 화면(판) 둘레만 추려 길에 잇는다.
+     - 테두리 상자가 판 밖이면 건너뛴다
+     - 이어진 세 점이 모두 판의 같은 쪽 바깥이면 가운데 점을 뺀다 (안쪽 채색은 달라지지 않는다)
+     - 0.6px 안에 붙은 점은 뺀다 */
+  const BOXES = new WeakMap();
+  function boxOf(r) { let b = BOXES.get(r); if (!b) { b = [1e9, 1e9, -1e9, -1e9]; for (let k = 0; k < r.length; k += 2) { const x = r[k], y = r[k + 1]; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; } BOXES.set(r, b); } return b; }
+  function putPath(p, r, close, pad = 60) {
+    const s = V.s, ox = V.ox, oy = V.oy, n = r.length, x0 = (-pad - ox) / s, y0 = (-pad - oy) / s, x1 = (V.w + pad - ox) / s, y1 = (V.h + pad - oy) / s, b = boxOf(r);
+    if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) return; const e = 0.6 / s;
+    const cd = (x, y) => (x < x0 ? 1 : x > x1 ? 2 : 0) | (y < y0 ? 4 : y > y1 ? 8 : 0), inside = b[0] >= x0 && b[2] <= x1 && b[1] >= y0 && b[3] <= y1;
+    let lx = r[0], ly = r[1], lc = inside ? 0 : cd(lx, ly); p.moveTo(lx * s + ox, ly * s + oy);
+    let cx = r[2], cy = r[3], cc = inside ? 0 : cd(cx, cy);
+    for (let k = 2; k < n; k += 2) {
+      const last = k + 2 >= n, nx = last ? 0 : r[k + 2], ny = last ? 0 : r[k + 3], nc = last || inside ? 0 : cd(nx, ny);
+      if (last || !((lc & cc & nc) || (cx - lx < e && lx - cx < e && cy - ly < e && ly - cy < e))) { p.lineTo(cx * s + ox, cy * s + oy); lx = cx; ly = cy; lc = cc; }
+      cx = nx; cy = ny; cc = nc;
+    }
+    if (close) p.closePath();
+  }
+  const ringsOf = (rs, close = true, pad) => { const p = new Path2D(); for (const r of rs) putPath(p, r, close, pad); return p; };
+  /* 바탕 한 판을 여러 걸음에 나누어 그린다. 걸음(yield)마다 V 는 판의 시점으로 바뀌어 있다. lite: 글씨 없는 전도(全圖) */
+  function* baseSteps(c, lite) {
+    const M = G.M, R = M.raw; c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     const pj = R.proj, D2R = Math.PI / 180;
     const LL = (lon, lat) => toS((lon - pj.lon0) * pj.kx * Math.cos(lat * D2R) - pj.x0, (pj.lat1 - lat) * R.ky);
     const k = clamp(V.s, 0.45, 3);
@@ -9308,14 +9329,10 @@ const TACUI = (() => {
       const lon = pj.lon0 + d; c.beginPath();
       for (let lat = latA; lat <= latB + 1e-6; lat += 0.25) { const [x, y] = LL(lon, lat); lat === latA ? c.moveTo(x, y) : c.lineTo(x, y); }
       c.setLineDash(d === 0 ? [] : [6, 4]); c.lineWidth = d === 0 ? 1.1 : 0.7; c.stroke();
-      // 화면 위쪽 끝에 이름을 단다
-      const latTop = pj.lat1 - (toW(0, 6)[1]) / R.ky; const [x] = LL(lon, Math.min(latB, latTop));
-      if (x > 30 && x < V.w - 30) { const nm = d === 0 ? '京都 中度' : (d < 0 ? '西' : '東') + knum(Math.abs(d)) + '度'; c.fillText(nm, x, 6); }
     }
     c.setLineDash([6, 4]); c.textAlign = 'left'; c.textBaseline = 'middle';
     for (let lat = la0; lat <= la1; lat++) {
       const [x1, y1] = LL(lo0, lat), [x2, y2] = LL(lo1, lat); c.lineWidth = 0.7; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
-      if (y1 > 24 && y1 < V.h - 10) c.fillText('北' + knum(lat) + '度', 8, y1 - 8);
     }
     c.setLineDash([]); c.restore();
     // 3) 방위반에서 뻗는 16방위선 (바다 위)
@@ -9325,58 +9342,56 @@ const TACUI = (() => {
       for (let a = 0; a < 16; a++) { const t = a * Math.PI / 8; c.strokeStyle = a % 4 === 0 ? 'rgba(170,50,35,.30)' : 'rgba(170,50,35,.16)'; c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + Math.sin(t) * L, sy - Math.cos(t) * L); c.stroke(); }
     }
     c.restore();
+    yield; const land = ringsOf(M.land_, true, 60 + 26 * k);
     // 4) 해안을 따라 번지는 쪽빛
     c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
-    for (const [w, a] of [[26, 0.07], [15, 0.10], [7, 0.15], [3, 0.2]]) { c.strokeStyle = `rgba(70,118,140,${a})`; c.lineWidth = w * k; c.beginPath(); for (const r of M.land_) ringPath(c, r); c.stroke(); }
-    c.restore();
+    for (const [w, a] of [[26, 0.07], [15, 0.10], [7, 0.15], [3, 0.2]]) { c.strokeStyle = `rgba(70,118,140,${a})`; c.lineWidth = w * k; c.stroke(land); }
+    c.restore(); yield;
     // 5) 땅
-    c.save(); c.beginPath(); for (const r of M.land_) ringPath(c, r); c.clip();
+    c.save(); c.clip(land);
     c.fillStyle = pat; c.save(); c.translate(V.ox % 256, V.oy % 256); c.fillRect(-256, -256, V.w + 512, V.h + 512); c.restore();
     c.globalAlpha = 0.5; c.imageSmoothingEnabled = true; c.drawImage(TEX.terr, V.ox, V.oy, M.gw * M.cs * V.s, M.gh * M.cs * V.s); c.globalAlpha = 1;
-    // 이웃 나라 땅: 측량하지 않은 곳이라 비워 둔다
-    if (M.neutral_.length) { c.fillStyle = 'rgba(236,228,206,.92)'; c.beginPath(); for (const r of M.neutral_) ringPath(c, r); c.fill(); }
     // 산: 등고선. 높이마다 닫힌 고리를 겹쳐 칠해(층별 채색) 높을수록 짙고, 고리마다 먹선을 긋는다
     const CT = inoContours(M);
     if (CT) {
-      c.setTransform(V.dpr * V.s, 0, 0, V.dpr * V.s, V.dpr * V.ox, V.dpr * V.oy);
-      CT.forEach((L, i) => { c.fillStyle = L.fill; c.fill(L.path, 'evenodd'); });
+      yield; const LP = []; for (const L of CT) { const p = ringsOf(L.rings); LP.push(p); c.fillStyle = L.fill; c.fill(p, 'evenodd'); yield; }
       c.lineJoin = 'round';
-      CT.forEach((L, i) => {
-        const idx = i % 2 === 1; c.strokeStyle = idx ? 'rgba(98,70,40,.62)' : 'rgba(112,86,52,.42)';
-        c.lineWidth = (idx ? 1.0 : 0.6) * clamp(Math.sqrt(V.s), 0.8, 1.5) / V.s; c.stroke(L.path);
-      });
-      c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+      for (let i = 0; i < CT.length; i++) { const idx = i % 2 === 1; c.strokeStyle = idx ? 'rgba(98,70,40,.62)' : 'rgba(112,86,52,.42)'; c.lineWidth = (idx ? 1.0 : 0.6) * clamp(Math.sqrt(V.s), 0.8, 1.5); c.stroke(LP[i]); yield; }
     }
     // 5b) 습지(沢). 군세는 길로만 다니므로 통행 불가 산지(険)는 따로 긋지 않는다 (회전 전장의 절벽 판정에만 쓴다)
-    const ZN = inoZones(M), W2S = () => c.setTransform(V.dpr * V.s, 0, 0, V.dpr * V.s, V.dpr * V.ox, V.dpr * V.oy), S2 = () => c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
-    for (const [path, pt, fill, edge, dash] of [[ZN.marsh, ZN.reed, 'rgba(120,160,160,.16)', 'rgba(52,92,104,.55)', [4, 3]]]) {
-      if (!path) continue;
-      c.save(); W2S(); c.fillStyle = fill; c.fill(path, 'evenodd'); c.clip(path, 'evenodd'); S2();
-      c.fillStyle = c.createPattern(pt, 'repeat'); c.translate(V.ox % 24, V.oy % 24); c.fillRect(-24, -24, V.w + 48, V.h + 48); c.restore();
-      c.save(); W2S(); c.strokeStyle = edge; c.lineWidth = 1.3 / V.s; c.setLineDash(dash.map(v => v / V.s)); c.stroke(path); c.restore();
+    const ZN = inoZones(M);
+    if (ZN.marsh) {
+      const p = ringsOf(ZN.marsh); c.save(); c.fillStyle = 'rgba(120,160,160,.16)'; c.fill(p, 'evenodd'); c.clip(p, 'evenodd');
+      c.fillStyle = c.createPattern(ZN.reed, 'repeat'); c.translate(V.ox % 24, V.oy % 24); c.fillRect(-24, -24, V.w + 48, V.h + 48); c.restore(); yield;
+      c.save(); c.strokeStyle = 'rgba(52,92,104,.55)'; c.lineWidth = 1.3; c.setLineDash([4, 3]); c.stroke(p); c.restore(); yield;
     }
+    // 이웃 나라 땅: 측량하지 않은 곳이라 비워 둔다
+    if (M.neutral_.length) { c.fillStyle = 'rgba(236,228,206,.92)'; c.beginPath(); for (const r of M.neutral_) putPath(c, r, true); c.fill(); }
     c.restore();
     // 6) 호수·해안선
-    c.fillStyle = 'rgba(150,182,190,.75)'; c.beginPath(); for (const r of M.lakes_) ringPath(c, r); c.fill();
-    c.strokeStyle = 'rgba(52,60,58,.75)'; c.lineWidth = 0.8; c.beginPath(); for (const r of M.lakes_) ringPath(c, r); c.stroke();
-    c.strokeStyle = 'rgba(45,40,32,.85)'; c.lineWidth = clamp(0.9 * k, 0.8, 1.6); c.beginPath(); for (const r of M.land_) ringPath(c, r); c.stroke();
-    c.strokeStyle = 'rgba(90,85,70,.45)'; c.setLineDash([3, 3]); c.lineWidth = 0.8; c.beginPath(); for (const r of M.neutral_) ringPath(c, r); c.stroke(); c.setLineDash([]);
+    c.fillStyle = 'rgba(150,182,190,.75)'; c.beginPath(); for (const r of M.lakes_) putPath(c, r, true); c.fill();
+    c.strokeStyle = 'rgba(52,60,58,.75)'; c.lineWidth = 0.8; c.beginPath(); for (const r of M.lakes_) putPath(c, r, true); c.stroke();
+    c.strokeStyle = 'rgba(45,40,32,.85)'; c.lineWidth = clamp(0.9 * k, 0.8, 1.6); c.stroke(land);
+    c.strokeStyle = 'rgba(90,85,70,.45)'; c.setLineDash([3, 3]); c.lineWidth = 0.8; c.beginPath(); for (const r of M.neutral_) putPath(c, r, true); c.stroke(); c.setLineDash([]);
+    yield;
     // 7) 강: 쪽빛 두 줄
     c.lineCap = 'round'; c.lineJoin = 'round';
     for (const cls of [1, 2]) {
       if (cls === 1 && V.s < 0.6 && M.cs > 5) continue;
-      c.strokeStyle = 'rgba(88,130,150,.85)'; c.lineWidth = (cls === 2 ? 2.2 : 1.1) * clamp(V.s, 0.7, 1.8); c.beginPath(); for (const r of M.rivers_) if (r.c === cls) linePath(c, r.p); c.stroke();
-      if (cls === 2 && V.s > 1.1) { c.strokeStyle = 'rgba(215,228,226,.85)'; c.lineWidth = 0.9 * clamp(V.s, 0.7, 1.8); c.beginPath(); for (const r of M.rivers_) if (r.c === 2) linePath(c, r.p); c.stroke(); }
+      c.strokeStyle = 'rgba(88,130,150,.85)'; c.lineWidth = (cls === 2 ? 2.2 : 1.1) * clamp(V.s, 0.7, 1.8); c.beginPath(); for (const r of M.rivers_) if (r.c === cls) putPath(c, r.p, false); c.stroke();
+      if (cls === 2 && V.s > 1.1) { c.strokeStyle = 'rgba(215,228,226,.85)'; c.lineWidth = 0.9 * clamp(V.s, 0.7, 1.8); c.beginPath(); for (const r of M.rivers_) if (r.c === 2) putPath(c, r.p, false); c.stroke(); }
     }
+    yield;
     // 8) 측량선 = 가도 (주홍)
-    if (V.s > 0.4) { c.strokeStyle = 'rgba(190,58,40,.75)'; c.lineWidth = 0.9 * clamp(V.s, 0.8, 1.6); c.beginPath(); for (const r of M.roads_) if (r.c === 1) linePath(c, r.p); c.stroke(); }
-    c.strokeStyle = 'rgba(184,42,28,.92)'; c.lineWidth = 1.5 * clamp(V.s, 0.7, 1.7); c.beginPath(); for (const r of M.roads_) if (r.c === 2) linePath(c, r.p); c.stroke();
-    c.setLineDash([5, 4]); c.strokeStyle = 'rgba(184,42,28,.8)'; c.lineWidth = 1.2 * clamp(V.s, 0.7, 1.7); c.beginPath(); for (const r of M.roads_) if (r.c === 3) linePath(c, r.p); c.stroke(); c.setLineDash([]);
+    if (V.s > 0.4) { c.strokeStyle = 'rgba(190,58,40,.75)'; c.lineWidth = 0.9 * clamp(V.s, 0.8, 1.6); c.beginPath(); for (const r of M.roads_) if (r.c === 1) putPath(c, r.p, false); c.stroke(); }
+    c.strokeStyle = 'rgba(184,42,28,.92)'; c.lineWidth = 1.5 * clamp(V.s, 0.7, 1.7); c.beginPath(); for (const r of M.roads_) if (r.c === 2) putPath(c, r.p, false); c.stroke();
+    c.setLineDash([5, 4]); c.strokeStyle = 'rgba(184,42,28,.8)'; c.lineWidth = 1.2 * clamp(V.s, 0.7, 1.7); c.beginPath(); for (const r of M.roads_) if (r.c === 3) putPath(c, r.p, false); c.stroke(); c.setLineDash([]);
+    yield;
     // 9) 철도 (1945)
     if (M.rails_.length) {
       const rw = clamp(V.s * 1.6, 1.4, 3.2);
-      c.strokeStyle = '#2b2b28'; c.lineWidth = rw; c.beginPath(); for (const r of M.rails_) linePath(c, r); c.stroke();
-      if (V.s > 0.7) { c.strokeStyle = '#f2efe4'; c.lineWidth = rw * 0.45; c.setLineDash([rw * 2.2, rw * 2.2]); c.beginPath(); for (const r of M.rails_) linePath(c, r); c.stroke(); c.setLineDash([]); }
+      c.strokeStyle = '#2b2b28'; c.lineWidth = rw; c.beginPath(); for (const r of M.rails_) putPath(c, r, false); c.stroke();
+      if (V.s > 0.7) { c.strokeStyle = '#f2efe4'; c.lineWidth = rw * 0.45; c.setLineDash([rw * 2.2, rw * 2.2]); c.beginPath(); for (const r of M.rails_) putPath(c, r, false); c.stroke(); c.setLineDash([]); }
     }
     // 9b) 성곽 (요새): 굵은 먹선 둘레에 톱니
     for (const [x, y, r] of R.fortRings || []) {
@@ -9384,6 +9399,8 @@ const TACUI = (() => {
       c.strokeStyle = 'rgba(45,40,32,.85)'; c.lineWidth = clamp(V.s * 0.9, 1.2, 2.6); c.beginPath(); c.arc(sx, sy, rr, 0, 6.283); c.stroke();
       c.beginPath(); for (let q = 0; q < 24; q++) { const a = q * Math.PI / 12; c.moveTo(sx + Math.cos(a) * rr, sy + Math.sin(a) * rr); c.lineTo(sx + Math.cos(a) * (rr + 4), sy + Math.sin(a) * (rr + 4)); } c.stroke();
     }
+    if (lite) return;
+    yield; const rel = V.s / V.minS; drawRoadKinds(c, rel); yield; drawCities(c, rel); yield;
     // 9c) 이름난 산: 꼭대기 ▲와 한자 이름
     if (R.peaks && V.s > (M.cs > 5 ? 0.55 : 0.9)) {
       const fs = clamp(10.5 * Math.sqrt(V.s), 10, 15); c.font = `600 ${fs}px ${MINCHO}`; c.textAlign = 'left'; c.textBaseline = 'middle';
@@ -9403,6 +9420,7 @@ const TACUI = (() => {
         c.closePath(); c.stroke();
       }
     }
+    yield;
     // 11) 옛 지방 이름 (세로쓰기)
     if (V.s > 0.35) {
       const fs = clamp(15 * Math.sqrt(V.s) * (M.cs > 5 ? 1 : 0.8), 12, 30); c.font = `700 ${fs}px ${MINCHO}`; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -9441,8 +9459,61 @@ const TACUI = (() => {
         c.restore();
       }
     }
-    UI.baseDirty = false;
   }
+  // 화면 가장자리의 경위도 이름 (판과 함께 밀리지 않도록 위층에 그린다)
+  function drawGrat(c) {
+    const R = G.M.raw, pj = R.proj, D2R = Math.PI / 180, [la0, la1] = R.grat.lat, [lo0, lo1] = R.grat.lon, latT = Math.min(R.bbox[3] + 0.3, pj.lat1 - toW(0, 6)[1] / R.ky);
+    c.save(); c.font = `500 ${clamp(11 * Math.sqrt(V.s), 10, 15)}px ${MINCHO}`; c.fillStyle = 'rgba(70,55,40,.72)'; c.textAlign = 'center'; c.textBaseline = 'top';
+    for (let d = Math.ceil(lo0 - pj.lon0); d <= Math.floor(lo1 - pj.lon0); d++) { const x = (d * pj.kx * Math.cos(latT * D2R) - pj.x0) * V.s + V.ox; if (x > 30 && x < V.w - 30) c.fillText(d === 0 ? '京都 中度' : (d < 0 ? '西' : '東') + knum(Math.abs(d)) + '度', x, 6); }
+    c.textAlign = 'left'; c.textBaseline = 'middle';
+    for (let lat = la0; lat <= la1; lat++) { const y = (pj.lat1 - lat) * R.ky * V.s + V.oy; if (y > 24 && y < V.h - 10) c.fillText('北' + knum(lat) + '度', 8, y - 8); }
+    c.restore();
+  }
+
+  /* ---------------- 바탕 판 ----------------
+     화면보다 넓게 그려 둔 판을 CSS 변환으로 밀고 늘린다. 끌거나 확대하는 동안에는 다시 그리지 않고,
+     새 판은 뒤에서 프레임마다 조금씩 그려 다 되면 바꿔 끼운다. 아래에 전도 한 장을 깔아 빈 곳이 보이지 않게 한다 */
+  const BASE = { el: null, full: null, front: null, back: null, job: null, s: 0, tS: 0, dirty: true };
+  const PXMAX = 14e6;
+  function mkPlate() { const cv = document.createElement('canvas'); $('cvBase').appendChild(cv); return { cv, c: cv.getContext('2d'), v: null }; }
+  function sizePlate(P, v) { const w = Math.round(v.w * v.dpr), h = Math.round(v.h * v.dpr); if (P.cv.width !== w || P.cv.height !== h) { P.cv.width = w; P.cv.height = h; P.cv.style.width = v.w + 'px'; P.cv.style.height = v.h + 'px'; } P.v = v; }
+  function placePlate(P) { if (!P || !P.v) return; const k = V.s / P.v.s; P.cv.style.transform = Math.abs(k - 1) < 1e-6 ? `translate(${Math.round((V.ox - P.v.ox) * V.dpr) / V.dpr}px,${Math.round((V.oy - P.v.oy) * V.dpr) / V.dpr}px)` : `translate(${V.ox - P.v.ox * k}px,${V.oy - P.v.oy * k}px) scale(${k})`; }
+  // 판이 화면을 얼마나 넉넉히 덮는가 (화면 px, 음수면 빈 곳이 있다)
+  function spare(P) { if (!P || !P.v) return -1e9; const k = V.s / P.v.s, x = V.ox - P.v.ox * k, y = V.oy - P.v.oy * k; return Math.min(-x, -y, x + P.v.w * k - V.w, y + P.v.h * k - V.h); }
+  function margin() { let m = 0.32; while (m > 0.14 && V.w * V.h * V.dpr * V.dpr * (1 + 2 * m) ** 2 > PXMAX) m -= 0.02; return m; }
+  function withView(v, fn) { const o = { ...V }; Object.assign(V, v); try { return fn(); } finally { Object.assign(V, o); } }
+  function runJob(J, ms, max = 1e9) { // ms 안에서 많아야 max 걸음 나아간다 (칠하는 값은 걸음 수에 달렸다). 끝나면 true
+    return withView(J.v, () => { const t = performance.now(); let n = 0; do { n++; if (J.it.next().done) return true; } while (n < max && performance.now() - t < ms); return false; });
+  }
+  function newJob() {
+    const m = margin(), mx = Math.round(V.w * m), my = Math.round(V.h * m), w = V.w + 2 * mx, h = V.h + 2 * my, vx = clamp(BASE.vx || 0, -1, 1), vy = clamp(BASE.vy || 0, -1, 1);
+    // 끌고 있는 쪽으로 판을 조금 치우쳐 놓는다
+    const v = { s: V.s, minS: V.minS, ox: V.ox + mx + Math.round(vx * mx * 0.45), oy: V.oy + my + Math.round(vy * my * 0.45), w, h, dpr: Math.min(V.dpr, Math.sqrt(PXMAX / (w * h))) };
+    const P = BASE.back; sizePlate(P, v); P.c.setTransform(1, 0, 0, 1, 0, 0); BASE.stale = false; BASE.job = { v, it: baseSteps(P.c, false) }; P.c.reset && P.c.reset();
+  }
+  // 글꼴이 늦게 닿으면 바탕의 글씨를 뒤에서 다시 그린다
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { BASE.stale = true; });
+  function resetBase() { BASE.dirty = true; BASE.job = null; }
+  function baseTick(ts) {
+    if (!BASE.back) { BASE.back = mkPlate(); BASE.full = mkPlate(); BASE.front = mkPlate(); BASE.back.cv.style.zIndex = 0; BASE.full.cv.style.zIndex = 1; BASE.front.cv.style.zIndex = 2; }
+    if (BASE.dirty) {
+      BASE.dirty = false; BASE.job = null; BASE.front.v = null;
+      const M = G.M, px = 400, w = Math.ceil(M.W * V.minS + 2 * px), h = Math.ceil(M.H * V.minS + 2 * px), v = { s: V.minS, minS: V.minS, ox: px, oy: px, w, h, dpr: Math.min(1, Math.sqrt(4e6 / (w * h))) };
+      sizePlate(BASE.full, v); BASE.full.c.reset && BASE.full.c.reset(); const J = { v, it: baseSteps(BASE.full.c, true) }; runJob(J, 1e9);
+    }
+    if (BASE.s !== V.s) { BASE.s = V.s; BASE.tS = ts; }
+    const dt = Math.max(1, ts - (BASE.t || ts)); if (BASE.t) { const q = Math.min(1, dt / 120); BASE.vx = (BASE.vx || 0) * (1 - q) + q * (V.ox - BASE.lx) / dt; BASE.vy = (BASE.vy || 0) * (1 - q) + q * (V.oy - BASE.ly) / dt; } BASE.t = ts; BASE.lx = V.ox; BASE.ly = V.oy;
+    const F = BASE.front, calmZ = ts - BASE.tS > 110, sp = spare(F), first = !F.v;
+    if (BASE.job && calmZ && BASE.job.v.s !== V.s) BASE.job = null;
+    if (!BASE.job) {
+      const k = F.v ? V.s / F.v.s : 0, room = Math.min(V.w, V.h) * margin() * 0.5;
+      if (first || (BASE.stale && calmZ) || (calmZ && F.v.s !== V.s) || (F.v.s === V.s && sp < room && spareGain(F, room)) || k > 2.2 || (k < 0.62 && k > 0)) newJob();
+    }
+    if (BASE.job && runJob(BASE.job, first ? 1e9 : sp < 0 ? 9 : 4, first ? 1e9 : sp < 0 ? 4 : 2)) { BASE.job = null; const B = BASE.back; BASE.back = BASE.front; BASE.front = B; BASE.back.cv.style.zIndex = 0; B.cv.style.zIndex = 2; }
+    placePlate(BASE.full); placePlate(BASE.front); if (BASE.back.v) placePlate(BASE.back);
+  }
+  // 다시 그리면 정말 넉넉해지는가 (가운데로 옮길 만큼 움직였을 때만)
+  function spareGain(P, room) { return Math.hypot(V.ox + (P.v.w - V.w) / 2 - P.v.ox, V.oy + (P.v.h - V.h) / 2 - P.v.oy) > room * 0.5; }
 
 
   /* ---------------- 지형 텍스처 ---------------- */
@@ -9463,8 +9534,8 @@ const TACUI = (() => {
   /* ---------------- 화면 크기와 시점 ---------------- */
   function resize() {
     V.dpr = Math.min(2, window.devicePixelRatio || 1); V.w = window.innerWidth; V.h = window.innerHeight;
-    for (const c of [cvB, cvT]) { c.width = Math.round(V.w * V.dpr); c.height = Math.round(V.h * V.dpr); }
-    UI.baseDirty = true; clampView();
+    for (const c of [cvT]) { c.width = Math.round(V.w * V.dpr); c.height = Math.round(V.h * V.dpr); }
+    clampView(); resetBase();
   }
   function clampView() {
     if (!G) return; const M = G.M;
@@ -9473,8 +9544,8 @@ const TACUI = (() => {
     V.ox = clamp(V.ox, Math.min(V.w - mw, 0) - px, Math.max(V.w - mw, 0) + px);
     V.oy = clamp(V.oy, Math.min(V.h - mh, 0) - py, Math.max(V.h - mh, 0) + py);
   }
-  function zoomAt(sx, sy, f) { const [wx, wy] = toW(sx, sy); V.s *= f; clampView(); V.ox = sx - wx * V.s; V.oy = sy - wy * V.s; clampView(); UI.baseDirty = true; }
-  function centerOn(x, y, s) { if (s) V.s = s; clampView(); const offX = V.w > 980 ? (300 - 350) / 2 : 0; V.ox = V.w / 2 + offX - x * V.s; V.oy = V.h / 2 + 20 - y * V.s; clampView(); UI.baseDirty = true; }
+  function zoomAt(sx, sy, f) { const [wx, wy] = toW(sx, sy); V.s *= f; clampView(); V.ox = sx - wx * V.s; V.oy = sy - wy * V.s; clampView(); }
+  function centerOn(x, y, s) { if (s) V.s = s; clampView(); const offX = V.w > 980 ? (300 - 350) / 2 : 0; V.ox = V.w / 2 + offX - x * V.s; V.oy = V.h / 2 + 20 - y * V.s; clampView(); }
   const REL = () => V.s / V.minS;
   // 시나리오별 첫 시점 [경도, 위도, 배율(화면 맞춤 대비)]
   const VIEW = { hn82: [134.95, 34.95, 5], sk00: [136.62, 35.24, 12], bo68: [135.68, 34.88, 12], se77: [130.75, 32.55, 1.35] };
@@ -9571,8 +9642,7 @@ const TACUI = (() => {
     UI.hits = [];
     const rel = REL(), now = performance.now();
     drawWeather(c, now);
-    drawRoadKinds(c, rel);
-    drawCities(c, rel);
+    drawGrat(c);
     drawSupply(c, rel);
     drawWorks(c, rel);
     // 행군로
@@ -9650,16 +9720,25 @@ const TACUI = (() => {
     const C = UI.wxC && UI.wxC.G === G ? UI.wxC : { G, cv: document.createElement('canvas') }; C.t = G.t; C.cv.width = F.nx; C.cv.height = F.ny; C.on = [];
     const x = C.cv.getContext('2d'), im = x.createImageData(F.nx, F.ny);
     for (let j = 0; j < F.ny; j++) for (let i = 0; i < F.nx; i++) { const w = SIM.wxAt(G, (i + 0.5) * SIM.WC, (j + 0.5) * SIM.WC), k = (j * F.nx + i) * 4, a = w.snow ? 0.3 + 0.35 * w.lv : w.rain ? 0.22 + 0.4 * w.lv : w.fog > 0.2 ? 0.5 * w.fog : 0, q = w.snow ? [244, 246, 250] : w.rain ? [66, 82, 104] : [232, 230, 220]; im.data[k] = q[0]; im.data[k + 1] = q[1]; im.data[k + 2] = q[2]; im.data[k + 3] = Math.round(255 * a); if (w.rain || w.snow) C.on.push([i, j, w]); }
-    x.putImageData(im, 0, 0); return (UI.wxC = C);
+    x.putImageData(im, 0, 0); { const u = C.up || (C.up = document.createElement('canvas')); u.width = F.nx * 8; u.height = F.ny * 8; const q = u.getContext('2d'); q.imageSmoothingQuality = 'high'; q.drawImage(C.cv, 0, 0, u.width, u.height); } return (UI.wxC = C);
+  }
+  // 바탕 위에 까는 층: 캔버스를 CSS 로만 옮긴다
+  function layerCv(cv, z) { if (!cv.parentNode) { cv.style.zIndex = z; $('cvBase').appendChild(cv); } return cv; }
+  const setTf = (cv, tf) => { if (cv._tf !== tf) { cv._tf = tf; cv.style.transform = tf; } };
+  const DROP = new Map();
+  function dropCv(w) { // 빗방울 한 줄기 (미리 그려 두고 찍는다)
+    const q = Math.round(Math.cos(w.wa) * w.wind * 5), key = `${w.snow ? 's' : w.heavy ? 'h' : 'r'}${q}:${V.dpr}`; let d = DROP.get(key); if (d) return d;
+    const L = w.heavy ? 9 : 6, dx = q / 5 * L, W = w.snow ? 4 : Math.abs(dx) + 2, H = w.snow ? 4 : L + 2, cv = document.createElement('canvas'); cv.width = Math.ceil(W * V.dpr); cv.height = Math.ceil(H * V.dpr); const x = cv.getContext('2d'); x.scale(V.dpr, V.dpr);
+    if (w.snow) { x.fillStyle = 'rgba(255,255,255,.9)'; x.arc(2, 2, 1.3, 0, 6.283); x.fill(); }
+    else { x.strokeStyle = w.heavy ? 'rgba(30,48,78,.6)' : 'rgba(44,64,94,.42)'; x.lineCap = 'round'; x.moveTo(1 + Math.max(0, -dx), 1); x.lineTo(1 + Math.max(0, dx), 1 + L); x.stroke(); }
+    d = { cv, w: cv.width / V.dpr, h: cv.height / V.dpr }; DROP.set(key, d); return d;
   }
   function drawWeather(c, now) {
-    if (UI.wxOff) return; const C = wxCanvas(); if (!C) return; const z = SIM.WC * V.s, t = calm ? 0 : now / 1000;
-    c.save(); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(C.cv, V.ox, V.oy, C.cv.width * z, C.cv.height * z);
-    let n = 0; c.lineWidth = 1; c.lineCap = 'round';
-    for (const [i, j, w] of C.on) { const x0 = V.ox + i * z, y0 = V.oy + j * z; if (x0 > V.w || y0 > V.h || x0 + z < 0 || y0 + z < 0 || n > 900) continue; const m = Math.min(90, Math.ceil(z * z / (w.heavy ? 900 : 1700)));
-      if (w.snow) { c.fillStyle = 'rgba(255,255,255,.9)'; for (let k = 0; k < m; k++, n++) { const a = (k * 0.618 + i * 0.37) % 1, b = (k * 0.755 + j * 0.53 + t * 0.09) % 1; c.beginPath(); c.arc(x0 + a * z, y0 + b * z, 1.3, 0, 6.283); c.fill(); } }
-      else { c.strokeStyle = w.heavy ? 'rgba(30,48,78,.6)' : 'rgba(44,64,94,.42)'; c.beginPath(); for (let k = 0; k < m; k++, n++) { const a = (k * 0.618 + i * 0.37) % 1, b = (k * 0.755 + j * 0.53 + t * 0.9) % 1, L = w.heavy ? 9 : 6, dx = Math.cos(w.wa) * w.wind * L; c.moveTo(x0 + a * z, y0 + b * z); c.lineTo(x0 + a * z + dx, y0 + b * z + L); } c.stroke(); } }
-    c.restore();
+    const C = UI.wxOff ? null : wxCanvas(), old = UI.wxEl; if (old && (!C || old !== C.up)) { old.remove(); UI.wxEl = null; } if (!C) return;
+    const z = SIM.WC * V.s, t = calm ? 0 : now / 1000, u = layerCv(C.up, 3); UI.wxEl = u; u.style.width = u.width + 'px'; u.style.height = u.height + 'px'; setTf(u, `translate(${V.ox}px,${V.oy}px) scale(${z / 8})`);
+    let n = 0;
+    for (const [i, j, w] of C.on) { const x0 = V.ox + i * z, y0 = V.oy + j * z; if (x0 > V.w || y0 > V.h || x0 + z < 0 || y0 + z < 0 || n > 900) continue; const m = Math.min(90, Math.ceil(z * z / (w.heavy ? 900 : 1700))), d = dropCv(w), sp = w.snow ? 0.09 : 0.9;
+      for (let k = 0; k < m; k++) { const x = x0 + ((k * 0.618 + i * 0.37 + j * 0.713) % 1) * z, y = y0 + ((k * 0.755 + j * 0.53 + i * 0.291 + t * sp) % 1) * z; if (x < -12 || y < -12 || x > V.w || y > V.h) continue; n++; c.drawImage(d.cv, x, y, d.w, d.h); } }
   }
   const wxNm = w => w.nm.split(' · ')[0];
   const wxLine = (x, y) => { const L = [[0, '지금'], [12, '반나절 뒤'], [24, '하루 뒤']].map(([h, n]) => [n, SIM.wxCast(G, x, y, h)]); return L.map(([n, w], i) => `${i ? `<small class="sub2">${n}</small> ` : ''}<b>${esc(i ? wxNm(w) : w.nm)}</b>`).join(' → '); };
@@ -9721,8 +9800,20 @@ const TACUI = (() => {
     for (const [x, y, z] of R.tops) { const [sx, sy] = toS(x, y); if (sx < -20 || sy < -20 || sx > V.w + 20 || sy > V.h + 20) continue; halo(c, '峠', sx, sy - 9, '#8f2a1a', 3); if (rel >= 9) { c.font = `600 9.5px 'IBM Plex Mono', monospace`; halo(c, z + 'm', sx, sy + 9, '#6b3a22', 2.5); c.font = `700 11px 'Shippori Mincho', serif`; } }
     c.restore();
   }
+  // 보급망은 시간·고른 군세·배율이 바뀔 때만 넉넉한 판에 그려 두고, 끄는 동안에는 판을 옮겨 찍는다
   function drawSupply(c, rel) {
-    if (!UI.supOv) return; const side = supSide(), P = supPaths(side); if (!P) return;
+    if (!UI.supOv) { if (UI.supP) UI.supP.cv.style.display = 'none'; return; } const now = performance.now(), key = [G.t, supSide(), UI.sel, G.supR && G.supR[supSide()] && G.supR[supSide()].t].join(), L = UI.supP || (UI.supP = { cv: document.createElement('canvas') });
+    if (L.zs !== V.s) { L.zs = V.s; L.zt = now; }
+    const v = L.v, k = v ? V.s / v.s : 0, x = v ? V.ox - v.ox * k : 0, y = v ? V.oy - v.oy * k : 0, bare = !v || x > 0 || y > 0 || x + v.w * k < V.w || y + v.h * k < V.h;
+    if (!v || L.G !== G || L.key !== key || L.vw !== V.w || L.vh !== V.h || (k === 1 ? bare : now - L.zt > 110 || k > 2 || k < 0.5)) {
+      const m = margin() * 0.7, mx = Math.round(V.w * m), my = Math.round(V.h * m), nv = { s: V.s, ox: V.ox + mx, oy: V.oy + my, w: V.w + 2 * mx, h: V.h + 2 * my }; L.v = nv; L.G = G; L.key = key; L.vw = V.w; L.vh = V.h;
+      const W = Math.round(nv.w * V.dpr), H = Math.round(nv.h * V.dpr); if (L.cv.width !== W || L.cv.height !== H) { L.cv.width = W; L.cv.height = H; }
+      const q = L.cv.getContext('2d'); q.setTransform(V.dpr, 0, 0, V.dpr, 0, 0); q.clearRect(0, 0, nv.w, nv.h); withView(nv, () => paintSupply(q, rel)); L.cv.style.width = nv.w + 'px'; L.cv.style.height = nv.h + 'px';
+    }
+    const p = L.v, kk = V.s / p.s; layerCv(L.cv, 4).style.display = 'block'; setTf(L.cv, `translate(${V.ox - p.ox * kk}px,${V.oy - p.oy * kk}px) scale(${kk})`);
+  }
+  function paintSupply(c, rel) {
+    const side = supSide(), P = supPaths(side); if (!P) return;
     c.save(); c.setTransform(V.dpr * V.s, 0, 0, V.dpr * V.s, V.dpr * V.ox, V.dpr * V.oy);
     const lw = px => px / V.s; c.lineCap = 'round'; c.lineJoin = 'round';
     const cols = ['rgba(46,128,62,.55)', 'rgba(118,150,52,.5)', 'rgba(196,150,44,.5)'];
@@ -10181,10 +10272,10 @@ const TACUI = (() => {
   }
   function openTac(B, hist) {
     if (!tacOK(B)) return;
-    setPaused(true); UI.tacOn = true; $('tip').hidden = true;
+    setPaused(true); UI.tacOn = true; document.body.classList.add('tac-on'); $('tip').hidden = true;
     TACUI.open(G, B, { hist, player: G.player, cmdOK: a => cmdOK(a), col: s => col(s), nm: s => sideOf(s).nm,
       onClose: res => {
-        UI.tacOn = false; UI.baseDirty = true; resize();
+        UI.tacOn = false; document.body.classList.remove('tac-on'); resize();
         for (const a of G.armies) { a.px = a.x; a.py = a.y; }
         computeVis();
         if (res) {
@@ -10218,8 +10309,9 @@ const TACUI = (() => {
       UI.frac = UI.speed >= 12 ? 1 : clamp(UI.acc, 0, 1);
     } else UI.frac = 1;
     if (G) {
-      if (UI.baseDirty) drawBaseIno();
-      drawTop();
+      baseTick(ts);
+      // 손대지 않을 때는 위층을 초당 30장쯤만 그린다
+      const mv = V.s + V.ox * 7 + V.oy * 13 !== UI.vk; UI.vk = V.s + V.ox * 7 + V.oy * 13; if (mv || UI.box || ts - (UI.topT || 0) > 30) { UI.topT = ts; drawTop(); }
       if (ts - UI.hudT > 200) { UI.hudT = ts; renderHud(); }
       if (ts - UI.listT > 450) { UI.listT = ts; if (UI.leftDirty) renderLeft(); if (UI.rightDirty) renderRight(); }
       tickToasts(ts);
@@ -10781,7 +10873,7 @@ const TACUI = (() => {
     if (drag) {
       const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0; if (!drag.moved && hyp(dx, dy) > 5) drag.moved = true;
       if (drag.moved && drag.box) UI.box = { x0: drag.x0, y0: drag.y0, x1: e.clientX, y1: e.clientY };
-      else if (drag.moved) { V.ox = drag.ox + dx; V.oy = drag.oy + dy; clampView(); UI.baseDirty = true; }
+      else if (drag.moved) { V.ox = drag.ox + dx; V.oy = drag.oy + dy; clampView(); }
       return;
     }
     if (e.pointerType === 'mouse') {

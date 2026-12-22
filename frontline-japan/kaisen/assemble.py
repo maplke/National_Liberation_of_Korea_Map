@@ -26,7 +26,7 @@ data = json.loads(m.group(1))
 data = {k: v for k, v in data.items() if k in ('japan', 'kyushu')}
 mapdata = 'const MAPDATA = ' + json.dumps(data, ensure_ascii=False, separators=(',', ':')) + ';'
 
-ino = (HERE.parent / 'build' / 'ino.js').read_text(encoding='utf-8')
+ino = (SRC / 'base.js').read_text(encoding='utf-8')
 ui = (SRC / 'ui.js').read_text(encoding='utf-8').replace('/*INO*/', ino)
 SCENS = ('scen_ryoto.js',) if WORLD == 'ryoto' else ('scen_honnoji.js', 'scen_sekigahara.js', 'scen_boshin.js', 'scen_seinan.js')
 scen = '\n'.join((SRC / f).read_text(encoding='utf-8') for f in SCENS)

@@ -57,7 +57,7 @@ const TACUI = (() => {
   }
   function close() {
     if (!S) return; DG = null; $('tGhost').hidden = true; $('tPick').hidden = true;
-    cancelAnimationFrame(S.raf); const s = S; S = null; $('tac').hidden = true; $('tTip').hidden = true;
+    cancelAnimationFrame(S.raf); const s = S; if (s.base && s.base.c) s.base.c.remove(); S = null; $('tac').hidden = true; $('tTip').hidden = true;
     if (s.o.onClose) s.o.onClose(s.applied, s.Bt);
   }
 
@@ -321,10 +321,9 @@ const TACUI = (() => {
   function draw(now) {
     const V = S.V, c = ctx, G = S.G, M = S.M;
     c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
-    c.fillStyle = '#17140f'; c.fillRect(0, 0, V.w, V.h);
-    // 탁자 위 종이 그림자
-    c.save(); c.shadowColor = 'rgba(0,0,0,.55)'; c.shadowBlur = 26; c.shadowOffsetY = 6; c.fillStyle = '#e8dcc0'; c.fillRect(V.ox, V.oy, M.W * V.s, M.H * V.s); c.restore();
-    c.imageSmoothingEnabled = true; c.drawImage(S.base.c, V.ox, V.oy, M.W * V.s, M.H * V.s);
+    c.clearRect(0, 0, V.w, V.h);
+    // 전장 그림은 아래 깔린 캔버스를 CSS 로 밀고 늘린다 (프레임마다 다시 칠하지 않는다)
+    { const b = S.base.c, k = M.W * V.s / b.width, tf = `translate(${V.ox}px,${V.oy}px) scale(${k})`; if (b.parentNode !== cv.parentNode) { b.className = 'tbase'; b.style.width = b.width + 'px'; b.style.height = b.height + 'px'; cv.parentNode.insertBefore(b, cv); } if (S.baseTf !== tf) { S.baseTf = tf; b.style.transform = tf; b.style.boxShadow = `0 ${6 / k}px ${26 / k}px rgba(0,0,0,.55)`; } }
     if (TAC.isNight(S.Bt)) { c.fillStyle = 'rgba(12,18,44,.38)'; c.fillRect(V.ox, V.oy, M.W * V.s, M.H * V.s); }
     // 배치 구역
     if (S.Bt.phase === 'deploy') {
@@ -1036,7 +1035,8 @@ const TACUI = (() => {
       S.acc += dt * S.speed; let n = 0;
       while (S.acc >= 1 && n < 12) { S.acc -= 1; n++; stepOnce(); if (S.Bt.over) { S.acc = 0; break; } }
     }
-    draw(now);
+    // 손대지 않고 멈춰 있을 때는 초당 30장쯤만 그린다
+    { const vk = S.V.s + S.V.ox * 7 + S.V.oy * 13, mv = vk !== S.vk || S.drag || S.box || S.draft; S.vk = vk; if (mv || now - (S.drT || 0) > (S.paused || S.Bt.phase === 'deploy' ? 30 : 15)) { S.drT = now; draw(now); } }
     if (now - S.hudT > 250) { S.hudT = now; renderClock(); renderBal(); }
     if (now - (S.stT || 0) > 1000) { S.stT = now; renderStrat(); }
     if (now - S.listT > 700) { S.listT = now; renderOob(); renderInfo(); }

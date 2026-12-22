@@ -26,7 +26,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 button:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 #app { position: fixed; inset: 0; overflow: hidden; }
 canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-#cvBase { pointer-events: none; }
+#cvBase { pointer-events: none; position: fixed; inset: 0; overflow: hidden; background: #ece2c6; contain: strict; } #cvBase canvas { inset: auto; left: 0; top: 0; position: absolute; transform-origin: 0 0; will-change: transform; }
 svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 /* 상단 */
 #hud { position: absolute; left: 0; right: 0; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 8px;
@@ -193,6 +193,8 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 /* 회전 전장 (전선 사령부 엔진) */
 #tac { position: absolute; inset: 0; z-index: 60; background: #17140f; --oobw: 300px; }
 #tcv { touch-action: none; }
+#tac .tbase { transform-origin: 0 0; will-change: transform; pointer-events: none; }
+.tac-on #cvBase, .tac-on #cvTop { visibility: hidden; }
 #tTop { position: absolute; left: 0; right: 0; top: 0; z-index: 4; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 420px) minmax(0, 1fr); align-items: center; gap: 14px; padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 8px; background: linear-gradient(180deg, #120f0b 0%, rgba(22,18,13,.97) 100%); border-bottom: 1px solid #3a3024; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
 .tt-l { display: flex; gap: 10px; align-items: center; min-width: 0; }
 .tt-seal { flex: none; width: 38px; height: 38px; border-radius: 4px; background: #a8321f; color: #f7ead0; font-family: var(--mincho); font-weight: 800; font-size: 14px; line-height: 15px; display: grid; place-items: center; text-align: center; box-shadow: inset 0 0 0 2px #a8321f, inset 0 0 0 3px rgba(247,234,208,.6); letter-spacing: .05em; }
@@ -390,7 +392,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 </head>
 <body>
 <div id="app">
-  <canvas id="cvBase"></canvas><canvas id="cvTop"></canvas>
+  <div id="cvBase"></div><canvas id="cvTop"></canvas>
   <header id="hud">
     <div class="hl">
       <button class="ib" id="bMenu" title="시나리오 고르기" aria-label="시나리오 고르기"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
