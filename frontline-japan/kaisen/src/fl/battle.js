@@ -610,7 +610,7 @@ const BAT = (() => {
       aiSides: [es], aiState: { 1: {}, 2: {} }, toasts: [], diff: 0, srcCells: [null, [], []], infA: new Uint8Array(N), infB: new Uint8Array(N),
       dlMode: 'none', deadline: 1e9, dlExt: 0, vpLog: [], genNo: {}, hgt: hg,
     };
-    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm, R, site };
+    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm, R, site, both: !!o.both };
     // 시간 제한은 없다: 한쪽이 물러나기로 하거나, 무너지거나, 항복할 때까지 밤에도 싸운다
     Bt.dusk = Math.max(0, (18 - hour0) * 60); Bt.lastFight = 0;
     // 전역 지도에서 포위된 쪽은 물러날 수 없다 (그 편의 군세가 모두 포위되어 있으면)

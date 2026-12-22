@@ -3,6 +3,7 @@
 
 사용: python3 assemble.py <mapdata.js> <출력 index.html> [world]
 mapdata.js 는 build/build_maps.py 의 출력 (japan, kyushu 지도)
+world 를 sim 으로 주면 「모의전 연구소」 (AI 대 AI 통계·전기, 플레이 화면 없음. src/simcore.js · sim.js · sim_shell.html)
 world 를 ryoto 로 주면 「열도전」 세계관 전용 판 (시나리오 하나, 냉병기만, 제목·안내 교체)
 """
 import json
@@ -14,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 SRC = HERE / 'src'
 map_path, out_path = sys.argv[1:3]
 WORLD = sys.argv[3] if len(sys.argv) > 3 else ''
-assert WORLD in ('', 'ryoto'), WORLD
+assert WORLD in ('', 'ryoto', 'sim'), WORLD
 
 shell = (SRC / 'shell.html').read_text(encoding='utf-8')
 mapdata = Path(map_path).read_text(encoding='utf-8').strip()
@@ -45,6 +46,16 @@ parts = {
     '/*SCEN*/': scen,
     '/*UI*/': ui,
 }
+# 시뮬레이션 갈래: 엔진·AI·시나리오는 플레이 갈래와 같은 파일을 쓰고, 화면만 따로 둔다
+if WORLD == 'sim':
+    core = '\n'.join([mapdata, parts['/*ENGINE*/'], parts['/*AI*/']] + [(SRC / f).read_text(encoding='utf-8') for f in ('scen_ryoto.js',) + SCENS] + [fl_bundle(), (SRC / 'simcore.js').read_text(encoding='utf-8')])
+    out = (SRC / 'sim_shell.html').read_text(encoding='utf-8')
+    for k, v in {'/*CORE*/': core, '/*SIMUI*/': (SRC / 'sim.js').read_text(encoding='utf-8')}.items():
+        assert out.count(k) == 1 and '</script' not in v, k
+        out = out.replace(k, v)
+    Path(out_path).write_text(out, encoding='utf-8')
+    print(out_path, len(out.encode('utf-8')) // 1024, 'KiB')
+    sys.exit()
 # 열도전: 화기가 없는 세계. 제목과 안내, 도움말의 화기 대목을 바꾼다
 RYOTO_SHELL = [
     ('<title>회전 사령부 · 일본 열도</title>', '<title>열도전 · 안세이 9년</title>'),

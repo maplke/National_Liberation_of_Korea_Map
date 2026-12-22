@@ -3752,6 +3752,7 @@ function step(G) {
   if (typeof AI !== 'undefined') {
     // 사람이 지휘하는 진영: AI에 맡긴 편제나 비어 있는 자리의 사단만 AI가 움직인다
     if (G.slots) { for (const s of [1, 2]) if (!G.aiSides.includes(s) && (t + (s === 1 ? 0 : 3)) % 6 === 1) AI.plan(G, s, true); }
+    else if (G.btl && G.btl.plan) { if (!G.aiSides.includes(G.player) && t % 6 === 1) G.btl.plan(G, G.player, true); } // 회전: AI에 맡긴 대도 적과 같은 회전 AI가 이끈다
     else if (t % 6 === 1) AI.plan(G, G.player, true);
   }
   if (typeof OPS !== 'undefined' && t % 3 === 2) OPS.run(G);
@@ -5190,6 +5191,8 @@ const TAC = (() => {
     // 적 총대장이 작전을 고르고, 작전에 맞춰 진형을 짠다 (plan.js)
     const k = typeof PLAN !== 'undefined' ? PLAN.choose(Bt, Bt.es) : null;
     for (const a of A[Bt.es]) layout(Bt, a.id, k ? PLAN.formation(Bt, a, k) : aiFormation(Bt, a, r));
+    // 시뮬레이션: 사람이 없으므로 아래편도 똑같이 작전을 고르고 진형을 짠다
+    if (Bt.both) { const k2 = PLAN.choose(Bt, Bt.ps); for (const a of A[Bt.ps]) layout(Bt, a.id, PLAN.formation(Bt, a, k2)); }
     if (k) PLAN.begin(Bt); // 척후 보고는 배치 때 들어온다
     aiAmbush(Bt, Bt.es);
   }
@@ -5365,7 +5368,7 @@ const PLAN = (() => {
     else if ((P.k === 'hold' || P.k === 'delay') && C.R >= 0.9 && enOrg < 0.5 && enL > 0.12) { nk = 'counter'; why = ['버티던 적이 지치자', '아군이 지친 틈을 타']; }
     // 능동 방어: 진지가 없으면 서서 맞지 않는다. 다가온 적이 전열에 닿을 즈음 전군이 함께 되받아친다
     else if (P.k === 'hold' && C.R >= 0.7 && !(Bt.dug || []).some(w => w.side === s) && G.t - (P.ctr || -99) > 60 && near) { P.ctr = G.t; nk = 'counter'; why = ['적이 코앞에 다가오자', '아군이 가까이 다가가자']; }
-    else if ((P.k === 'hold' || P.k === 'delay') && G.t - P.t0 > 45 && C.R >= (Bt.att === s ? 0.85 : 1.2) && (idle > 80 || press(C) < 0.25)) { nk = pick(Bt, scores(Bt, s, C).sc, ['line', 'wing', 'flank', 'pierce']); why = ['적이 움직이지 않자', '아군이 움직이지 않자']; }
+    else if ((P.k === 'hold' || P.k === 'delay') && G.t - P.t0 > 45 && C.R >= (Bt.att === s ? 0.85 : !Bt.att && !(Bt.dug || []).some(w => w.side === s) ? 0.95 : 1.2) && (idle > 80 || press(C) < 0.25)) { nk = pick(Bt, scores(Bt, s, C).sc, ['line', 'wing', 'flank', 'pierce']); why = ['적이 움직이지 않자', '아군이 움직이지 않자']; }
     else if (P.k === 'lure' && P.st === 0 && G.t - P.t0 > 70) { nk = C.R >= 1.1 ? 'line' : 'hold'; why = ['적이 미끼를 물지 않자', '아군이 미끼를 물지 않자']; }
     else if (P.k === 'flank' && P.st === 0 && G.t - P.t0 > 120) { P.st = 1; }
     if (nk && nk !== P.k) { P.k = nk; P.t0 = G.t; P.st = 0; P.home = null; P.grp = null; if (nk === 'flank') P.fs = pickFlank(Bt, s, C); announce(Bt, s, P, why); }
@@ -6273,7 +6276,7 @@ const BAT = (() => {
       aiSides: [es], aiState: { 1: {}, 2: {} }, toasts: [], diff: 0, srcCells: [null, [], []], infA: new Uint8Array(N), infB: new Uint8Array(N),
       dlMode: 'none', deadline: 1e9, dlExt: 0, vpLog: [], genNo: {}, hgt: hg,
     };
-    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm, R, site };
+    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm, R, site, both: !!o.both };
     // 시간 제한은 없다: 한쪽이 물러나기로 하거나, 무너지거나, 항복할 때까지 밤에도 싸운다
     Bt.dusk = Math.max(0, (18 - hour0) * 60); Bt.lastFight = 0;
     // 전역 지도에서 포위된 쪽은 물러날 수 없다 (그 편의 군세가 모두 포위되어 있으면)

@@ -973,6 +973,7 @@ function step(G) {
   if (typeof AI !== 'undefined') {
     // 사람이 지휘하는 진영: AI에 맡긴 편제나 비어 있는 자리의 사단만 AI가 움직인다
     if (G.slots) { for (const s of [1, 2]) if (!G.aiSides.includes(s) && (t + (s === 1 ? 0 : 3)) % 6 === 1) AI.plan(G, s, true); }
+    else if (G.btl && G.btl.plan) { if (!G.aiSides.includes(G.player) && t % 6 === 1) G.btl.plan(G, G.player, true); } // 회전: AI에 맡긴 대도 적과 같은 회전 AI가 이끈다
     else if (t % 6 === 1) AI.plan(G, G.player, true);
   }
   if (typeof OPS !== 'undefined' && t % 3 === 2) OPS.run(G);

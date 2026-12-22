@@ -59,3 +59,10 @@ node build/headless.js index.html se77 777   # 한 시나리오, 시드 지정
 
 자료 출처: 에도 주요 가도 노선 — 「江戸主要街道データセット」 (ROIS-DS 인문학 오픈데이터 공동이용센터 작성, doi:10.20676/00000452, CC BY-SA 4.0). 빌드 때 `edo-road-v4.geojson`을 자료 폴더에 둡니다 ([kaidotrail/kaidotrail.github.io](https://github.com/kaidotrail/kaidotrail.github.io)의 `public/geojson/codh/`에 같은 파일이 있습니다). 이 노선에서 만든 `index.html`의 가도 선도 CC BY-SA 4.0을 따릅니다.
 도도부현 경계 [dataofjapan/land](https://github.com/dataofjapan/land), 이웃 나라 땅과 호수 [Natural Earth](https://www.naturalearthdata.com/) 10m, 고도 Mapzen/AWS Terrain Tiles (terrarium, 줌 8).
+
+## 두 갈래
+
+`kaisen/` 은 엔진·AI·시나리오·지도를 함께 쓰는 두 갈래로 나뉜다. 엔진을 고치면 세 파일을 모두 다시 조립한다.
+
+- 직접 플레이용: `kaisen/index.html` (역사 시나리오), `kaisen/ryoto.html` (`assemble.py … ryoto`)
+- 시뮬레이션용: `kaisen/simulator.html` (`assemble.py … sim`). `src/simcore.js` 가 AI 대 AI 전쟁·회전을 돌려 통계와 전기를 만들고, `src/sim.js`·`src/sim_shell.html` 이 화면을 맡는다

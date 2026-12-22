@@ -159,7 +159,7 @@ const PLAN = (() => {
     else if ((P.k === 'hold' || P.k === 'delay') && C.R >= 0.9 && enOrg < 0.5 && enL > 0.12) { nk = 'counter'; why = ['버티던 적이 지치자', '아군이 지친 틈을 타']; }
     // 능동 방어: 진지가 없으면 서서 맞지 않는다. 다가온 적이 전열에 닿을 즈음 전군이 함께 되받아친다
     else if (P.k === 'hold' && C.R >= 0.7 && !(Bt.dug || []).some(w => w.side === s) && G.t - (P.ctr || -99) > 60 && near) { P.ctr = G.t; nk = 'counter'; why = ['적이 코앞에 다가오자', '아군이 가까이 다가가자']; }
-    else if ((P.k === 'hold' || P.k === 'delay') && G.t - P.t0 > 45 && C.R >= (Bt.att === s ? 0.85 : 1.2) && (idle > 80 || press(C) < 0.25)) { nk = pick(Bt, scores(Bt, s, C).sc, ['line', 'wing', 'flank', 'pierce']); why = ['적이 움직이지 않자', '아군이 움직이지 않자']; }
+    else if ((P.k === 'hold' || P.k === 'delay') && G.t - P.t0 > 45 && C.R >= (Bt.att === s ? 0.85 : !Bt.att && !(Bt.dug || []).some(w => w.side === s) ? 0.95 : 1.2) && (idle > 80 || press(C) < 0.25)) { nk = pick(Bt, scores(Bt, s, C).sc, ['line', 'wing', 'flank', 'pierce']); why = ['적이 움직이지 않자', '아군이 움직이지 않자']; }
     else if (P.k === 'lure' && P.st === 0 && G.t - P.t0 > 70) { nk = C.R >= 1.1 ? 'line' : 'hold'; why = ['적이 미끼를 물지 않자', '아군이 미끼를 물지 않자']; }
     else if (P.k === 'flank' && P.st === 0 && G.t - P.t0 > 120) { P.st = 1; }
     if (nk && nk !== P.k) { P.k = nk; P.t0 = G.t; P.st = 0; P.home = null; P.grp = null; if (nk === 'flank') P.fs = pickFlank(Bt, s, C); announce(Bt, s, P, why); }

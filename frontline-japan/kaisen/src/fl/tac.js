@@ -598,6 +598,8 @@ const TAC = (() => {
     // 적 총대장이 작전을 고르고, 작전에 맞춰 진형을 짠다 (plan.js)
     const k = typeof PLAN !== 'undefined' ? PLAN.choose(Bt, Bt.es) : null;
     for (const a of A[Bt.es]) layout(Bt, a.id, k ? PLAN.formation(Bt, a, k) : aiFormation(Bt, a, r));
+    // 시뮬레이션: 사람이 없으므로 아래편도 똑같이 작전을 고르고 진형을 짠다
+    if (Bt.both) { const k2 = PLAN.choose(Bt, Bt.ps); for (const a of A[Bt.ps]) layout(Bt, a.id, PLAN.formation(Bt, a, k2)); }
     if (k) PLAN.begin(Bt); // 척후 보고는 배치 때 들어온다
     aiAmbush(Bt, Bt.es);
   }
