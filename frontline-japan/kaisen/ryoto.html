@@ -3900,7 +3900,7 @@ function step(G) {
   if (t % 24 === 0) G.vpLog.push(G.vpHeld[sc.attacker] / G.vpTotal);
   if (typeof WAR !== 'undefined' && t % 3 === 0) WAR.tick(G);
   // AI
-  if (typeof AI !== 'undefined') for (const s of G.aiSides) { if ((t + (s === 1 ? 0 : 3)) % 6 === 0) { if (G.btl && G.btl.plan) G.btl.plan(G, s, false); else AI.plan(G, s, false); } }
+  if (typeof AI !== 'undefined') for (const s of G.aiSides) { if ((t + (s === (G.first || 1) ? 0 : 3)) % 6 === 0) { if (G.btl && G.btl.plan) G.btl.plan(G, s, false); else AI.plan(G, s, false); } }
   if (typeof AI !== 'undefined') {
     // 사람이 지휘하는 진영: AI에 맡긴 편제나 비어 있는 자리의 사단만 AI가 움직인다
     if (G.slots) { for (const s of [1, 2]) if (!G.aiSides.includes(s) && (t + (s === 1 ? 0 : 3)) % 6 === 1) AI.plan(G, s, true); }

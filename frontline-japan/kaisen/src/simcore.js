@@ -37,7 +37,7 @@ const SIMU = (() => {
     const add = (t, s, side, k) => S.story.push({ t, s, side: side || 0, k: k || '' });
     const planTxt = s => { const p = Bt.plan && Bt.plan[s]; return p ? PL()[p.k] : null; };
     const un = u => `${u.cm && u.cm.ldr && u.cm.ldr !== u.ldr ? u.cm.ldr : u.ldr}의 ${{ i: '보병대', s: '사격대', c: '기마대', g: '포대' }[u.type]}`;
-    FL.autoAll(Bt, true); G.aiSides = [1, 2];
+    FL.autoAll(Bt, true); G.aiSides = Bt.ps === 1 ? [1, 2] : [2, 1]; G.first = Bt.ps; // 먼저 판단하는 편을 씨앗마다 번갈아 (어느 편에도 유리하지 않게)
     S.units = {}; // 도중에 전장을 떠나 목록에서 빠지는 대도 있으니 장면마다 적어 둔다
     const frame = () => { for (const u of G.units) if (!S.units[u.id]) S.units[u.id] = { side: u.side, ty: u.type, men: Math.round(u.men0), ldr: u.cm ? u.cm.ldr : u.ldr, gen: u.gen ? 1 : 0 }; S.frames.push([G.t, G.units.filter(u => !u.dead).map(u => [u.id, Math.round((f ? W - u.x : u.x) * 10) / 10, Math.round((f ? H - u.y : u.y) * 10) / 10, Math.round(u.hp), Math.round(100 * u.org / FL.UT[u.type].org), u.st === 'ok' ? 0 : 1])]); };
     const point = () => { S.curve.push([G.t, ...[1, 2].map(s => Math.round(1000 * FL.menNow(Bt, s) / Math.max(1, Bt.men0[s])) / 10), ...[1, 2].map(s => Math.round(1000 * FL.strength(Bt, s) / Math.max(1, Bt.str0[s])) / 10)]); };
