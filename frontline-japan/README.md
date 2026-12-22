@@ -66,3 +66,13 @@ node build/headless.js index.html se77 777   # 한 시나리오, 시드 지정
 
 - 직접 플레이용: `kaisen/index.html` (역사 시나리오), `kaisen/ryoto.html` (`assemble.py … ryoto`)
 - 시뮬레이션용: `kaisen/simulator.html` (`assemble.py … sim`). `src/simcore.js` 가 AI 대 AI 전쟁·회전을 돌려 통계와 전기를 만들고, `src/sim.js`·`src/sim_shell.html` 이 화면을 맡는다
+
+### 능력치와 성향에 따른 AI 차등
+
+`gens.js` 의 `GEN.mind(o)` 가 장수의 능력치·성향을 판단 버릇으로 바꾸고, 전역 AI(`ai.js`)와 회전 AI(`fl/plan.js`)가 함께 쓴다.
+
+- 지략: 적의 세를 잘못 보는 폭 (90이면 4%, 60이면 18%, 40이면 27%). 같은 장수가 같은 적을 보면 하루 반 동안 같은 값이다. 회전에서는 적의 작전을 읽고 맞는 작전으로 고친다
+- 통솔: 명이 바뀌는 데 걸리는 시간, 여러 군세가 한때에 닿는 정도
+- 무용: 몰아칠 때와 쫓을 때를 놓치는 정도
+- 정치: 병량이 얼마 남았을 때 돌아서는가, 빼앗은 성에 수비를 남기는가
+- 성향: 싸움을 거는 문턱, 적을 얕보거나 크게 보는 버릇, 추격 거리, 물러나는 사기

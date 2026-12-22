@@ -558,6 +558,13 @@ const TAC = (() => {
     for (const s of [1, 2]) {
       if (!G.aiSides.includes(s) || !Bt.st) continue;
       const mine = G.units.filter(u => !u.dead && u.side === s && u.st === 'ok'); if (!mine.length) continue;
+      // 복병: 적이 곁을 지나거나 아군과 맞붙어 옆을 보이면 들고 일어난다. 작전이 공세로 바뀌면 숨기를 그만둔다
+      for (const u of mine) {
+        if (!u.hid) continue; let e = null, ed = 1e9; for (const v of G.units) if (!v.dead && v.side !== s && !v.hid && v.st !== 'rail') { const d = hyp(v.x - u.x, v.y - u.y); if (d < ed) { ed = d; e = v; } }
+        const P = Bt.plan && Bt.plan[s];
+        if (e && ed < 26 && e.combat) { springAmb(Bt, u); cmdAttackUnit(G, [u], e); }
+        else if (P && P.k !== 'hold' && P.k !== 'lure' && P.k !== 'delay') u.hid = false;
+      }
       const avg = mine.reduce((a, u) => a + u.psy, 0) / mine.length;
       const ri = rallyInfo(Bt, s);
       if (ri.ok && (avg < -12 || mine.some(u => u.wait === 'loy' && u.aid !== ri.h.aid && hyp(u.x - ri.h.x, u.y - ri.h.y) < ri.R)) && G.t > 15) rally(Bt, s);
@@ -573,14 +580,17 @@ const TAC = (() => {
   function aiAmbush(Bt, s) {
     const G = Bt.G, M = Bt.M, us = G.units.filter(u => u.side === s && !u.dead && !u.gen && (u.type === 'i' || u.type === 'c' || u.type === 's'));
     const lim = Bt.st[s].ambush.n; let n = 0;
+    // 적이 다가올 싸움에서만 숨긴다 (나아가 칠 작전이면 한 대라도 더 전열에 세운다)
+    const P = Bt.plan && Bt.plan[s]; if (P && P.k !== 'hold' && P.k !== 'lure') return;
+    const fr = s === Bt.ps ? -1 : 1, front = us.reduce((m, u) => Math.max(m, u.y * fr), -1e9);
     const smart = us.filter(u => u.gs.i >= 75 || hasT(u, '伏') || hasT(u, '謀')); if (!smart.length) return;
     const [z0, z1] = Bt.zone[s], ylo = Math.min(z0, z1), yhi = Math.max(z0, z1);
-    const cells = []; for (let i = 0; i < M.N; i++) { const t = M.grid[i] & 7; if (!M.pass[i] || (t !== T_FOREST && t !== T_URBAN)) continue; const y = M.cy(i), x = M.cx(i); if (y < ylo || y > yhi || x < 6 || x > M.W - 6) continue; cells.push(i); }
+    const cells = []; for (let i = 0; i < M.N; i++) { const t = M.grid[i] & 7; if (!M.pass[i] || (t !== T_FOREST && t !== T_URBAN)) continue; const y = M.cy(i), x = M.cx(i); if (y < ylo || y > yhi || x < 6 || x > M.W - 6) continue; if (y * fr > front + 8 || !us.some(u => hyp(u.x - x, u.y - y) < 26)) continue; cells.push(i); } // 전열에서 외떨어지지 않은 숲·마을
     if (!cells.length) return;
     for (const u of smart.sort((a, b) => (hasT(b, '伏') ? 1 : 0) - (hasT(a, '伏') ? 1 : 0))) {
       if (n >= Math.min(lim, 2) || Bt.rng() > 0.7) break;
       // 앞쪽 측면의 숲일수록 좋다
-      let best = -1, bs = -1e9; for (const i of cells) { const x = M.cx(i), y = M.cy(i); const sc = -Math.abs(y - (s === Bt.ps ? ylo : yhi)) * 0.6 + Math.abs(x - M.W / 2) * 0.25 - hyp(x - u.x, y - u.y) * 0.3 + (G.units.some(v => v.hid && hyp(v.x - x, v.y - y) < 20) ? -99 : 0); if (sc > bs) { bs = sc; best = i; } }
+      let best = -1, bs = -1e9; for (const i of cells) { const x = M.cx(i), y = M.cy(i); const sc = -Math.abs(y - (s === Bt.ps ? ylo : yhi)) * 0.6 + Math.abs(x - M.W / 2) * 0.25 - hyp(x - u.x, y - u.y) * 0.6 + (G.units.some(v => v.hid && hyp(v.x - x, v.y - y) < 20) ? -99 : 0); if (sc > bs) { bs = sc; best = i; } }
       if (best < 0) break;
       u.x = u.px = u.hx = M.cx(best); u.y = u.py = u.hy = M.cy(best); u.hid = true; n++;
     }

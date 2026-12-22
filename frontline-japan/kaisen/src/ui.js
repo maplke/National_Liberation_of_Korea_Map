@@ -963,7 +963,7 @@
     h += `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">${a ? `<button class="badge br" data-back="1" style="cursor:pointer;background:none">← ${esc(a.nm)}</button>` : ''}${i >= 0 ? roleBadge(g, i) : ''}</div></div>`;
     // 능력
     h += `<div class="blk"><h3>능력</h3>${statBar('t', o.t)}${statBar('w', o.w)}${statBar('i', o.i)}${statBar('p', o.p)}`;
-    h += `<dl class="kv" style="margin-top:8px"><dt>성향</dt><dd><span class="gper p-${o.per}">${PERNM[o.per]}</span> <small class="sub">${esc(GEN.PER[o.per].d)}</small></dd><dt>의리</dt><dd><b class="${o.loy < 35 ? 'lo' : ''}" style="font-family:var(--mono)">${o.loy}</b> <small class="sub">${loyTxt(o.loy)}</small></dd></dl>`;
+    h += `<dl class="kv" style="margin-top:8px"><dt>성향</dt><dd><span class="gper p-${o.per}">${PERNM[o.per]}</span> <small class="sub">${esc(GEN.PER[o.per].d)}</small></dd><dt>맡기면</dt><dd><small class="sub">${esc(GEN.mindTxt(o))}</small></dd><dt>의리</dt><dd><b class="${o.loy < 35 ? 'lo' : ''}" style="font-family:var(--mono)">${o.loy}</b> <small class="sub">${loyTxt(o.loy)}</small></dd></dl>`;
     h += `<div class="gtrs">${o.tr.length ? o.tr.map(k => `<div><span class="gtr">${k} ${esc(GEN.TR[k].nm)}</span><small>${esc(GEN.TR[k].d)}</small></div>`).join('') : '<small class="sub">특기 없음</small>'}</div>`;
     if (!o.known) h += `<div class="sub" style="margin-top:6px;font-size:11.5px">이름만 전하는 장수라 능력은 등급(${stars(g.sk)})에 맞춰 어림했습니다.</div>`;
     h += '</div>';

@@ -245,7 +245,7 @@ const GEN = (() => {
     for (const g of lend) for (const t of of(g.ldr, g.sk).tr) tr.add(t);
     const st = subs.find(g => g.role === 'staff'), qm = subs.find(g => g.role === 'qm');
     const i = st ? blend(o.i, of(st.ldr, st.sk).i) : o.i, p = qm ? blend(o.p, of(qm.ldr, qm.sk).p) : o.p;
-    return { ...o, i, p, i0: o.i, p0: o.p, tr: [...tr], own: o.tr, staff: st ? st.ldr : '', qm: qm ? qm.ldr : '' };
+    return { ...o, _mind: null, i, p, i0: o.i, p0: o.p, tr: [...tr], own: o.tr, staff: st ? st.ldr : '', qm: qm ? qm.ldr : '' };
   }
   // 직책을 비운 부장들에게 알맞은 직책을 준다 (AI·시작할 때). 이미 정한 직책은 두고, 지휘관은 직책이 없다
   function autoRoles(a, era) {
@@ -262,6 +262,36 @@ const GEN = (() => {
   }
   // 통솔 61 이 보통 (−1 … +1)
   const lead = o => Math.max(-1, Math.min(1, (o.t - 61) / 25));
-  return { TR, PER, DB, ROLE, ROLES, of, has, army, autoRoles, blend, lead };
+  /* ---------- 지휘 버릇: 능력치와 성향이 AI의 판단을 어떻게 바꾸는가 ----------
+     엉뚱한 짓이 아니라 있을 법한 잘못을 한다. 지략이 낮으면 적의 세를 잘못 보고, 통솔이 낮으면 늦게 따로 움직이며,
+     무용이 낮으면 들이칠 때와 쫓을 때를 놓치고, 정치가 낮으면 먹을 것과 뒤를 살피지 않는다 */
+  const c01 = v => Math.max(0, Math.min(1, v));
+  const PM = { // K 싸움을 걸 문턱 · bias 적을 얕보거나 크게 봄 · reach 표적을 찾는 거리 · chase 추격 거리 · low 물러나 쉴 사기 · fear 겁내는 배수 · agg 공세 · stick 한번 정한 목표를 지키는 시간
+    bold: { K: 0.9, bias: -0.35, reach: 1.15, chase: 1.25, low: 35, fear: 1.15, agg: 1.15, stick: 1 },
+    calm: { K: 1, bias: 0, reach: 1, chase: 1, low: 38, fear: 1, agg: 1, stick: 1 },
+    cautious: { K: 1.2, bias: 0.4, reach: 0.75, chase: 0.6, low: 45, fear: 0.82, agg: 0.82, stick: 1 },
+    rash: { K: 0.8, bias: -0.7, reach: 1.35, chase: 1.8, low: 30, fear: 1.35, agg: 1.25, stick: 0.6 },
+  };
+  function mind(o) {
+    if (o._mind) return o._mind;
+    return o._mind = { ...(PM[o.per] || PM.calm), per: o.per,
+      sig: Math.max(0.03, Math.min(0.36, 0.46 - o.i * 0.0047)), // 세를 잘못 보는 폭 (지략 90: 4%, 60: 18%, 40: 27%)
+      lag: Math.max(0, Math.min(9, (66 - o.t) / 4)),            // 명이 바뀌는 데 더 걸리는 시간
+      co: c01((o.t - 35) / 45), wu: c01((o.w - 35) / 50), adm: c01((o.p - 35) / 45), iq: c01((o.i - 35) / 50) };
+  }
+  function mix(a, b, c) { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483647 ^ 0x5bd1e995); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+  // 적의 세를 몇 배로 보는가. 같은 장수가 같은 적을 보면 하루 반 동안 같은 값이다 (판단이 흔들리지 않는다)
+  function see(m, seed, who, tgt, t) {
+    const b = Math.floor((t + (tgt * 7) % 36) / 36), u = mix(seed + b * 101, who, tgt) + mix(seed + b * 211 + 7, tgt, who) - 1;
+    return Math.max(0.5, Math.min(1.9, Math.exp((u * 1.7 + m.bias) * m.sig)));
+  }
+  // 장수 카드에 쓰는 말: 능력치마다 [높을 때(78 이상), 낮을 때(52 미만)], 성향마다 한 줄
+  const HAB = {
+    i: ['적의 세를 정확히 읽는다', '적의 세를 자주 잘못 본다'], t: ['여러 부대를 한때에 움직인다', '부대가 늦게 따로 움직인다'],
+    w: ['들이칠 때와 쫓을 때를 안다', '추격과 돌격의 때를 놓친다'], p: ['병량이 닿는 데까지만 나아가고 빼앗은 성에 수비를 남긴다', '병량과 뒤를 살피지 않는다'],
+    per: { bold: '조금 불리해도 싸움을 건다', calm: '이길 만할 때 싸우고 정한 목표를 쉽게 바꾸지 않는다', cautious: '확실히 우세할 때만 싸우고 일찍 물러난다', rash: '가까운 적에게 덤비고 깊이 쫓는다' },
+  };
+  function mindTxt(o) { const L = []; for (const k of ['i', 't', 'w', 'p']) if (o[k] >= 78) L.push(HAB[k][0]); else if (o[k] < 52) L.push(HAB[k][1]); L.push(HAB.per[o.per]); return L.filter(Boolean).join(' · '); }
+  return { mind, see, mindTxt, HAB, TR, PER, DB, ROLE, ROLES, of, has, army, autoRoles, blend, lead };
 })();
 if (typeof module !== 'undefined') module.exports = { GEN };

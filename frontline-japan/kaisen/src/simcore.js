@@ -38,7 +38,8 @@ const SIMU = (() => {
     const planTxt = s => { const p = Bt.plan && Bt.plan[s]; return p ? PL()[p.k] : null; };
     const un = u => `${u.cm && u.cm.ldr && u.cm.ldr !== u.ldr ? u.cm.ldr : u.ldr}의 ${{ i: '보병대', s: '사격대', c: '기마대', g: '포대' }[u.type]}`;
     FL.autoAll(Bt, true); G.aiSides = [1, 2];
-    const frame = () => S.frames.push([G.t, G.units.filter(u => !u.dead).map(u => [u.id, Math.round((f ? W - u.x : u.x) * 10) / 10, Math.round((f ? H - u.y : u.y) * 10) / 10, Math.round(u.hp), Math.round(100 * u.org / FL.UT[u.type].org), u.st === 'ok' ? 0 : 1])]);
+    S.units = {}; // 도중에 전장을 떠나 목록에서 빠지는 대도 있으니 장면마다 적어 둔다
+    const frame = () => { for (const u of G.units) if (!S.units[u.id]) S.units[u.id] = { side: u.side, ty: u.type, men: Math.round(u.men0), ldr: u.cm ? u.cm.ldr : u.ldr, gen: u.gen ? 1 : 0 }; S.frames.push([G.t, G.units.filter(u => !u.dead).map(u => [u.id, Math.round((f ? W - u.x : u.x) * 10) / 10, Math.round((f ? H - u.y : u.y) * 10) / 10, Math.round(u.hp), Math.round(100 * u.org / FL.UT[u.type].org), u.st === 'ok' ? 0 : 1])]); };
     const point = () => { S.curve.push([G.t, ...[1, 2].map(s => Math.round(1000 * FL.menNow(Bt, s) / Math.max(1, Bt.men0[s])) / 10), ...[1, 2].map(s => Math.round(1000 * FL.strength(Bt, s) / Math.max(1, Bt.str0[s])) / 10)]); };
     point(); if (keep) frame();
     while (!Bt.over && G.t < lim) {
@@ -73,7 +74,6 @@ const SIMU = (() => {
       const g = Bt.M, N = g.N, gr = new Array(N), hg = new Array(N); let mn = 1e9, mx = -1e9; for (let i = 0; i < N; i++) { const h = G.hgt[i]; mn = Math.min(mn, h); mx = Math.max(mx, h); }
       for (let i = 0; i < N; i++) { const j = f ? N - 1 - i : i; gr[i] = g.grid[j]; hg[i] = Math.round(99 * (G.hgt[j] - mn) / Math.max(1, mx - mn)); }
       S.field = { W, H, gw: g.gw, gh: g.gh, cs: g.cs, grid: gr, hgt: hg, relief: Math.round(mx - mn), objs: Bt.objs.map(o => ({ nm: o.nm, x: f ? W - o.x : o.x, y: f ? H - o.y : o.y })) };
-      S.units = Object.fromEntries(G.units.map(u => [u.id, { side: u.side, ty: u.type, men: Math.round(u.men0), ldr: u.cm ? u.cm.ldr : u.ldr, gen: u.gen ? 1 : 0 }]));
     }
     return S;
   }
@@ -191,5 +191,5 @@ const SIMU = (() => {
     }
     return R;
   }
-  return { meta, mixes, geo, war, battle, SITE: () => FL.SITE, PLANS: () => PL(), TR: () => GEN.TR, PER: () => GEN.PER, ENT: () => SIM.ENT };
+  return { meta, mixes, geo, war, battle, SITE: () => FL.SITE, PLANS: () => PL(), TR: () => GEN.TR, PER: () => GEN.PER, HAB: () => GEN.HAB, ENT: () => SIM.ENT };
 })();
