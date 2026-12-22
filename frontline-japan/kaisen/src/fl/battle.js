@@ -333,7 +333,7 @@ const BAT = (() => {
       M.pass[i] = 1;
       let cf = TERR[t].foot, cw = TERR[t].wheel;
       if (g & F_ROAD) { cf = Math.min(cf, 0.62); cw = Math.min(cw, 0.5); }
-      else if (g & F_RIVER) { cf += deep[i] ? 7 : 1.6; cw += deep[i] ? 14 : 2.5; } // 깊은 강은 다리·나루가 아니면 몹시 더디다
+      else if (g & F_RIVER) { cf += deep[i] ? 7 : T.flood ? 5 : 1.6; cw += deep[i] ? 14 : T.flood ? 9 : 2.5; } // 깊은 강은 다리·나루가 아니면 몹시 더디다
       M.costF[i] = cf; M.costW[i] = cw;
     }
     M.nb8 = [-gw - 1, -gw, -gw + 1, -1, 1, gw - 1, gw, gw + 1];
@@ -463,7 +463,7 @@ const BAT = (() => {
     if (u.mix) {
       let sm = 0, sk = null; for (const k in u.mix) { const t = CG.ut[k]; if (t && FIRE[k] && typeOf(t) === 's') { sm += u.mix[k]; if (!sk || u.mix[k] > u.mix[sk]) sk = k; } }
       const sf = sm / Math.max(1, r.men);
-      if (ty === 'i' && !u.fire && sk && sf >= 0.12) { u.rng = FIRE[sk][0] * 0.9; u.fire = FIRE[sk][1] * 0.7 * clamp(sf * 2, 0.25, 1); }
+      if (ty === 'i' && !u.fire && sk && sf >= 0.12) { u.rng = FIRE[sk][0] * 0.9; u.fire = FIRE[sk][1] * 0.7 * clamp(sf * 2, 0.25, 1); u.fk = sk; }
       else if (ty === 's' && u.fire) u.fire *= clamp(0.35 + sf * 0.75, 0.5, 1);
     }
     u.ai = side !== Bt.ps || !Bt.cmdOK(a);
@@ -606,17 +606,18 @@ const BAT = (() => {
     if (site.narrow) { W = Math.round(clamp(170 + nMax * 2, 180, 232) / CS) * CS; H = Math.round(clamp(dep(ps) + dep(es) + 104, W * 0.95, 460) / CS) * CS; }
     else { W = Math.round(clamp(110 + nMax * 10.5, hit ? 212 : 170, 300) / CS) * CS; H = Math.round(W * 0.7 / CS) * CS; }
     const T = genTerrain(CG, B, W, H, rng, theta, site);
+    const h0 = CSIM.hourOf(CG), hour0 = h0 < 6 || h0 >= 18 ? 6 : h0, wait0 = h0 >= 18 ? 30 - h0 : h0 < 6 ? 6 - h0 : 0;
+    const wx0 = CSIM.wxCast(CG, B.x, B.y, wait0); T.flood = wx0.flood; // 큰물: 얕은 여울도 건너기 어렵다
     const { M, hg } = mkMap(T, B.nm);
     const objs = objectives(T, M, B, rng);
     for (const ob of objs) { const c = { i: M.cities.length, nm: ob.nm, x: ob.x, y: ob.y, size: ob.vp, port: 0, cell: M.cell(ob.x, ob.y), kind: ob.kind }; M.cities.push(c); M.CITY[c.nm] = c; }
     // 전장의 시계는 전역 시계에서 이어진다. 밤이면 날이 밝기를 기다려 06시에 싸운다
-    const h0 = CSIM.hourOf(CG), hour0 = h0 < 6 || h0 >= 18 ? 6 : h0, wait0 = h0 >= 18 ? 30 - h0 : h0 < 6 ? 6 - h0 : 0;
     const att = B.att || 0;
     const sc = {
       name: B.nm, year: 0, start: [2000, 1, 1, hour0], days: 99, attacker: att || es, sideNm: { 1: CG.sc.sides[1].nm, 2: CG.sc.sides[2].nm },
       vp: Object.fromEntries(objs.map(ob => [ob.nm, ob.vp])), src: { [ps]: { edges: 'S' }, [es]: { edges: 'N' } }, sup: { r0: 2000, r1: 2000 },
       spd: 2.4, cmb: 1, orgRec: 0.011, hpRec: 0, entRate: 1 / 80, entMax: 0.7, win: { decisive: 2, minor: 2 }, zocR: 11, zocHold: 5,
-      ai: { 1: null, 2: null }, q: {}, fireMul: (CG.era === 'sen' ? 0.85 : CG.era === 'mei' ? 1.15 : CG.era === 'rt' ? 0.9 : 1) * (CG.wx && (CG.wx.rain || CG.wx.snow) ? 0.6 : 1), wxNm: CG.wx ? CG.wx.nm : '',
+      ai: { 1: null, 2: null }, q: {}, fireMul: (CG.era === 'sen' ? 0.85 : CG.era === 'mei' ? 1.15 : CG.era === 'rt' ? 0.9 : 1), wxNm: wx0.nm,
       ech: [['사단', '부대'], ['군단', '진']],
     };
     // 공격하는 쪽은 밀고, 지키는 쪽은 형세를 본다 (전력이 크게 앞서면 나간다)
@@ -641,6 +642,7 @@ const BAT = (() => {
     // 전역 지도에서 포위된 쪽은 물러날 수 없다 (그 편의 군세가 모두 포위되어 있으면)
     Bt.trap = {}; Bt.trapWhy = {};
     for (const s of [1, 2]) { const L = CSIM.inBattle(CG, B, s); const T = L.map(a => CSIM.trapInfo(CG, a)); Bt.trap[s] = L.length > 0 && T.every(t => t.trapped); Bt.trapWhy[s] = Bt.trap[s] ? T[0].why : ''; }
+    Bt.wx = wx0; Bt.wxT = theta; wxBat(Bt, true); sc.weather = () => Bt.wm;
     G.btl = hooks(Bt);
     // 가까이 있던 군세 (30km 안): 회전 소식을 듣고 오는 데 걸리는 시간 (분). 전역 지도에서 이 회전으로 오던 군세는 그 길로
     Bt.sched = [];
@@ -682,6 +684,33 @@ const BAT = (() => {
     return Bt;
   }
 
+  /* ---------------- 전장의 날씨 ----------------
+     전역 지도의 비구름이 싸우는 동안에도 흘러간다. 10분마다 하늘을 고친다. 안개는 해가 오르며 걷힌다
+     Bt.wm: 엔진에 주는 이동 배율, Bt.see: 겨누고 알아볼 수 있는 거리 (칸, 1 = 25m) */
+  const WX_FIRE = { gun: [0.4, 0.12, 0.55], can: [0.5, 0.25, 0.6], old: [0.55, 0.3, 0.65], bow: [0.75, 0.5, 0.75], rifle: [0.8, 0.62, 0.8], sat: [0.88, 0.75, 0.85], inf: [0.92, 0.8, 0.88], art: [0.85, 0.7, 0.75] }; // 비, 큰비, 눈
+  function wxBat(Bt, init) {
+    const G = Bt.G, CG = Bt.CG, t = Bt.wait0 + G.t / 60, A = CSIM.wxCast(CG, Bt.B.x, Bt.B.y, Math.floor(t)), C = CSIM.wxCast(CG, Bt.B.x, Bt.B.y, Math.floor(t) + 1), f = t - Math.floor(t);
+    const w = Object.assign({}, A, { fog: A.fog + (C.fog - A.fog) * f }), was = Bt.wx; if (A.k === 'fog' && w.fog < 0.2) Object.assign(w, C, { fog: w.fog }); Bt.wx = w;
+    const gd = 1 - 0.2 * w.mud, mv = gd * (w.snow ? (w.heavy ? 0.65 : 0.82) : w.rain ? (w.heavy ? 0.84 : 0.94) : 1) * (w.fog > 0.5 ? 0.85 : 1), cv = (w.snow ? 0.88 : 1) * (1 - 0.12 * w.mud);
+    Bt.wm = { mv, sup: 1, mvT: { i: mv, s: mv, c: mv * cv, g: mv * (1 - 0.35 * w.mud) * (w.snow ? 0.8 : 1) } };
+    Bt.see = w.fog > 0.15 ? 7 + 60 * Math.pow(1 - w.fog, 2) : w.heavy ? (w.snow ? 14 : 26) : w.snow ? 34 : 999;
+    G.sc.orgRec = 0.011 * (w.snow ? (w.heavy ? 0.6 : 0.8) : w.rain ? (w.heavy ? 0.75 : 0.9) : 1); // 젖고 언 병사는 숨을 고르기 어렵다
+    // 바람이 부는 쪽 (전장 화면 각도)
+    Bt.wdir = w.wa - Bt.wxT - Math.PI / 2;
+    if (init || !was) return;
+    const m = (big, s) => Bt.events.push({ t: G.t, kind: 'wx', side: 0, big, msg: s });
+    if (was.fog > 0.45 && w.fog <= 0.45) m(true, '안개가 걷히고 양군의 깃발이 드러납니다'); 
+    const p = q => q.snow ? 2 : q.rain ? 1 : 0, a = p(was), b = p(w);
+    if (a !== b) m(true, b === 2 ? '눈발이 날리기 시작합니다. 발이 묶이고 시야가 좁아집니다' : b === 1 ? '비가 내리기 시작합니다. 화승이 젖고 땅이 물러집니다' : a === 2 ? '눈이 그칩니다' : '비가 그칩니다. 땅은 아직 질척입니다');
+    else if (b && w.heavy !== was.heavy) m(false, w.heavy ? (b === 2 ? '눈보라가 몰아칩니다' : '빗줄기가 굵어집니다') : b === 2 ? '눈발이 약해집니다' : '빗줄기가 가늘어집니다');
+  }
+  // 사격에 미치는 날씨: 젖은 화승, 안개, 바람
+  function wxFire(Bt, u, tgt) {
+    const w = Bt.wx; if (!w) return 1; let k = 1; const W = WX_FIRE[u.fk || u.k] || WX_FIRE.old;
+    if (w.snow) k *= W[2] * (w.heavy ? 0.7 : 1); else if (w.rain) k *= w.heavy ? W[1] : W[0]; else if (w.mud > 0.5 && u.type === 'g') k *= 0.9;
+    if (w.wind > 0.4) k *= 1 + (u.bow ? 0.45 : 0.18) * (w.wind - 0.4) * Math.cos(Math.atan2(tgt.y - u.y, tgt.x - u.x) - Bt.wdir); // 화살은 바람을 타고, 총은 연기에 가린다
+    return k;
+  }
   /* ---------------- 엔진에 끼우는 회전 규칙 ---------------- */
   function hooks(Bt) {
     const hAt = (G, u) => G.hgt[G.M.cell(u.x, u.y)];
@@ -703,7 +732,7 @@ const BAT = (() => {
       // 사격: 사거리 안의 적을 고른다. 아군과 맞붙은 적, 패주하는 적을 먼저. 아군을 가로질러 쏘지 않는다 (포는 넘겨 쏜다)
       fire(G, u, bySide, eff) {
         const T = UT[u.type]; if (u.st !== 'ok' || u.org < T.org * 0.12 || u.hid) return;
-        const R = u.rng || T.rng || 10, foes = bySide[3 - u.side].filter(e => !e.hid), friends = bySide[u.side];
+        const R = Math.min(u.rng || T.rng || 10, Bt.see || 999), foes = bySide[3 - u.side].filter(e => !e.hid), friends = bySide[u.side];
         const art = u.type === 'g' || u.bow; // 포와 활은 아군 머리 위로 넘겨 쏜다
         const clear = e => {
           const dx = e.x - u.x, dy = e.y - u.y, L = hyp(dx, dy) || 1;
@@ -721,7 +750,7 @@ const BAT = (() => {
         const d = hyp(tgt.x - u.x, tgt.y - u.y); const g = G.M.grid[G.M.cell(tgt.x, tgt.y)];
         let tm = TERR[g & 7].def / (1 + 0.5 * tgt.ent); const tc = G.M.cell(tgt.x, tgt.y); if ((g & F_FORT) && G.fortS[tc] === tgt.side) tm *= 1 - 0.45 * G.fortK[tc]; if (tgt.st === 'retreat') tm *= 1.4; if (tgt.type === 'c') tm *= 1.15; if (tgt.moved && !tgt.blockBy) tm *= 1.3; // 다가오는 적은 몸을 드러낸다
         const dh = hAt(G, u) - hAt(G, tgt); tm *= clamp(1 + dh * 0.006, 0.85, 1.15);
-        const fk = TAC.fireK(Bt, u, tgt, d); if (!fk) return;
+        const fk = TAC.fireK(Bt, u, tgt, d) * wxFire(Bt, u, tgt); if (!fk) return;
         let dmg = eff(u) * u.fire * tm * (1 - 0.6 * d / R) * (G.sc.fireMul || 1) * (G.sc.cmb || 1) * fk;
         if (u.moved) dmg *= 0.45; if (u.combat && u.blockBy) dmg *= 0.6;
         dmg *= 2 / (tgt.sz || 1); tgt.org = Math.max(0, tgt.org - dmg * K_ORG); tgt.hp -= dmg * K_HP * 0.8; tgt.combat = Math.max(tgt.combat, 1); tgt.ent = Math.max(0, tgt.ent - 0.002);
@@ -750,6 +779,7 @@ const BAT = (() => {
   function menNow(Bt, s) { let p = 0; for (const u of Bt.G.units) if (u.side === s && !u.dead) p += u.men0 * Math.max(0, u.hp) / 100; return p; }
   function tick(Bt) {
     const G = Bt.G; if (Bt.over) return;
+    if (G.t % 10 === 0) wxBat(Bt);
     if (!Bt.begun) { Bt.begun = true; Bt.phase = 'fight'; TAC.begin(Bt); } // 화면에서 싸움을 열어도 (startFight) 한 번은 부른다
     // 본진 곁 (300m) 부대는 기세가 오른다, 기마대 달린 거리
     const gens = G.units.filter(u => u.gen && !u.dead && u.st === 'ok');
@@ -943,5 +973,5 @@ const BAT = (() => {
   }
 
   const realAt = (CG, x, y) => { const h = REAL.find(CG, x, y); return h ? h.f : null; };
-  return { PLAN, SITE, siteOf, realAt, build, tick, apply, runAuto, autoAll, withdraw, surrender, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
+  return { wxBat, PLAN, SITE, siteOf, realAt, build, tick, apply, runAuto, autoAll, withdraw, surrender, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
 })();

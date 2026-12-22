@@ -145,31 +145,104 @@ const SIM = (() => {
   function edgeH(G, k, u, men) {
     const A = G.adj, c = A.cls[k], L = A.len[k], R = roadOf(G, k);
     if (c === 4) return L / 9 + 10 + A.wait[k] + (men || 0) / R.ferry;          // 뱃길: 배를 모으고 바람을 기다린다
-    if (c === 3) return L / 4 + 1 + (men || 0) / R.ferry + (G.wx && G.wx.flood ? 24 : 0);  // 나루: 배로 나눠 건넌다 (큰물이면 하루를 기다린다)
+    if (c === 3) return L / 4 + 1 + (men || 0) / R.ferry + (wxV(G, u).flood ? 24 : 0);  // 나루: 배로 나눠 건넌다 (큰물이면 하루를 기다린다)
     const up = Math.max(0, G.M.ve[A.to[k]] - G.M.ve[u]);
     return L / (BASE_V * R.sp * colF(men || 0, R) * wxRoad(G, k)) + up / 450;
   }
 
-  // 날씨가 길에 미치는 영향: 비는 길을 진창으로, 눈은 높은 고개를 거의 막는다
+  /* ---------------- 날씨 ----------------
+     비구름·눈구름이 서쪽에서 동쪽으로 흘러가며 지나는 곳마다 비를 뿌린다. 땅은 40km 칸으로 나누어 저마다 날씨와 진창을 따로 갖는다.
+     달: 음력. 장마(5월), 태풍(7~8월), 눈(11~1월). 안개는 비 갠 뒤 새벽에 낀다. 날씨의 난수는 전쟁의 난수와 따로 쓴다 */
+  const WC = 40, WX_CLEAR = { k: 'clear', kj: '晴', lv: 0, rain: false, snow: false, heavy: false, flood: false, fog: 0, wind: 0, wa: 0, mud: 0, wet: 0, nm: '맑음' };
+  function wxPr(m) { return m === 5 ? 0.42 : m === 6 ? 0.3 : m === 7 || m === 8 ? 0.26 : m === 3 || m === 4 ? 0.22 : m === 9 || m === 10 ? 0.19 : 0.18; } // 비나 눈이 내리는 시간의 몫
+  function wxInit(G) {
+    const M = G.M, nx = Math.ceil(M.W / WC), ny = Math.ceil(M.H / WC), n = nx * ny, vc = new Int32Array(M.nv);
+    for (let v = 0; v < M.nv; v++) vc[v] = clamp(Math.floor(M.vy[v] / WC), 0, ny - 1) * nx + clamp(Math.floor(M.vx[v] / WC), 0, nx - 1);
+    const F = G.wf = { nx, ny, vc, lv: new Float32Array(n), wet: new Float32Array(n), wd: new Float32Array(n), rc: new Uint8Array(n), sys: [], tmp: 0, wa: 0, w0: 0.2, rng: rng((G.seed * 48611 + 977) >>> 0), at: [], t: -1 };
+    const N = wxWant(G); for (let i = 0, k = Math.round(N); i < k; i++) wxSpawn(G, true);
+    const pr = wxPr(seasonM(G)); for (let i = 0; i < n; i++) F.wet[i] = pr * (0.4 + F.rng() * 0.8);
+    wxHour(G, true);
+  }
+  function wxWant(G) { const M = G.M, D = (M.W + 500) * (M.H + 400); return -Math.log(1 - wxPr(seasonM(G))) * D / (Math.PI * 115 * 115); }
+  function wxSpawn(G, any) {
+    const F = G.wf, M = G.M, r = F.rng, m = seasonM(G), ty = m >= 7 && m <= 8 && r() < 0.12; // 태풍
+    const life = 30 + r() * 50, q = { x: -250 + r() * (M.W + 500) - 90, y: -200 + r() * (M.H + 400), r: ty ? 210 + r() * 60 : 85 + r() * 95, p: ty ? 1.15 : 0.3 + Math.pow(r(), 1.4) * 0.75, vx: 5 + r() * 9, vy: -4 + r() * 6, life, t0: G.t - (any ? r() * life : 0), ty };
+    if (ty) { q.vx = 10 + r() * 6; q.vy = -9 - r() * 5; }
+    if (any) { q.x += q.vx * (G.t - q.t0); q.y += q.vy * (G.t - q.t0); }
+    F.sys.push(q);
+  }
+  // 그 자리, 그때의 비 세기 (0~1). 지금 떠 있는 구름이 흘러갈 자리로 앞날도 어림한다
+  function wxLv(G, x, y, t) {
+    let v = 0; for (const q of G.wf.sys) {
+      const e = (t - q.t0) / q.life; if (e <= 0 || e >= 1) continue; const dx = x - q.x - q.vx * (t - G.wf.t), dy = y - q.y - q.vy * (t - G.wf.t), d = hyp(dx, dy * 1.3) / q.r; if (d >= 1) continue;
+      v = Math.max(v, q.p * Math.sqrt(Math.sin(Math.PI * e)) * (1 - d * d));
+    } return v > 1 ? 1 : v;
+  }
+  const hash01 = (a, b, c) => { let h = (a * 374761393 + b * 668265263 + c * 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  function wxHour(G, init) {
+    const F = G.wf, r = F.rng, m = seasonM(G), n = F.nx * F.ny; if (!init) for (const q of F.sys) { q.x += q.vx; q.y += q.vy; }
+    F.t = G.t; F.sys = F.sys.filter(q => G.t - q.t0 < q.life);
+    if (!init && r() < wxWant(G) / 55) wxSpawn(G);
+    if (init || G.t % 6 === 0) { F.tmp = clamp(F.tmp * 0.9 + (r() - 0.5) * 0.5, -1, 1); F.w0 = clamp(F.w0 * 0.85 + r() * 0.12, 0, 0.75); F.wa += (r() - 0.5) * 0.7; }
+    const cold = m >= 11 || m <= 1, sn = cold && F.tmp < 0.25;
+    F.lv.fill(0); F.wd.fill(F.w0);
+    for (const q of F.sys) {
+      const e = (G.t - q.t0) / q.life; if (e <= 0 || e >= 1) continue; const A = q.p * Math.sqrt(Math.sin(Math.PI * e));
+      const i0 = Math.max(0, Math.floor((q.x - q.r) / WC)), i1 = Math.min(F.nx - 1, Math.floor((q.x + q.r) / WC)), j0 = Math.max(0, Math.floor((q.y - q.r) / WC)), j1 = Math.min(F.ny - 1, Math.floor((q.y + q.r) / WC));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = hyp((i + 0.5) * WC - q.x, ((j + 0.5) * WC - q.y) * 1.3) / q.r; if (d < 1) { const v = Math.min(1, A * (1 - d * d)), k = j * F.nx + i; if (v > F.lv[k]) F.lv[k] = v; F.wd[k] = Math.max(F.wd[k], Math.min(1, F.w0 + v * (q.ty ? 0.9 : 0.45))); } }
+    }
+    for (let k = 0; k < n; k++) {
+      const v = F.lv[k], on = v >= 0.15;
+      F.wet[k] = clamp(F.wet[k] + (on ? (sn ? 0.02 : 0.02 + v * 0.055) : -0.018 - F.wet[k] * 0.006), 0, 3.2);
+      F.rc[k] = !on ? (F.wet[k] > 0.7 ? 4 : 0) : sn ? (v >= 0.6 ? 5 : 3) : v >= 0.6 ? 2 : 1;
+    }
+    const c = hqOf(G, G.player || 1), was = G.wx; G.wx = c ? wxAt(G, c.x, c.y) : WX_CLEAR;
+    if (!init && c && was) {
+      const say1 = (key, d, msg) => { const K = G.wxM || (G.wxM = {}); if (K[key] != null && G.t - K[key] < 24 * d) return; K[key] = G.t; say(G, msg, { kind: 'event' }); }, at = nearPlace(G, c.x, c.y, 60), nm = at ? at.nm + ' 쪽: ' : '';
+      if (G.wx.flood && !was.flood) say1('flood', 6, nm + '큰비가 이어져 강물이 불었습니다 — 나루를 건너기 어렵고, 길이 진창입니다');
+      if (G.wx.snow && !was.snow) say1('snow', 20, nm + '눈이 내립니다 — 높은 고개는 거의 막히고, 수송이 더딥니다');
+      if (G.wx.heavy && G.wx.wind > 0.8 && !G.wx.snow) say1('storm', 5, nm + '폭풍우가 몰아칩니다 — 배가 뜨지 못하고, 화승과 활시위가 젖습니다');
+    }
+  }
+  // 새벽 안개: 젖은 땅, 바람 없는 아침. 가을과 봄에 짙다
+  function fogAt(G, k, day, h, wet, wind, m) {
+    if (h < 3 || h > 9) return 0; const p = (wet > 0.35 ? 0.5 : 0.1) * (m >= 8 && m <= 10 ? 1.4 : m === 2 || m === 3 ? 1.1 : 0.7) * (wind > 0.45 ? 0.2 : 1);
+    return hash01(k, day, G.seed | 0) < p ? (h >= 9 ? 0.35 : h === 8 ? 0.7 : 1) : 0;
+  }
+  // 그 자리의 날씨. 고정 날씨(G.wxFix: 모의전)가 있으면 그것
+  function wxAt(G, x, y) {
+    if (G.wxFix) return G.wxFix; const F = G.wf; if (!F) return G.wx || WX_CLEAR;
+    const k = clamp(Math.floor(y / WC), 0, F.ny - 1) * F.nx + clamp(Math.floor(x / WC), 0, F.nx - 1), o = F.at[k]; if (o && o.t === G.t) return o.w;
+    const h = hourOf(G), rc = F.rc[k], lv = F.lv[k], wet = F.wet[k], m = seasonM(G), day = G.t - h;
+    const fog = rc && rc !== 4 ? 0 : fogAt(G, k, day, h, wet, F.wd[k], m);
+    const w = wxMake({ lv: rc && rc !== 4 ? lv : 0, snow: rc === 3 || rc === 5, wet, fog, wind: F.wd[k], wa: F.wa, m });
+    F.at[k] = { t: G.t, w }; return w;
+  }
+  function wxMake({ lv = 0, snow = false, wet = 0, fog = 0, wind = 0.2, wa = 0, m = 0 }) {
+    const on = lv >= 0.15, heavy = on && lv >= 0.6, sn = on && snow, rain = on && !snow, flood = rain && wet > (m >= 5 && m <= 8 ? 1.5 : 1.9), mud = clamp((wet - 0.35) / 1.1, 0, 1), cold = m === 11 || m === 12 || m === 1;
+    const k = sn ? (heavy ? 'blizzard' : 'snow') : rain ? (heavy ? 'storm' : 'rain') : fog > 0.2 ? 'fog' : wind > 0.6 ? 'wind' : 'clear';
+    const nm = { blizzard: '큰눈', snow: '눈', storm: '큰비', rain: '비', fog: '안개', wind: '강풍', clear: cold ? '맑고 추움' : '맑음' }[k] + (flood ? ' · 강물이 붊' : !on && mud > 0.4 ? ' · 진창' : '');
+    return { k, kj: { blizzard: '吹雪', snow: '雪', storm: '大雨', rain: '雨', fog: '霧', wind: '風', clear: '晴' }[k], lv: on ? lv : 0, rain, snow: sn, heavy, flood, fog, wind, wa, mud, wet, nm };
+  }
+  // 모의전에서 고르는 날씨
+  const WX_PRE = { clear: {}, rain: { lv: 0.4, wet: 0.9 }, storm: { lv: 0.85, wet: 1.6, wind: 0.75 }, snow: { lv: 0.45, snow: true, wet: 0.4 }, fog: { fog: 1, wet: 0.7, wind: 0.05 }, wind: { wind: 0.85 } };
+  const wxPreset = k => Object.assign(wxMake(WX_PRE[k] || {}), { pre: k });
+  // 앞날의 날씨: 지금 떠 있는 구름만으로 어림한다 (새로 이는 구름은 알 수 없다)
+  function wxCast(G, x, y, dt) {
+    if (G.wxFix) { const w = G.wxFix; return w.pre === 'fog' ? wxMake({ fog: clamp(1.15 - dt / 3, 0, 1), wet: 0.7, wind: 0.1 }) : w; }
+    const F = G.wf; if (!F) return G.wx || WX_CLEAR; const now = wxAt(G, x, y); if (dt < 1) return now;
+    const lv = wxLv(G, x, y, G.t + dt), h = (hourOf(G) + Math.floor(dt)) % 24, m = seasonM(G), cold = m >= 11 || m <= 1;
+    let wet = now.wet; for (let i = 1; i <= dt; i++) { const v = wxLv(G, x, y, G.t + i); wet = clamp(wet + (v >= 0.15 ? 0.02 + v * 0.055 : -0.018 - wet * 0.006), 0, 3.2); }
+    const k = clamp(Math.floor(y / WC), 0, F.ny - 1) * F.nx + clamp(Math.floor(x / WC), 0, F.nx - 1), wind = clamp(F.w0 + lv * 0.45, 0, 1);
+    return wxMake({ lv, snow: cold && F.tmp < 0.25, wet, fog: lv < 0.15 ? fogAt(G, k, G.t + Math.floor(dt) - h, h, wet, wind, m) : 0, wind, wa: F.wa, m });
+  }
+  // 날씨가 길에 미치는 영향: 비는 길을 진창으로, 눈은 높은 고개를 거의 막는다. 비가 그쳐도 진창은 며칠 간다
   function wxRoad(G, k) {
-    const w = G.wx; if (!w || !(w.rain || w.snow)) return 1;
-    const A = G.adj, t = A.ter[k];
-    if (w.snow) { const z = Math.max(G.M.ve[A.to[k]], 0); return z >= 900 ? 0.2 : t === 2 ? 0.45 : t === 1 ? 0.6 : 0.75; }
-    return t ? 0.78 : 0.86;
+    const A = G.adj, F = G.wf, rc = G.wxFix ? (G.wxFix.snow ? 3 : G.wxFix.rain ? 1 : 0) : F ? F.rc[F.vc[A.to[k]]] : 0; if (!rc) return 1; const t = A.ter[k];
+    if (rc === 3 || rc === 5) { const z = Math.max(G.M.ve[A.to[k]], 0), q = rc === 5 ? 0.75 : 1; return (z >= 900 ? 0.2 : t === 2 ? 0.45 : t === 1 ? 0.6 : 0.75) * q; }
+    return rc === 2 ? (t ? 0.6 : 0.7) : rc === 1 ? (t ? 0.76 : 0.84) : t ? 0.87 : 0.92;
   }
-  // 날마다의 날씨 (전역 하나). 달: 음력. 장마(5월), 태풍(7~8월), 눈(11~1월)
-  function weatherDaily(G) {
-    const m = seasonM(G), w = G.wx || (G.wx = { rain: false, snow: false, flood: false, wet: 0 });
-    const pr = m === 5 ? 0.55 : m === 6 ? 0.4 : m === 7 || m === 8 ? 0.33 : m === 3 || m === 4 ? 0.3 : m === 9 || m === 10 ? 0.25 : 0.22;
-    const wet = G.rng() < (w.rain || w.snow ? Math.min(0.8, pr + 0.2) : pr); // 궂은 날은 이어지기 쉽다
-    const cold = m >= 11 || m <= 1;
-    w.snow = wet && cold && G.rng() < 0.6; w.rain = wet && !w.snow;
-    w.wet = w.rain ? w.wet + 1 : 0;
-    const was = w.flood; w.flood = w.rain && (w.wet >= 3 || (m >= 5 && m <= 8 && w.wet >= 2 && G.rng() < 0.5));
-    w.nm = w.snow ? '눈' : w.flood ? '큰비 · 강물이 붊' : w.rain ? '비' : cold ? '맑고 추움' : '맑음';
-    if (w.flood && !was) say(G, '큰비가 이어져 강물이 불었습니다 — 나루를 건너기 어렵고, 길이 진창입니다', { kind: 'event' });
-    if (w.snow && (G.wxSnowT == null || G.t - G.wxSnowT > 24 * 20)) { G.wxSnowT = G.t; say(G, '눈이 내립니다 — 높은 고개는 거의 막히고, 수송이 더딥니다', { kind: 'event' }); }
-  }
+  const wxV = (G, v) => wxAt(G, G.M.vx[v], G.M.vy[v]);
 
   /* ---------------- 길 찾기 (다익스트라) ---------------- */
   class Heap {
@@ -181,7 +254,7 @@ const SIM = (() => {
   // srcs: [[v, cost0], ...]. opt: side (뱃길 권한), max (시간 상한), stop (목표 꼭짓점), block (Uint8Array, 지나갈 수 없는 꼭짓점), km (시간 대신 거리)
   function dij(G, srcs, opt = {}) {
     const n = G.M.nv, A = G.adj; const dist = opt.dist || new Float64Array(n); dist.fill(Infinity); const prev = new Int32Array(n).fill(-1);
-    const h = new Heap(), side = opt.side || 3, max = opt.max || Infinity, km = opt.km, block = opt.block, pk = opt.pk ? new Int32Array(n).fill(-1) : null; let hit = -1;
+    const h = new Heap(), side = opt.side || 3, max = opt.max || Infinity, km = opt.km, block = opt.block, hz = opt.hz, pk = opt.pk ? new Int32Array(n).fill(-1) : null; let hit = -1;
     const bit = (side === 1 ? 1 : side === 2 ? 2 : 3) * (opt.sup ? 5 : 1); // sup: 수송대 (수운망도 쓴다)
     for (const [v, c] of srcs) if (v >= 0 && c < dist[v]) { dist[v] = c; h.push(c, v); }
     while (h.size) {
@@ -192,7 +265,7 @@ const SIM = (() => {
         if (!(A.msk[k] & bit)) continue; const v = A.to[k];
         if (block && block[v] && v !== opt.stop) continue;
         const w = opt.cost ? opt.cost(k, u) : km ? (A.cls[k] === 4 ? A.len[k] * 0.35 + 25 : A.len[k]) : edgeH(G, k, u, opt.men);
-        const pm = opt.pen ? opt.pen.get(k) : 0, nd = du + (pm ? w * (1 + Math.min(1, pm / 40000)) : w); /* 분진: 앞선 군세가 많이 쓴 길일수록 피한다 */ if (nd < dist[v]) { dist[v] = nd; prev[v] = u; if (pk) pk[v] = k; h.push(nd, v); }
+        const pm = opt.pen ? opt.pen.get(k) : 0, nd = du + (pm ? w * (1 + Math.min(1, pm / 40000)) : w) + (hz && hz[v] ? hz[v] * A.len[k] * 6 : 0); /* 분진: 앞선 군세가 많이 쓴 길일수록 피한다 */ if (nd < dist[v]) { dist[v] = nd; prev[v] = u; if (pk) pk[v] = k; h.push(nd, v); }
       }
     }
     return { dist, prev, pk, hit };
@@ -228,7 +301,7 @@ const SIM = (() => {
     for (const s of [1, 2]) { G.sides[s].men0 = G.armies.filter(a => a.side === s).reduce((t, a) => t + menOf(a), 0); G.sides[s].vp0 = vpOf(G, s); }
     if (sc.init) sc.init(G);
     G.started = true;
-    supply(G); supShare(G);
+    wxInit(G); supply(G); supShare(G);
     return G;
   }
   // [이름, 종류, 진영, 성벽, 승점, 병량(일), {lon,lat,kj,nm}]
@@ -345,12 +418,13 @@ const SIM = (() => {
 
   /* ---------------- 명령 ---------------- */
   // 목표 꼭짓점까지의 길을 낸다
+  const gripOf = (G, s) => { const R = G.supR && G.supR[s]; return R ? R.blk.hz : null; };
   function order(G, a, dest, o = {}) {
     if (a.dead || (a.st === 'rout' && !o.force)) return false;
     if (a.bat >= 0 && !o.force) return false;
     if (a.inPl >= 0) leavePlace(G, a);
     if (dest == null || dest < 0) { a.path = null; a.prog = 0; a.ord = 'hold'; a.dest = -1; a.tgt = -1; a.st = 'idle'; return true; }
-    const srcs = srcOf(G, a); const r = dij(G, srcs, { side: a.side, stop: dest, block: o.block, men: menOf(a), pen: o.pen });
+    const srcs = srcOf(G, a); const r = dij(G, srcs, { side: a.side, stop: dest, block: o.block, men: menOf(a), pen: o.pen, hz: gripOf(G, a.side) });
     if (!isFinite(r.dist[dest])) return false;
     let p = trace(r.prev, dest);
     // 출발점 정리: 지금 변의 앞쪽 끝에서 출발하는 길이면 진행도를 유지, 뒤쪽 끝이면 방향을 뒤집는다
@@ -569,7 +643,8 @@ const SIM = (() => {
       // 길의 종류와 지형, 행렬 길이, 오르막 (edgeSpeed). 나루·뱃길은 병력이 많을수록 건너는 데 오래 걸린다
       const sp = edgeSpeed(G, a, k, a.v, v0);
       if (c >= 3 && a.prog === 0 && a.embK !== k) { a.embK = k; a.embark = (c === 4 ? 10 + A.wait[k] : 1) + colMen(G, a) / roadOf(G, k).ferry; }
-      if (a.embark > 0) { const u = Math.min(left, a.embark); a.embark -= u; left -= u; if (a.embark > 0) break; }
+      if (a.embark > 0) { if (c === 4) { const w = wxV(G, a.v); if (w.wind > 0.8 || (w.heavy && w.rain)) { if (!(a.galeT > G.t - 72)) { a.galeT = G.t; if (a.side === G.player) say(G, `${a.ldr}: 바람과 물결이 거세어 배를 띄우지 못합니다. 잔잔해지기를 기다립니다`, { kind: 'supply', side: a.side, x: a.x, y: a.y }); } break; } }
+        const u = Math.min(left, a.embark); a.embark -= u; left -= u; if (a.embark > 0) break; }
       const need = (L - a.prog) / sp;
       if (need <= left) { left -= need; a.v = nx; a.prog = 0; a.path.shift(); a.embark = 0; a.embK = -1; }
       else { a.prog += sp * left; left = 0; }
@@ -578,6 +653,17 @@ const SIM = (() => {
     if (a.path && a.path.length) { const nx = a.path[0], k = edgeK(G, a.v, nx), L = k >= 0 ? A.len[k] : 1, f = clamp(a.prog / L, 0, 1); a.x = M.vx[a.v] + (M.vx[nx] - M.vx[a.v]) * f; a.y = M.vy[a.v] + (M.vy[nx] - M.vy[a.v]) * f; }
     else { a.x = M.vx[a.v]; a.y = M.vy[a.v]; a.path = null; a.prog = 0; if (a.st === 'march') a.st = 'idle'; arrive(G, a); }
     a.fat = Math.min(100, a.fat + (a.fm ? 2.3 : 1.1)); a.mh = (a.mh || 0) + 1; if (a.ent) dropEnt(G, a);
+    if (a.st !== 'rout') underCastle(G, a);
+  }
+  // 버티는 적 성을 에워싸지 않고 곁을 지나면 수비대가 뒤를 문다: 병사를 조금 잃고 지친다. 진짜 값은 뒤에 이어질 수송이 치른다
+  function underCastle(G, a) {
+    const R = G.supR && G.supR[a.side], hz = R && R.blk.hz; if (!hz || !hz[a.v] || !a.path || a.passive) return;
+    const p = G.places[R.blk.hp[a.v]]; if (!p || p.side === a.side || a.path[a.path.length - 1] === p.v || p.sg) return;
+    const D = defenders(G, p), m = D.reduce((t, b) => t + menOf(b), 0); if (m < 150) return;
+    const L = Math.min(m * 0.006, menOf(a) * 0.0025); takeLoss(a, L); book(G, a, L, 'withdraw'); G.sides[a.side].lost += L; a.fat = Math.min(100, a.fat + 0.4);
+    const K = a.byT || (a.byT = {}); if (K[p.id] > G.t - 240) return; K[p.id] = G.t;
+    if (!G.player || a.side === G.player) { if (a.side === G.player) say(G, `${a.ldr}: ${p.nm}을(를) 에워싸지 않고 지나칩니다 — 수비대 약 ${Math.round(m / 100) * 100 || 100}명이 뒤에 남아 수송을 습격합니다. 군세 일부를 떼어 감시하게 하십시오`, { kind: 'supply', side: a.side, x: a.x, y: a.y }); }
+    else if (seesXY(G, G.player, a.x, a.y)) say(G, `${a.ldr}의 군세가 ${p.nm}을(를) 지나쳐 갑니다 — 수비대가 뒤따르는 짐바리를 칩니다`, { kind: 'supply', side: p.side, x: a.x, y: a.y });
   }
   function arrive(G, a) {
     if (a.st === 'rout') { a.st = 'idle'; a.routT = G.t; a.resting = true; const p = G.places.find(p => p.side === a.side && p.kind === 'castle' && !p.sg && hyp(p.x - a.x, p.y - a.y) < 3); if (p) enterPlace(G, a, p); return; }
@@ -684,7 +770,7 @@ const SIM = (() => {
     B.hrs++;
     const sides = [1, 2].map(s => inBattle(G, B, s));
     if (!sides[0].length || !sides[1].length) return;
-    const rainK = G.wx && (G.wx.rain || G.wx.snow) ? 0.6 : 1; // 비·눈: 활시위가 젖고 화승이 꺼진다
+    const bw = wxAt(G, B.x, B.y), rainK = bw.heavy ? 0.4 : bw.rain || bw.snow ? 0.6 : bw.fog > 0.5 ? 0.8 : 1; // 비·눈: 활시위가 젖고 화승이 꺼진다. 안개: 겨눌 수 없다
     const early = B.hrs <= 2, wF = (early ? 1 : 0.7) * rainK, wS = early ? 0.3 : 1;
     const P = [0, 0], D = [1, 1], mens = [0, 0], E = [0, 0], cav = [0, 0], gun = [0, 0];
     for (let i = 0; i < 2; i++) {
@@ -1038,30 +1124,48 @@ const SIM = (() => {
   function supOut(G, p) {
     const o = SUP_OUT[p.kind]; if (!o || (p.capT && G.t - p.capT < 72)) return 0; // 막 빼앗은 곳은 사흘 동안 아직 거두지 못한다
     let v = (p.out != null ? p.out : o[0] + o[1] * Math.min(p.vp || 0, 8)) * ((G.sc.supK && G.sc.supK[p.side]) || 1);
-    return Math.round(v * seasonSup(G));
+    return Math.round(v * seasonSup(wxAt(G, p.x, p.y)));
   }
   // 계절·날씨: 수송대 속도 (장마·눈은 느리다)
-  function seasonSup(G) { const w = G.wx; return w ? (w.snow ? 0.6 : w.rain ? 0.8 : 1) : 1; }
+  function seasonSup(w) { return w.snow ? (w.heavy ? 0.45 : 0.6) : w.rain ? (w.heavy ? 0.65 : 0.8) : 1 - 0.1 * w.mud; }
   /* 수송 한 구간: day 걸리는 날, w 줄어드는 몫의 배율 (배는 짐바리보다 덜 먹고 덜 흘린다).
      강배는 내려갈 때 빠르고 거슬러 오를 때는 끌고 간다. 큰물이면 강을 거의 못 쓰고, 북쪽 바다는 겨울에 거의 닫힌다 */
   function supLeg(G, k) {
-    const A = G.adj, c = A.cls[k], L = A.len[k], w = G.wx || {}, bad = w.rain || w.snow;
-    if (c === 4) return [L / ROADS.w.cv + 0.6 + A.wait[k] / 24, 0.3];   // 배: 싣고 부리는 데 하루 남짓, 줄어드는 몫은 적다
+    const A = G.adj, c = A.cls[k], L = A.len[k], w = wxV(G, A.to[k]), bad = w.rain || w.snow;
+    if (c === 4) return [L / ROADS.w.cv + 0.6 + A.wait[k] / 24 + (w.wind > 0.8 ? 1 : 0), 0.3];   // 배: 싣고 부리는 데 하루 남짓, 줄어드는 몫은 적다
     if (c === 5) return [(L / (A.up[k] ? 14 : 40) + 0.4) * (w.flood ? 3 : bad ? 1.15 : 1), 0.4];
     if (c === 6) { const m = seasonM(G), H = A.wl[A.wi[k]].ch; return [(L / 55 + 0.6) * (w.flood ? 1.8 : bad ? 1.3 : 1) * (H.n && (m >= 10 || m <= 1) ? 3 : 1), 0.4]; }
     if (c === 3) return [0.35 + L / 40, 1];
-    return [L / (ROADS[(c === 2 ? 'm' : 's') + A.ter[k]].cv * seasonSup(G)), 1];
+    return [L / (ROADS[(c === 2 ? 'm' : 's') + A.ter[k]].cv * seasonSup(w)), 1];
   }
   // 물길 한 구간이 막혔나: 강은 가운데 나루 하나라도 적에게 막히면 끊기고, 바다는 적 포구 앞을 멀리 돌아간다
   function legShut(G, k, blk) { const A = G.adj, i = A.wi[k]; if (i < 0 || !blk) return 1; let n = 0; const W = A.wl[i]; for (const v of W.mid) if (blk[v]) n++; return !n ? 1 : W.ch.k === 'r' ? Infinity : 1 + 0.35 * n; }
-  function supCostFn(G, blk) { return k => { const [d, w] = supLeg(G, k); return d * w * (G.adj.wi[k] >= 0 ? legShut(G, k, blk) : 1); }; }
+  // 성의 견제: 수비대가 버틴 적 성의 둘레를 지나는 짐바리는 습격으로 줄어든다. 줄어드는 몫을 수송 날수로 바꾸어 더하므로, 짐은 성을 멀리 돌아가려 한다
+  function supCostFn(G, blk) { const hz = blk && blk.hz, A = G.adj; return k => { const [d, w] = supLeg(G, k), c = d * w * (A.wi[k] >= 0 ? legShut(G, k, blk) : 1); return hz && A.cls[k] < 4 && hz[A.to[k]] ? c + A.len[k] * hz[A.to[k]] / SUP_LOSS : c; }; }
+  /* 성마다 누르는 둘레 (4~10km)와 세기. 수비대가 많을수록 넓고 세다. 아군 야전군이 곁에서 수비대를 묶어 두면(감시·포위) 풀린다
+     hz: 1km 지나는 데 줄어드는 몫, hp: 누르는 거점 */
+  function castleGrip(G, p, s) {
+    if (p.side !== 3 - s || p.sg || p.kind === 'pass') return null; let m = 0, gs = 0, f = 0;
+    for (const a of G.armies) if (!a.dead && a.inPl === p.id && !a.passive && !a.waver) { m += menOf(a); gs += strength(G, a); }
+    if (m < 150) return null; const r = clamp(3 + Math.sqrt(m) / 9, 4, 10);
+    for (const a of G.armies) if (!a.dead && a.side === s && a.inPl < 0 && a.st !== 'rout' && !a.passive && !a.waver && hyp(a.x - p.x, a.y - p.y) < r + 2) f += strength(G, a);
+    const q = 0.065 * clamp(Math.sqrt(m / 2500), 0.2, 1.3) * clamp(1.25 - f / Math.max(1, gs), 0, 1); return { m, gs, r, q };
+  }
+  function castleHaz(G, s, blk) {
+    const M = G.M, hz = new Float32Array(M.nv), hp = new Int16Array(M.nv).fill(-1);
+    for (const p of G.places) {
+      const g = castleGrip(G, p, s); if (!g || g.q <= 0) continue; const R = Math.ceil(g.r / 4) + 1, cx = Math.floor(p.x / 4), cy = Math.floor(p.y / 4);
+      for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) { const L = M.vg.get((cx + dx) * 4096 + cy + dy); if (L) for (const i of L) { const d = hyp(M.vx[i] - p.x, M.vy[i] - p.y); if (d < g.r) { const v = g.q * (1 - 0.5 * d / g.r); if (hp[i] < 0 || v > hz[i]) hp[i] = p.id; hz[i] += v; } } }
+    }
+    blk.hz = hz; blk.hp = hp; return blk;
+  }
   // 구간이 쓰는 그릇: 길은 그 길, 강은 강 전체, 배는 싣고 부리는 두 포구. [열쇠, 하루 통행량, 이름]
   function supRes(G, k, cache) {
     let r = cache && cache.get(k); if (r) return r;
-    const A = G.adj, i = A.wi[k], f = seasonSup(G);
+    const A = G.adj, i = A.wi[k], w = wxV(G, A.to[k]), f = seasonSup(w);
     if (i < 0) { const R = roadOf(G, k); r = [[k, R.cap * f, R.nm]]; }
     else {
-      const W = A.wl[i], H = W.ch, fl = G.wx && G.wx.flood ? 0.4 : 1; r = [];
+      const W = A.wl[i], H = W.ch, fl = w.flood ? 0.4 : 1; r = [];
       if (H.k === 'r') r.push([1e7 + H.id, H.cap * fl, H.nm]);
       else for (const j of [W.i, W.j]) { const v = H.v[j], p = G.places.find(p => (p.v === v || hyp(p.x - G.M.vx[v], p.y - G.M.vy[v]) < 3)); r.push([2e7 + v, (p && p.kind === 'port' ? 90000 : p && p.vp >= 5 ? 70000 : H.k === 'l' ? 40000 : 36000) * fl * (f < 1 ? 0.8 : 1), H.p[j][0] + ' 포구']); }
     }
@@ -1079,12 +1183,12 @@ const SIM = (() => {
   function supply(G) {
     G.supR = G.supR || {};
     for (const s of [1, 2]) {
-      const blk = supBlock(G, s), srcs = [], src = new Map();
+      const blk = castleHaz(G, s, supBlock(G, s)), srcs = [], src = new Map();
       for (const p of G.places) if (p.side === s && SUP_OUT[p.kind] && !p.sg && !blk[p.v]) { srcs.push([p.v, 0]); if (!src.has(p.v) || supOut(G, p) > supOut(G, G.places[src.get(p.v)])) src.set(p.v, p.id); }
       const r = dij(G, srcs, { side: s, sup: true, block: blk, cost: supCostFn(G, blk), max: SUP_DAYS });
       const r0 = dij(G, srcs, { side: s, sup: true, cost: supCostFn(G), max: SUP_DAYS });
       const ok = new Uint8Array(G.M.nv); for (let i = 0; i < G.M.nv; i++) if (r.dist[i] <= SUP_DAYS) ok[i] = 1;
-      G.sup[s] = ok; G.supR[s] = { dist: r.dist, prev: r.prev, src, dist0: r0.dist, blk, t: G.t, max: SUP_DAYS };
+      G.sup[s] = ok; G._rear = null; G.supR[s] = { dist: r.dist, prev: r.prev, src, dist0: r0.dist, blk, t: G.t, max: SUP_DAYS };
     }
   }
   const supEff = d => clamp(1 - SUP_LOSS * d, 0, 1);
@@ -1095,7 +1199,7 @@ const SIM = (() => {
   function seasonM(G) { const L = lunarOf(G.sc, G.t); if (L) return L.m; const d = dateOf(G.sc, G.t); return ((d.getUTCMonth() + 11) % 12) || 12; }
   // 군세 바로 둘레(4km)는 맞붙은 적이 있어도 뒤로 병량이 들어온다
   function supOpen(G, a, blk) {
-    const s = a.side, M = G.M, b2 = blk.slice(), R = 2, cx = Math.floor(a.x / 4), cy = Math.floor(a.y / 4);
+    const s = a.side, M = G.M, b2 = Object.assign(blk.slice(), { hz: blk.hz, hp: blk.hp }), R = 2, cx = Math.floor(a.x / 4), cy = Math.floor(a.y / 4);
     for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) { const V = M.vg.get((cx + dx) * 4096 + cy + dy); if (V) for (const i of V) if (hyp(M.vx[i] - a.x, M.vy[i] - a.y) < 4) b2[i] = 0; }
     for (const p of G.places) if (p.side && p.side !== s && p.kind !== 'pass') b2[p.v] = 1;
     return b2;
@@ -1110,7 +1214,10 @@ const SIM = (() => {
       if (A.wi[k] >= 0) { const n = A.wl[A.wi[k]].ch.nm; if (!via.includes(n)) via.push(n); }
       for (const [, cap, nm] of supRes(G, k, cache)) if (cap < bot) { bot = cap; bnm = nm; }
     }
-    return { src: G.places[pid], d, eff: supEff(d), day, km, sea, riv, via, bot, bnm, path, ks, sent: 0, got: 0 };
+    // 성의 견제로 줄어드는 몫과 그 성들
+    const B = G.supR[G.places[pid].side].blk, raidBy = []; let raid = 0;
+    if (B.hz) for (let i = 0; i < ks.length; i++) { const u = path[i], h = A.cls[ks[i]] < 4 ? B.hz[u] : 0; if (h) { raid += h * A.len[ks[i]]; if (!raidBy.includes(B.hp[u])) raidBy.push(B.hp[u]); } }
+    return { src: G.places[pid], d, eff: supEff(d), day, km, sea, riv, via, bot, bnm, path, ks, sent: 0, got: 0, raid: Math.min(1, raid), raidBy };
   }
   /* 날마다 보급을 나눈다: 먹을 몫 먼저, 그다음 비축 (15일치까지). 거점 산출과 길의 통행량을 함께 쓴다.
      한 길에 다 싣지 않는다: 길이 붐빌수록 더디게 쳐서 옆길·물길로 나누어 싣고, 꽉 찬 길은 빼고 다시 찾는다 */
@@ -1118,14 +1225,14 @@ const SIM = (() => {
     G.supFlow = G.supFlow || {}; const A = G.adj;
     for (const s of [1, 2]) {
       const R = G.supR && G.supR[s]; if (!R) continue;
-      const left = new Map(), used = new Map(), rc = new Map(), L = [], at = new Map(), base = supCostFn(G, R.blk), bc = new Float64Array(A.to.length).fill(-1), wf = seasonSup(G);
+      const left = new Map(), used = new Map(), rc = new Map(), L = [], at = new Map(), base = supCostFn(G, R.blk), bc = new Float64Array(A.to.length).fill(-1);
       for (const p of G.places) if (p.side === s && SUP_OUT[p.kind] && !p.sg) { left.set(p.id, supOut(G, p)); (at.get(p.v) || at.set(p.v, []).get(p.v)).push(p.id); }
       // 성안의 군세와 성의 비축도 거점 산출에서 먹는다 (성안 1만이면 그만큼 내보낼 몫이 준다)
       for (const a of G.armies) if (!a.dead && a.side === s && a.inPl >= 0) { const p = G.places[a.inPl]; if (left.has(p.id)) left.set(p.id, Math.max(0, left.get(p.id) - menOf(a))); }
       const cost0 = k => { const q = A.rev[k], c = bc[q]; return c >= 0 ? c : (bc[q] = base(q)); };
       // 붐비는 만큼 비싸게, 꽉 찼으면 못 간다
       const cost1 = k => { const c = cost0(k); if (!used.size || c === Infinity) return c; let f = 1;
-        const q = A.rev[k]; if (A.wi[q] < 0) { const u = used.get(q); if (!u) return c; const z = u / (roadOf(G, q).cap * wf); return z >= 0.995 ? Infinity : c * (1 + 0.6 * z * z); }
+        const q = A.rev[k]; if (A.wi[q] < 0) { const u = used.get(q); if (!u) return c; const z = u / (roadOf(G, q).cap * seasonSup(wxV(G, A.to[q]))); return z >= 0.995 ? Infinity : c * (1 + 0.6 * z * z); }
         for (const [key, cap] of supRes(G, A.rev[k], rc)) { const u = used.get(key); if (!u) continue; const z = u / cap; if (z >= 0.995) return Infinity; f = Math.max(f, 1 + 0.6 * z * z); } return c * f; };
       for (const a of G.armies) {
         if (a.dead || a.side !== s) continue;
@@ -1157,7 +1264,9 @@ const SIM = (() => {
       for (let pass = 0; pass < 3; pass++) for (const a of order) { const T = a.supT, want = (T.need - T.gotUse) / (3 - pass); if (want > 1) { const g = take(a, want); T.gotUse += g; T.got += g; } }
       for (const a of L) { const T = a.supT; if (T.ref > 1) T.got += take(a, T.ref); }
       for (const a of L) {
-        const T = a.supT; T.k = clamp(T.gotUse / T.need, 0, 1);
+        const T = a.supT; let hit = 0, all = 0; for (const r of T.used.values()) { hit += r.got * r.raid; all += r.got; }
+        if (hit > 0) { const f = 1 - clamp(hit / all, 0, 0.95); T.got *= f; T.gotUse *= f; T.raid = 1 - f; } // 습격당한 몫은 거점에서 더 실어 보내도 메우지 못한다
+        T.k = clamp(T.gotUse / T.need, 0, 1);
         const U = [...T.used.values()].filter(r => r.got > 1).sort((x, y) => y.got - x.got); for (const r of U) r.eff = r.got / r.sent;
         T.ways = U.length; T.routes = U.concat(T.cand.filter(c => !U.some(r => r.src === c.src)).slice(0, Math.max(0, 5 - U.length)));
         const best = T.routes[0]; T.src = best.src; T.km = best.km; T.bot = best.bot; T.bnm = best.bnm; T.d = best.d; T.eff = best.eff;
@@ -1184,6 +1293,7 @@ const SIM = (() => {
   // 보급이 모자라는 까닭
   function supWhy(G, a) {
     const T = a.supT; if (!T || !T.routes.length) return '보급선 밖';
+    if (T.routes[0].raid > 0.12) return `${T.routes[0].raidBy.slice(0, 2).map(i => G.places[i].nm).join('·')} 수비대가 뒤에서 수송을 습격해 ${Math.round(100 * T.routes[0].raid)}%가 줆`;
     const F = G.supFlow && G.supFlow[a.side], dry = T.routes.filter(r => F && (F.left.get(r.src.id) || 0) < 50);
     if (T.eff < 0.5) return `${T.src.nm}에서 수송 ${T.d.toFixed(1)}일 — 오는 길에 ${Math.round(100 * (1 - T.eff))}%가 줆`;
     if (dry.length >= Math.min(2, T.routes.length)) return `${dry.map(r => r.src.nm).slice(0, 3).join('·')}의 산출을 여러 군세가 나눠 씀`;
@@ -1229,8 +1339,8 @@ const SIM = (() => {
   // 행군 낙오: 걸은 시간만큼. 강행군·궂은 날씨·지침·질 낮은 병사일수록 많다. 절반 남짓은 뒤따라와 돌아온다
   function marchAttrition(G, a) {
     const mh = a.mh || 0; a.mh = 0; if (mh <= 0 || a.inPl >= 0) return;
-    const w = G.wx || {}, m = menOf(a);
-    const r = (0.0016 + (a.fm ? 0.0045 : 0) + (w.rain ? 0.0015 : 0) + (w.snow ? 0.004 : 0) + Math.max(0, a.fat - 50) / 12000) * (1.25 - 0.5 * clamp(a.q, 0, 1)) * Math.min(1.6, mh / 10) * (HAS(a, '政') ? 0.8 : 1);
+    const w = wxAt(G, a.x, a.y), m = menOf(a);
+    const r = (0.0016 + (a.fm ? 0.0045 : 0) + (w.rain ? (w.heavy ? 0.003 : 0.0015) : 0) + (w.snow ? (w.heavy ? 0.007 : 0.004) : 0) + Math.max(0, a.fat - 50) / 12000) * (1.25 - 0.5 * clamp(a.q, 0, 1)) * Math.min(1.6, mh / 10) * (HAS(a, '政') ? 0.8 : 1);
     const L = m * r; if (L < 1) return;
     takeLoss(a, L); a.strag = (a.strag || 0) + L * 0.6; a.fled = (a.fled || 0) + L * 0.4; G.sides[a.side].lost += L;
     book(G, a, L * 0.4, 'sick'); { a.lossD.strag += L * 0.6; G.sides[a.side].lossD.strag += L * 0.6; }
@@ -1240,7 +1350,6 @@ const SIM = (() => {
     if (G.sc.era !== 'sen' && G.sc.era !== 'rt') return 0; const m = seasonM(G); return m === 4 || m === 5 || m === 9 ? 1 : 0;
   }
   function daily(G) {
-    weatherDaily(G);
     supply(G); supShare(G); worksDaily(G);
     const farm = farmSeason(G);
     if (farm && G.player && G.farmMsg !== seasonM(G)) { G.farmMsg = seasonM(G); say(G, `농번기입니다 (음력 ${seasonM(G)}월) — 들에 나간 군세에서 날마다 병사가 마을로 빠져나가고 사기가 떨어집니다. 성안의 군세는 덜합니다`, { kind: 'event' }); }
@@ -1297,8 +1406,8 @@ const SIM = (() => {
   // 군세가 적을 알아보는 거리 (km): 기마가 많을수록, 지략이 높을수록, 척후를 내보내면 멀리. 밤·비에는 짧다
   function visR(G, a) {
     let r = (a.inPl >= 0 ? 12 : 15) + 20 * Math.sqrt(cavFrac(G, a)) + (AB(a).i - 50) / 6 + (a.scout ? 14 : 0);
-    if (!daylight(hourOf(G))) r *= 0.6; if (G.wx && (G.wx.rain || G.wx.snow)) r *= 0.8;
-    return clamp(r, 6, 48);
+    if (!daylight(hourOf(G))) r *= 0.6; const w = wxAt(G, a.x, a.y); if (w.rain || w.snow) r *= w.heavy ? 0.65 : 0.8; if (w.fog > 0.2) r *= 1 - 0.6 * w.fog;
+    return clamp(r, 5, 48);
   }
   const placeVisR = p => (p.kind === 'castle' ? 16 : p.kind === 'port' ? 12 : 9);
   function seesXY(G, side, x, y) {
@@ -1311,7 +1420,7 @@ const SIM = (() => {
   function msgDelay(G, a) {
     if (G.sc.noDelay || (G.dif && G.dif.id === 0)) return 0; const h = hqOf(G, a.side); /* 쉬움: 전령 없이 바로 */ if (!h || h === a) return 0;
     const d = hyp(h.x - a.x, h.y - a.y); if (d < 5) return 0;
-    let v = 11; if (!daylight(hourOf(G))) v *= 0.6; if (G.wx && (G.wx.rain || G.wx.snow)) v *= 0.8;
+    let v = 11; if (!daylight(hourOf(G))) v *= 0.6; const w = wxAt(G, a.x, a.y); if (w.rain || w.snow) v *= w.heavy ? 0.65 : 0.8; if (w.fog > 0.5) v *= 0.8;
     return d * 1.3 / v;
   }
   // 늦게 닿는 명령: at 시각에 run 한다
@@ -1345,7 +1454,7 @@ const SIM = (() => {
   function step(G) {
     if (G.over) return;
     G.t++;
-    const h = hourOf(G);
+    const h = hourOf(G); wxHour(G);
     // 사건
     for (const ev of G.sc.events || []) {
       if (G.evDone.has(ev.id)) continue;
@@ -1392,7 +1501,7 @@ const SIM = (() => {
   }
 
   return { withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
-    routeSegs, legPts, ROADS, roadOf, colKm, colF, roadFree, edgeSpeed, pathHours, marchInfo, congest, book, LOSS_K, chouChance, persuadeCastle, splitMarch, visR, seesXY, placeVisR, cavFrac, hqOf, msgDelay, sendOrder, pendOf, cancelPend, wxRoad, weatherDaily, farmSeason, SUP_OUT, SUP_DAYS, supOut, supEff, supWhy, seasonM, RATION, supTrace, supShare,
+    routeSegs, legPts, ROADS, roadOf, colKm, colF, roadFree, edgeSpeed, pathHours, marchInfo, congest, book, LOSS_K, chouChance, persuadeCastle, splitMarch, visR, seesXY, placeVisR, cavFrac, hqOf, msgDelay, sendOrder, pendOf, cancelPend, wxRoad, wxAt, wxCast, wxLv, wxMake, wxPreset, WX_PRE, WC, farmSeason, SUP_OUT, SUP_DAYS, supOut, supEff, supWhy, seasonM, RATION, supTrace, supShare, castleGrip,
     ENT, entStage, entFx, dropEnt, SUP_R, supInfo, forage, entRate, ENT_PASSIVE, workAt, trapInfo, trapped, lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, wdCost, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
     vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, fixRoles, setRole, genETA, canSendGen, sendGen, GEN_KMH, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
 })();

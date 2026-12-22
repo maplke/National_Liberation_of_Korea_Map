@@ -473,6 +473,11 @@ const PLAN = (() => {
     if (!C.me.length || !C.eok.length) return;
     if (!P.home) { P.home = {}; for (const u of C.all) P.home[u.id] = [u.x, u.y]; }
     for (const u of C.all) if (!P.home[u.id]) P.home[u.id] = [u.x, u.y];
+    // 짙은 안개: 앞이 보이지 않으니 진을 지키며 걷히기를 기다린다. 적이 닿으면 싸운다
+    if (Bt.wx && Bt.wx.fog > 0.45 && !P.fogOut) {
+      if (C.all.some(u => u.combat) || C.eok.some(e => C.all.some(u => hyp(u.x - e.x, u.y - e.y) < Bt.see))) P.fogOut = 1;
+      else { Bt.lastFight = G.t; for (const u of C.me) if (u.path && u.ord && u.ord.ty !== 'hold') { u.path = null; u.ord = { ty: 'hold' }; } return; }
+    }
     adapt(Bt, s, P, C);
     // 통솔이 낮으면 본진에서 먼 대부터 새 명이 늦게 닿아 하던 일을 그대로 한다 (서로 어긋난다)
     if (C.m.lag > 0) {

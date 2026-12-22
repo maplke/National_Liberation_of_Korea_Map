@@ -97,7 +97,7 @@ const TAC = (() => {
     const off = Math.abs(wrap(Math.atan2(a.y - d.y, a.x - d.x) - (d.fa == null ? 0 : d.fa)));
     const sd = d.st === 'retreat' ? 0 : off > 2.1 ? 2 : off > 1.05 ? 1 : 0;
     if (sd) {
-      const m = 1 + ((sd === 2 ? 1.5 : 1.25) - 1) * fmv(d, 'flank');
+      const m = 1 + ((sd === 2 ? 1.5 : 1.25) - 1) * fmv(d, 'flank') * (Bt.wx && Bt.wx.fog > 0.45 ? 1.4 : 1); // 안개 속의 측면 공격은 더 놀랍다
       k *= m; d.flk = Math.max(d.flk || 0, sd); d.flkA = a.id;
       if (!d.flkN || G.t - d.flkN > 15) { d.flkN = G.t; if (d.side === Bt.ps || a.side === Bt.ps) ev(Bt, 'flank', a.side, `${a.nm}${jo(a.nm, '이', '가')} ${d.nm}의 ${sd === 2 ? '배후를' : '측면을'} 칩니다`, false, d.id); }
     }
@@ -116,7 +116,7 @@ const TAC = (() => {
           k *= 0.65; a.org = Math.max(0, a.org - UT.c.org * 0.06 * d.pike); a.runN = 0; a.chgUse = 0; shock(a, -6);
           if (!d.wallN || G.t - d.wallN > 20) { d.wallN = G.t; ev(Bt, 'wall', d.side, `${d.nm}의 창벽이 ${a.nm}의 돌격을 막아 냅니다`, false, d.id); }
         } else {
-          let ch = (TA.charge || 1.5) * (a.chgK || 1) * fmv(a, 'chg');
+          let ch = (TA.charge || 1.5) * (a.chgK || 1) * fmv(a, 'chg'); { const w = Bt.wx; if (w) ch = 1 + Math.max(0, ch - 1) * (1 - 0.55 * w.mud - (w.snow ? 0.35 : 0)); } // 진창과 눈에서는 말이 힘껏 달리지 못한다
           if (d.dr === 'sq' && !(d.drC > 0)) ch = 1; // 방진: 기마 돌격이 먹히지 않는다
           if (d.type === 's' || d.type === 'g') ch *= 1.2;
           if (d.type === 'i') ch = 1 + (ch - 1) * (sd ? 0.8 : 0.35);

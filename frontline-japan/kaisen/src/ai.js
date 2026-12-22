@@ -127,6 +127,7 @@ const AI = (() => {
     const free = [];
     for (const a of L) {
       if (a.bat >= 0 || a.st === 'rout' || a.fixed) { if (a.st === 'rout') a.tac = null; continue; }
+      if (a.mask != null) { if (maskKeep(G, a)) continue; endMask(G, a); }
       if (a.tac && !tacKeep(G, a)) endTac(G, a);
       if (a.tac) continue;
       if (SIM.locked(G, a)) { const ps = a.tag && post[a.tag]; if (!(ps && ps.lockOK)) continue; }
@@ -180,6 +181,68 @@ const AI = (() => {
     if (AD) prudence(G, side);
     tactics(G, side, S, post, AD);
   }
+  /* ---------- 뒤에 남는 성 ----------
+     적이 버틴 성을 지나쳐 가면 그 둘레를 지나는 수송이 습격으로 줄어든다. 가기 전에 셈한다:
+     뒤에 남는 성 때문에 보급이 얼마나 줄고, 품에 지닌 병량으로 그 일을 끝낼 수 있는가 */
+  function rearOf(G, side, p) {
+    const C = G._rear || (G._rear = {}), key = side + ':' + p.id; if (C[key]) return C[key];
+    const R = G.supR && G.supR[side], out = { keep: 1, extra: 0, by: [] }; if (!R) return out;
+    // 목표 둘레(3~14km)에서 짐이 가장 잘 닿는 자리
+    let bv = -1, bd = Infinity, v0 = -1, d0 = Infinity; const M = G.M, cx = Math.floor(p.x / 4), cy = Math.floor(p.y / 4);
+    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const L = M.vg.get((cx + i) * 4096 + cy + j); if (L) for (const v of L) { const d = hyp(M.vx[v] - p.x, M.vy[v] - p.y); if (d < 3 || d > 14) continue; if (R.dist[v] < bd) { bd = R.dist[v]; bv = v; } if (R.dist0[v] < d0) { d0 = R.dist0[v]; v0 = v; } } }
+    if (!isFinite(d0)) { C[key] = out; return out; } // 어차피 보급선 밖: 성 탓이 아니다
+    out.keep = bv >= 0 ? SIM.supEff(bd) : 0; out.extra = bv >= 0 ? Math.max(0, bd - d0) : 4.5;
+    const hp = R.blk.hp, hz = R.blk.hz;
+    if (bv >= 0) { let u = bv, n = 0; while (u >= 0 && n++ < 5000) { const q = hz[u] > 0 ? hp[u] : -1; if (q >= 0 && q !== p.id && !out.by.includes(q)) out.by.push(q); u = R.prev[u]; } }
+    else { // 아주 끊긴 곳: 곧은 길 위에서 막고 선 성을 찾는다
+      const f = field(G, p); let s = -1, sd = Infinity; for (const q of G.places) if (q.side === side && SIM.SUP_OUT[q.kind] && !q.sg && f.dist[q.v] < sd) { sd = f.dist[q.v]; s = q.v; }
+      let n = 0; while (s >= 0 && n++ < 5000) { const q = hz[s] > 0 ? hp[s] : -1; if (q >= 0 && q !== p.id && !out.by.includes(q)) out.by.push(q); s = f.prev[s]; }
+    }
+    C[key] = out; return out;
+  }
+  // 목표로 가는 길에 뒤에 남을 성을 보고 목표의 값을 고친다. 버틸 수 있으면 지나치고, 못 버티면 그 성부터 친다
+  function weighRear(G, side, goals, free, S) {
+    const add = new Map(), food = free.length ? free.reduce((t, a) => t + a.food, 0) / free.length : 8;
+    for (const g of goals) {
+      if (g.hold || g.strike) continue; const r = rearOf(G, side, g.p); g.rear = r.by; if (r.extra < 0.6 || !r.by.length) continue;
+      let h = Infinity; for (const a of free) h = Math.min(h, armyD(G, a, field(G, g.p))); if (!isFinite(h)) continue;
+      const men = free.reduce((t, a) => t + menOf(a), 0), str = baseStr(G, free), days = h / 12 + (g.p.kind === 'castle' ? Math.min(25, siegeDays(G, g.p, men, str)) : 2);
+      const lack = Math.max(0, 1 - r.keep) * 0.7 * days, ok = lack < food * 0.8;
+      g.w0 = g.w; g.w *= ok ? 1 / (1 + 0.08 * Math.min(3, r.extra)) : 0.45; g.dare = ok;
+      for (const id of r.by.slice(0, 2)) add.set(id, Math.max(add.get(id) || 0, g.w0 * (ok ? 0.15 : 0.6)));
+    }
+    for (const [id, w] of add) { const p = G.places[id], g = goals.find(g => g.p === p); if (g) { if (!g.hold) g.w += w * 0.6; } else goals.push({ key: p.key, w, p, rear: [] }); }
+  }
+  // 지나치는 성에는 수비대를 묶어 둘 만큼을 떼어 남긴다 (감시 부대). 뗄 여유가 없으면 각오하고 간다
+  function maskRear(G, side, goals, massK) {
+    for (const g of goals) {
+      if (g.hold || g.strike || !g.list.length || !g.rear || !g.rear.length) continue;
+      for (const id of g.rear) {
+        const q = G.places[id]; if (q === g.p || q.side !== 3 - side || q.sg || G.armies.some(b => !b.dead && b.side === side && b.mask === id)) continue;
+        const gs = foeSum(G, defenders(G, q)); if (gs < 1) continue;
+        // 통째로 맡길 만한 군세가 있으면 그 군세를 보낸다
+        const w = g.list.filter(a => a.inPl < 0 && a.bat < 0 && a.st !== 'rout' && !SIM.locked(G, a) && strength(G, a) >= gs * 1.15 && strength(G, a) < gs * 2.6 && g.own - strength(G, a) >= g.foe * massK * 0.9 && armyD(G, a, field(G, q)) < 36).sort((x, y) => strength(G, x) - strength(G, y))[0];
+        if (w && g.list.length > 1) { w.mask = id; w.maskT = G.t; w.goal = null; w.rel = null; g.own -= strength(G, w); g.list.splice(g.list.indexOf(w), 1); if (w.v !== q.v) order(G, w, q.v, { ord: 'siege' }); SIM.say(G, `${w.ldr}: ${q.nm}의 수비대를 묶어 두려고 남습니다`, { kind: 'info', side, x: w.x, y: w.y }); continue; }
+        const a = g.list.filter(a => a.inPl < 0 && a.bat < 0 && a.st !== 'rout' && !SIM.locked(G, a) && !(a.tag && G.sc.keepTag) && menOf(a) >= 4000 && hyp(a.x - q.x, a.y - q.y) < 12).sort((x, y) => menOf(y) - menOf(x))[0]; if (!a) continue;
+        const sm = strength(G, a) / menOf(a), n = Math.max(600, gs * 1.3 / sm); if (n > menOf(a) * 0.35 || g.own - n * sm < g.foe * massK * 0.8) continue;
+        const u = {}, k = n / menOf(a); for (const t in a.units) u[t] = Math.floor(a.units[t] * k);
+        const gA = a.gens.slice(), i = gA.findIndex((x, j) => j > 0 && !x.role && !x.hq && !x.tag), gB = i > 0 ? gA.splice(i, 1) : [];
+        const r = SIM.reorg(G, a, null, u, gA, gB); if (!r || !r.b) continue; const b = r.b;
+        b.mask = id; b.maskT = G.t; b.goal = null; b.tac = null; b.rel = null; if (!b.gens.length || !b.gens[0].tag) b.tag = null; order(G, b, q.v, { ord: 'siege' });
+        if (G.log) SIM.say(G, `${b.ldr}: ${q.nm}의 수비대를 묶어 두려고 ${Math.round(menOf(b) / 100) * 100}명이 남습니다`, { kind: 'info', side, x: b.x, y: b.y });
+      }
+    }
+  }
+  function maskKeep(G, a) {
+    const q = G.places[a.mask]; if (!q || q.side !== 3 - a.side || !defenders(G, q).length || G.t - a.maskT > 24 * 30) return false;
+    if (a.bat >= 0 || a.food < 1 || a.mor < 30) return false;
+    if (enemyNear(G, a.side, q.x, q.y, 14) > strength(G, a) * 1.3 || foeSum(G, defenders(G, q)) > strength(G, a) * 1.5) return false;
+    // 지키던 까닭이 없어졌으면 (앞에 나간 아군이 없으면) 돌아간다
+    if (G.t - a.maskT > 96 && !G.armies.some(b => !b.dead && b !== a && b.side === a.side && b.inPl < 0 && b.mask == null && hyp(b.x - q.x, b.y - q.y) < 90)) return false;
+    if (hyp(a.x - q.x, a.y - q.y) < 2.5) { if (a.st !== 'siege') { a.path = null; a.st = 'siege'; a.siege = q.id; a.ord = 'siege'; } } else if (goNeed(G, a, q.v)) order(G, a, q.v, { ord: 'siege' });
+    return true;
+  }
+  function endMask(G, a) { a.mask = null; if (a.st === 'siege') SIM.stop(G, a); a.siege = -1; }
   // 빼앗은 성을 비워 두지 않는다: 떠나기 전에 부대를 갈라 수비대로 남긴다
   function leaveGuard(G, side) {
     for (const p of G.places) {
@@ -583,6 +646,7 @@ const AI = (() => {
     // 길을 막아선 적: 여럿이 함께 치러 간다
     const bl = new Set(); for (const a of free) if (a.blk && G.t - a.blk.t < 72) bl.add(a.blk.id);
     for (const id of bl) { const b = G.A.get(id); if (!b || !fieldFoe(b, side) || goals.some(g => g.strike === b)) continue; goals.push({ key: 'army' + b.id, strike: b, w: 7, p: { id: -b.id, x: b.x, y: b.y, v: b.v, side: b.side, kind: 'army', vp: 0, walls: 0 } }); }
+    if (G.aiRear !== 0) weighRear(G, side, goals, free, S);
     for (const g of goals) {
       g.f = g.strike ? dij(G, [[g.p.v, 0]], { max: 200 }) : field(G, g.p);
       // 성을 에워싸는 데는 성벽을 넘을 힘이 아니라, 수비대의 출격과 구원군을 막을 힘이 든다 (강습은 에워싼 뒤에 따로 따진다)
@@ -604,6 +668,7 @@ const AI = (() => {
       }
     }
     allot(G, side, free, goals, S, agg, massK);
+    if (G.aiRear !== 0) maskRear(G, side, goals, massK);
     if (!G._pat) G._pat = {};
     const per0 = G.dif ? G.dif.period : PERIOD;
     for (const g of goals) {

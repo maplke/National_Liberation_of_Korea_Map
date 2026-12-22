@@ -168,7 +168,7 @@ const SIMU = (() => {
     const v = M.nearV(x0, y0, 40), x = v >= 0 && !rf ? M.vx[v] : x0, y = v >= 0 && !rf ? M.vy[v] : y0;
     const sc = { id: 'sim', map: base.map, era: base.era, cal: base.cal, lunar: base.lunar, nengo: base.nengo, name: '', year: base.year, start: [base.start[0], base.start[1], base.start[2], job.hour == null ? 8 : job.hour], days: 9, cmb: 1, sgK: 1, sides: base.sides, places: [], armies: [], ai: {} };
     const G = SIM.newGame(sc, { [base.map]: M }, { seed: (job.seed || 1) * 7919 + 13, player: 0, diff: 2 });
-    const rain = job.wx === 'rain', snow = job.wx === 'snow'; G.wx = { rain, snow, flood: false, wet: rain ? 1 : 0, nm: rain ? '비' : snow ? '눈' : '맑음' };
+    G.wxFix = G.wx = SIM.wxPreset(job.wx || 'clear');
     const mk = (s, d, ax, ay) => {
       let sk = d.sk || 3; if (d.st) { sk = 3 + (++cusN % 900000) * 1e-6; const nm0 = d.ldr, old = GEN.DB[nm0]; GEN.DB[nm0] = [d.st.t, d.st.w, d.st.i, d.st.p || 50, d.st.per, d.st.loy == null ? 90 : d.st.loy, d.st.tr || '']; GEN.of(nm0, sk); if (old) GEN.DB[nm0] = old; else delete GEN.DB[nm0]; }
       const a = SIM.addArmy(G, { side: s, nm: d.nm || d.ldr + ' 군', ldr: d.ldr, sk, men: d.men, mix: d.mix, q: d.q || 1, mor: d.mor || 80, ent: d.ent || 0, at: M.LL(ax, ay), hq: !!d.hq }); a.x = ax; a.y = ay; if (d.st) a.gens[0].sk = sk; return a;
@@ -185,7 +185,7 @@ const SIMU = (() => {
     const R = { seed: job.seed, w, min: S.min, end: S.end, plan: pl0, plan1: [S.plans[1], S.plans[2]], men, lost: [1, 2].map(s => Math.round(Math.min(men[s - 1], B.s[s].lost))), ld: [1, 2].map(s => rd(B.s[s].lossD)), curve: S.curve, first: S.first, gen: [1, 2].map(s => S.story.some(e => e.k === 'gen' && e.side === s) ? 1 : 0), site: Bt.site.nm, siteD: Bt.site.d };
     if (job.keep) {
       const K = PL(), nm = s => base.sides[s].nm, head = [];
-      head.push(`${job.place}. ${jo(Bt.site.nm, '이', '가')} 전장이었다. ${G.wx.nm === '맑음' ? '날은 맑았다' : G.wx.nm + '가 내렸다'}.`.replace('눈가', '눈이'));
+      head.push(`${job.place}. ${jo(Bt.site.nm, '이', '가')} 전장이었다. ${{ clear: '날은 맑았다', rain: '비가 내렸다', storm: '큰비가 쏟아졌다', snow: '눈이 내렸다', fog: '새벽 안개가 짙었다', wind: '바람이 거셌다' }[G.wx.pre] || G.wx.nm}.`);
       for (const s of [1, 2]) head.push(`${jo(nm(s), '은', '는')} ${sd[s].ldr}의 ${num(sd[s].men)}이었다. ${jo(K[pl0[s - 1]].nm, '을', '를')} 골랐다.` + (sd[s].ent >= 0.3 ? ` ${jo(SIM.ENT[SIM.entStage(sd[s].ent)].nm, '을', '를')} 두르고 기다렸다.` : ''));
       R.story = { head, L: S.story, tail: [1, 2].map(s => `${nm(s)}의 손실은 ${r10(R.lost[s - 1])}이다 (${lossTxt(R.ld[s - 1]) || '거의 없음'}).`), hour0: Bt.hour0 };
       R.field = S.field; R.units = S.units; R.frames = S.frames;
