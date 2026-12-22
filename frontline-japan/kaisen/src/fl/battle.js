@@ -147,6 +147,7 @@ const BAT = (() => {
   // 전장을 짓는다: 전역 지도의 실제 지리 (등고선·바다·강·가도)를 바탕으로, 터의 꼴에 따라 고개·협곡의 산벽과 산길을 세운다
   // 위쪽이 적, 아래쪽이 아군 (theta: 아군 → 적 방향)
   function genTerrain(CG, B, W, H, rng, theta, site) {
+    if (site.hit) return REAL.build(site.hit, W, H, rng, theta, site, FR, noise2, strokeG); // 이름난 싸움터: 실측 지형
     const M = CG.M, m = v => v / (FL_M * FR); // 미터 → 그림 칸
     const gw = Math.ceil(W / FR), gh = Math.ceil(H / FR), n = gw * gh;
     const T = { W, H, gw, gh, fr: FR, h: new Float32Array(n), cov: new Uint8Array(n), wat: new Uint8Array(n), ford: new Uint8Array(n), road: new Uint8Array(n), trail: new Uint8Array(n), wall: new Uint8Array(n), theta, site, rivers: [], roads: [], trails: [], fords: [], vil: [] };
@@ -295,11 +296,11 @@ const BAT = (() => {
   // 그림 격자 → 엔진 격자 (칸 하나 = 그림 4×4)
   function mkMap(T, nm) {
     const k = Math.round(CS / FR), gw = Math.floor(T.gw / k), gh = Math.floor(T.gh / k), N = gw * gh;
-    const grid = new Uint8Array(N), hg = new Float32Array(N);
+    const grid = new Uint8Array(N), hg = new Float32Array(N), deep = new Uint8Array(N);
     for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
-      const c = [0, 0, 0, 0]; let w2 = 0, w1 = 0, fd = 0, rd = 0, tl = 0, wl = 0, h = 0, hmn = 1e9, hmx = -1e9;
+      const c = [0, 0, 0, 0]; let w2 = 0, w1 = 0, fd = 0, rd = 0, tl = 0, wl = 0, dq = 0, h = 0, hmn = 1e9, hmx = -1e9;
       for (let yy = 0; yy < k; yy++) for (let xx = 0; xx < k; xx++) {
-        const i = (y * k + yy) * T.gw + x * k + xx; c[T.cov[i]]++; if (T.wat[i] === 2) w2++; else if (T.wat[i] === 1) w1++; if (T.ford[i]) fd++; if (T.road[i]) rd++; if (T.trail[i]) tl++; if (T.wall[i]) wl++;
+        const i = (y * k + yy) * T.gw + x * k + xx; c[T.cov[i]]++; if (T.wat[i] === 2) w2++; else if (T.wat[i] === 1) w1++; if (T.ford[i]) fd++; if (T.deep && T.deep[i]) dq++; if (T.road[i]) rd++; if (T.trail[i]) tl++; if (T.wall[i]) wl++;
         h += T.h[i]; hmn = Math.min(hmn, T.h[i]); hmx = Math.max(hmx, T.h[i]);
       }
       const j = y * gw + x, kk = k * k; h /= kk; hg[j] = h;
@@ -311,7 +312,7 @@ const BAT = (() => {
       let g = t;
       if (w2 * 2 >= kk) g = T_OPEN | F_WATER;
       else { if (rd) g |= F_ROAD; if (w1 && !fd) g |= F_RIVER; if (w1 && fd) g |= F_ROAD; }
-      grid[j] = g;
+      grid[j] = g; if (dq * 2 >= kk && !fd && !rd) deep[j] = 1;
     }
     // 경사는 이웃 칸과의 높이 차로 다시 본다 (칸 안이 평평해도 언덕 비탈)
     for (let y = 1; y < gh - 1; y++) for (let x = 1; x < gw - 1; x++) {
@@ -332,7 +333,7 @@ const BAT = (() => {
       M.pass[i] = 1;
       let cf = TERR[t].foot, cw = TERR[t].wheel;
       if (g & F_ROAD) { cf = Math.min(cf, 0.62); cw = Math.min(cw, 0.5); }
-      else if (g & F_RIVER) { cf += 1.6; cw += 2.5; }
+      else if (g & F_RIVER) { cf += deep[i] ? 7 : 1.6; cw += deep[i] ? 14 : 2.5; } // 깊은 강은 다리·나루가 아니면 몹시 더디다
       M.costF[i] = cf; M.costW[i] = cw;
     }
     M.nb8 = [-gw - 1, -gw, -gw + 1, -1, 1, gw - 1, gw, gw + 1];
@@ -357,7 +358,29 @@ const BAT = (() => {
     const a = T.theta + Math.atan2(lx, -ly); // 지도 좌표 각도 (x 동, y 남)
     const k = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8; return DIRN[k];
   }
+  // 실제 전장의 요지: 이름난 고지·마을·나루. 가운데에 가까울수록 값지다
+  function realObj(T, M) {
+    let big = 0; for (let q = 1; q < M.compN.length; q++) if (M.compN[q] > M.compN[big]) big = q;
+    const c = [], out = [], cen = (x, y) => 1 - Math.min(1, hyp((x - T.W / 2) / T.W, (y - T.H / 2) / T.H) / 0.55);
+    for (const [x, y, nm] of T.hills) c.push([nm, x, y, 4, 'hill', cen(x, y) * 1.4 + 0.25]);
+    for (const v of T.vil) c.push([/(성|성하|사학교|지)$/.test(v[3]) && (v[4] || !/노고|구치/.test(v[3])) ? v[3] : v[3] + (v[4] ? '성' : ' 마을'), v[0], v[1], v[2] > 9 ? 4 : 3, 'vil', cen(v[0], v[1]) + (v[2] > 9 ? 0.25 : 0)]);
+    for (const [x, y, nm] of T.fords) if (nm) c.push([nm, x, y, 3, 'ford', cen(x, y) * 1.2]); else c.push([`${compass(T, x, y)}쪽 ${T.deep[Math.floor(y / FR) * T.gw + Math.floor(x / FR)] ? '나루' : '여울'}`, x, y, 2, 'ford', cen(x, y) * 0.5]);
+    c.sort((a, b) => b[5] - a[5]);
+    for (const [nm, x, y, vp, kind, s] of c) {
+      if (out.length >= 6 || s < 0.12 || x < 6 || x > T.W - 6 || y < T.H * 0.08 || y > T.H * 0.92 || out.some(o => o.nm === nm || hyp(o.x - x, o.y - y) < 14)) continue;
+      const i = M.cell(x, y); let j = M.pass[i] && M.comp[i] === big ? i : -1;
+      if (j < 0) { let bd = 9; for (let k = 0; k < M.N; k++) if (M.pass[k] && M.comp[k] === big) { const d = hyp(M.cx(k) - x, M.cy(k) - y); if (d < bd) { bd = d; j = k; } } }
+      if (j >= 0) out.push({ nm, x: M.cx(j), y: M.cy(j), vp, kind });
+    }
+    if (out.length < 2) { // 이름난 곳이 하나뿐이면 가도의 길목을 더한다 (겹치지 않게 1km 쯤 떨어진 데)
+      const o = out[0] || { x: T.W / 2, y: T.H / 2 }; let b = null, bd = 1e9;
+      for (const p of T.roads) for (const [x, y] of p) { if (x < 10 || x > T.W - 10 || y < T.H * 0.15 || y > T.H * 0.85) continue; const d = Math.abs(hyp(x - o.x, y - o.y) - 42); if (d < bd && M.pass[M.cell(x, y)]) { bd = d; b = [x, y]; } }
+      if (b) out.push({ nm: '가도 길목', x: b[0], y: b[1], vp: 2, kind: 'cross' });
+    }
+    return out;
+  }
   function objectives(T, M, B, rng) {
+    if (T.real) return realObj(T, M);
     const out = [], used = []; let big = 0; for (let q = 1; q < M.compN.length; q++) if (M.compN[q] > M.compN[big]) big = q;
     const add = (nm, x, y, vp, kind) => { if (used.some(p => hyp(p[0] - x, p[1] - y) < 26)) return; const c = M.cell(x, y); const j = M.pass[c] ? c : nearestPass(M, c, 4); if (j < 0) return; used.push([x, y]); out.push({ nm, x: M.cx(j), y: M.cy(j), vp, kind }); };
     const place = (B.nm || '').replace(/\s*전투$/, '');
@@ -575,11 +598,13 @@ const BAT = (() => {
     const [px, py] = cen(ps), [ex, ey] = cen(es);
     const theta = hyp(ex - px, ey - py) > 0.05 ? Math.atan2(ey - py, ex - px) : -Math.PI / 2;
     // 터의 꼴: 고개·협곡이면 좁고 긴 전장 (군세는 앞뒤로 늘어선다)
-    const site = o.site ? Object.assign({}, SITE[o.site], { k: o.site, narrow: o.site === 'pass' || o.site === 'gorge' }) : siteOf(CG, B, theta); site.ps = ps; site.es = es;
+    const hit = (o.real == null ? !o.site : o.real) ? REAL.find(CG, B.x, B.y) : null;
+    const site = hit ? { ...SITE[hit.f.k], k: hit.f.k, nm: hit.f.nm, kj: hit.f.kj, d: hit.f.d, narrow: false, real: hit.f.id, hit, rise: 0, ter: 0 }
+      : o.site ? Object.assign({}, SITE[o.site], { k: o.site, narrow: o.site === 'pass' || o.site === 'gorge' }) : siteOf(CG, B, theta); site.ps = ps; site.es = es;
     const dep = s => Math.ceil(nReg(s) / 2.6) * 8 + 10;
     let W, H;
     if (site.narrow) { W = Math.round(clamp(170 + nMax * 2, 180, 232) / CS) * CS; H = Math.round(clamp(dep(ps) + dep(es) + 104, W * 0.95, 460) / CS) * CS; }
-    else { W = Math.round(clamp(110 + nMax * 10.5, 170, 300) / CS) * CS; H = Math.round(W * 0.7 / CS) * CS; }
+    else { W = Math.round(clamp(110 + nMax * 10.5, hit ? 212 : 170, 300) / CS) * CS; H = Math.round(W * 0.7 / CS) * CS; }
     const T = genTerrain(CG, B, W, H, rng, theta, site);
     const { M, hg } = mkMap(T, B.nm);
     const objs = objectives(T, M, B, rng);
@@ -917,5 +942,6 @@ const BAT = (() => {
     sorted.forEach((u, k) => { const [x, y] = at(L * (k + 0.5) / n); const nx = clamp(x, 3, M.W - 3), ny = clamp(y, y0, y1); if (!M.pass[M.cell(nx, ny)]) return; u.x = u.px = u.hx = nx; u.y = u.py = u.hy = ny; u.bx = null; if (u.hid && !TAC.coverOK(Bt, u)) u.hid = false; });
   }
 
-  return { PLAN, SITE, siteOf, build, tick, apply, runAuto, autoAll, withdraw, surrender, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
+  const realAt = (CG, x, y) => { const h = REAL.find(CG, x, y); return h ? h.f : null; };
+  return { PLAN, SITE, siteOf, realAt, build, tick, apply, runAuto, autoAll, withdraw, surrender, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
 })();

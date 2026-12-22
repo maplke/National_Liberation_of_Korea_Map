@@ -714,6 +714,7 @@
     openModal(`<div class="sub2">${fmtDT(G.t)} · ${TERR[B.terr] || ''}${B.pass ? ' · 길목' : ''}</div><h1>${esc(B.nm)}</h1>
       <p>${own.map(a => esc(a.ldr)).join(' · ')} <b>${fmtMen(men(own))}</b> 대 ${foe.map(a => esc(a.ldr)).join(' · ')} <b>${roughMen(men(foe))}</b></p>
       <p class="sub2">직접 지휘하면 전장이 펼쳐지고, 부대를 배치하고 전선·방어선·공세를 지휘합니다. 자동이면 전역 지도에서 시간 단위로 싸움이 이어집니다. 회전 정보 창의 [직접 지휘]로 나중에 들어갈 수도 있습니다.</p>
+      ${(f => f ? `<p class="sub2"><b>전장 · ${esc(f.nm)} (${f.kj})</b> 실측 지형. ${esc(f.d)}.</p>` : '')(FL.realAt(G, B.x, B.y))}
       ${avoidTxt}
       <div class="row"><button class="btn" data-m="never">앞으로 묻지 않기</button>${free.length ? `<button class="btn warn" data-m="avoid">회전을 피함</button>` : ''}<button class="btn" data-m="auto">자동으로</button><button class="btn pri" data-m="tac">직접 지휘</button></div>`,
       m => { closeModal();
@@ -1092,7 +1093,7 @@
       if (near.length) h += `<div class="blk"><h3>성 밖</h3>${near.map(armyRow).join('')}</div>`;
     } else if (B) {
       title = B.nm;
-      h += `<div class="blk"><div class="sub">${B.over ? '끝난 회전' : `${B.hrs}시간째`} · ${TERR[B.terr] || ''}${B.pass ? ' · 길목' : ''}${B.assault >= 0 ? ' · 강습' : ''}${B.tb > 1.05 && B.def ? ` · ${esc(sideOf(B.def).nm)} 지형 이점 ×${B.tb.toFixed(2)}` : ''}</div></div>`;
+      h += `<div class="blk"><div class="sub">${B.over ? '끝난 회전' : `${B.hrs}시간째`} · ${TERR[B.terr] || ''}${B.pass ? ' · 길목' : ''}${B.assault < 0 && FL.realAt(G, B.x, B.y) ? ` · 실측 전장 「${FL.realAt(G, B.x, B.y).nm}」` : ''}${B.assault >= 0 ? ' · 강습' : ''}${B.tb > 1.05 && B.def ? ` · ${esc(sideOf(B.def).nm)} 지형 이점 ×${B.tb.toFixed(2)}` : ''}</div></div>`;
       for (const s of [1, 2]) {
         const S = B.s[s], L = B.over ? [...S.ids].map(id => G.A.get(id)).filter(b => b && !b.dead) : SIM.inBattle(G, B, s), now = B.over ? Math.max(0, S.men0 - S.lost) : L.reduce((t, b) => t + menOf(b), 0);
         h += `<div class="blk"><h3 style="color:${col(s)};filter:brightness(1.9)">${esc(sideOf(s).nm)}${B.att === s ? ' · 공격' : B.def === s ? ' · 방어' : ''}</h3><dl class="kv"><dt>처음</dt><dd>${G.player && s !== G.player ? roughMen(S.men0) : fmtMen(S.men0)}</dd><dt>${B.over ? '남음' : '지금'}</dt><dd>${G.player && s !== G.player ? roughMen(now) : fmtMen(now)}</dd><dt>손실</dt><dd>${G.player && s !== G.player ? roughMen(S.lost) : fmtMen(S.lost)}</dd></dl><div style="margin-top:6px">${L.map(armyRow).join('')}</div>`;
@@ -1222,6 +1223,7 @@
       <h2>행군과 길</h2><p class="sub2">길마다 빠르기와 1km에 늘어서는 병력(짐바리·소부대 사이 간격 포함)이 다릅니다: <b>큰 가도</b>(기준 속도, 1km에 2,000명) · <b>가도 산길</b>(80%, 1,500) · <b>가도 고개</b>(62%, 1,000) · <b>샛길</b>(85%, 1,300) · <b>산길</b>(68%, 800) · <b>고갯길</b>(50%, 500). 3만 명이 큰 가도 한 줄로 가면 행렬이 15km라 꼬리가 따라오느라 하루 행정이 24km로 줄고, 6만 명이면 30km 행렬로 하루 17km밖에 못 갑니다 (최대 절반까지 느려짐). 같은 길로 앞서가는 아군이 있으면 그 행렬에 막힙니다. 그래서 큰 군세는 <b>분진</b>합니다: 여러 군세를 함께 골라 한곳으로 보내면 앞선 군세가 고른 길을 다음 군세가 되도록 피해 나란한 길로 나누어 갑니다 (마지막 길목만 함께 씀). AI도 같은 목표로 모이는 군세들을 나누어 보냅니다. 작은 군세(2,500명 이하)는 조금 더 빠르고, 오르막은 느립니다. <b>나루</b>는 배로 나눠 건너 시간당 3천 명, <b>뱃길</b>은 배를 모으고 바람을 기다린 뒤 시간당 1.2만 명이 탑니다. 걸은 만큼 <b>낙오</b>가 생깁니다 (강행군·비·눈·지침·질 낮은 병사일수록 많고, 그중 6할은 보급을 받으며 쉬면 며칠에 걸쳐 돌아옴). 지도를 확대하면 산길(갈색 점선)·고개(붉은 점선)와 고개 마루(峠)가 보이고, 군세 창의 <b>행군</b> 칸에 지금 길과 행렬 길이·실제 속도가 나옵니다.</p>
       <h2>회전 소식과 가세</h2><p class="sub2">회전이 벌어지면 30km 안의 아군 군세에게 함성이 들렸다는 소식과 가세하는 데 걸리는 시간이 옵니다. AI는 반나절 남짓 거리의 군세를 보내 가세합니다. 회전을 직접 지휘하는 동안에도 그 회전으로 오던 군세는 전역 지도의 행군 시간대로 도착하고, 넓은 들에서는 실제로 온 방위(동·서·남·북)의 전장 가장자리로 들어옵니다.</p>
       <h2>손실</h2><p class="sub2">잃은 병력은 <b>전사</b>·<b>부상</b>(대열에서 빠짐)·<b>도주</b>·<b>포로</b>·<b>낙오</b>(나중에 돌아올 수 있음)로 나누어 셉니다. 맞붙어 싸우면 부상이 가장 많고, 패주해 추격을 받으면 전사와 포로가 늘고, 무너지면 병사들이 흩어져 달아납니다. 포위된 채 무너지거나 성이 떨어지면 남은 병력이 포로가 됩니다. 회전 보고와 끝 화면, 군세 창에 갈래별로 나옵니다.</p>
+      <h2>실측 전장</h2><p class="sub2">이름난 싸움터 ${RFIELDS.length}곳은 지어낸 지형이 아니라 실제 땅으로 짓습니다: ${RFIELDS.map(f => f.nm).join(' · ')}. 이 둘레에서 회전이 벌어지면 위성이 잰 표고와 실제 물길 위에서, 이름 있는 산과 마을과 나루를 두고 싸웁니다. 가로세로 비율과 거리는 실제와 같습니다. 깊은 강은 다리와 나루가 아니면 건너는 데 오래 걸립니다. 표고와 물길은 오늘날의 것이고, 옛길·숲·마을 크기와 메워진 늪·호수는 어림한 것입니다.</p>
       <h2>회전 터 (戰場)</h2><p class="sub2">회전의 전장은 그 자리의 실제 지리로 짓습니다. 전역 지도의 등고선·해안선·강·가도를 그대로 옮기고, 터의 꼴에 따라 싸움이 달라집니다. <b>峠 고개</b>: 가도가 산마루를 넘는 길목. 폭 수백 m의 골짜기라 군세가 앞뒤로 늘어서고, 지키는 쪽이 마루를 쥡니다. <b>峽 협곡</b>: 양옆이 가파른 산인 좁은 골짜기. 날개를 펼 수 없어 정면이 좁고, 수가 많아도 한꺼번에 싸우지 못합니다. 두 곳 모두 산허리에 좁은 <b>산길</b>이 있을 수 있어 작은 별동대가 적의 등 뒤로 내려설 수 있습니다. <b>盆 분지</b>: 산에 둘러싸인 들 (세키가하라). <b>濱 해안 길</b>, <b>川 강 건너기</b>(여울로만 건넘), <b>町 성시</b>, <b>丘 구릉</b>, <b>原 들판</b>. 양군은 같은 인원으로 대를 나누므로 부대 수가 곧 병력이고, 큰 대일수록 세게 치고 덜 잃습니다.</p>
       <h2>회전 직접 지휘</h2><p class="sub2">아군이 낀 회전이 벌어지면 직접 지휘할지 묻습니다 (회전 정보 창의 [직접 지휘]로도 들어갑니다). 전장은 1칸 50m, 한 걸음이 1분인 작은 전선 사령부입니다. 땅마다 주인이 있고 붉은 선이 전선입니다. 노란 구역에 부대를 배치하고 [전투 개시]를 누르십시오.</p><table>
       <tr><td>클릭 · Shift+클릭</td><td>부대 고르기 · 더하기</td><td>Shift+끌기</td><td>범위 고르기</td></tr>

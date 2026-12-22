@@ -172,7 +172,13 @@ const TACUI = (() => {
       // 신사 도리이
       const tx = vx + vr * 0.9, ty = vy - vr * 0.6; g.strokeStyle = 'rgba(190,56,40,.95)'; g.lineWidth = 0.2; g.beginPath(); g.moveTo(tx - 0.7, ty - 0.9); g.lineTo(tx + 0.7, ty - 0.9); g.moveTo(tx - 0.55, ty - 0.6); g.lineTo(tx + 0.55, ty - 0.6); g.moveTo(tx - 0.45, ty - 0.9); g.lineTo(tx - 0.45, ty + 0.4); g.moveTo(tx + 0.45, ty - 0.9); g.lineTo(tx + 0.45, ty + 0.4); g.stroke();
     }
-    // 10) 산 이름 대신 높은 곳 표시 (▲와 높이)
+    // 10) 실제 전장: 산·강·마을 이름 (이노 화풍의 한자)
+    if (T.real) {
+      const put = (t, x, y, s, col, rot) => { g.save(); g.translate(x, y); if (rot) g.rotate(rot); g.font = `600 ${s}px ${MINCHO}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(246,238,214,.85)'; g.lineWidth = s * 0.28; g.strokeText(t, 0, 0); g.fillStyle = col; g.fillText(t, 0, 0); g.restore(); };
+      for (const [x, y, nm, kj] of T.hills) { g.fillStyle = 'rgba(70,46,24,.95)'; g.beginPath(); g.moveTo(x, y - 1.3); g.lineTo(x + 1.2, y + 0.8); g.lineTo(x - 1.2, y + 0.8); g.closePath(); g.fill(); put(kj, x, y - 3.6, 3, 'rgba(70,46,24,.95)'); }
+      const done = new Set();
+      for (const R of RIV) { if (!R.nm || done.has(R.nm)) continue; const q = R.pts.filter(([x, y]) => x > 12 && x < T.W - 12 && y > 8 && y < T.H - 8); if (q.length < 3) continue; done.add(R.nm); const i = Math.floor(q.length * 0.4), a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)]; let an = Math.atan2(b[1] - a[1], b[0] - a[0]); if (an > Math.PI / 2) an -= Math.PI; if (an < -Math.PI / 2) an += Math.PI; put(R.nm, q[i][0] - Math.sin(an) * (R.half + 2) * -1, q[i][1] - Math.cos(an) * (R.half + 2), 2.6, 'rgba(40,82,98,.95)', an); }
+    }
     g.restore();
     // 11) 테두리: 이중선
     g.strokeStyle = 'rgba(70,48,26,.85)'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); g.lineWidth = 0.8; g.strokeRect(7, 7, w - 14, h - 14);

@@ -21,7 +21,7 @@ const SIMU = (() => {
       sides: { 1: { nm: sc.sides[1].nm, c: sc.sides[1].c }, 2: { nm: sc.sides[2].nm, c: sc.sides[2].c } }, goal: sc.goal,
       armies: sc.armies.map((a, i) => ({ i, side: a.side, nm: a.nm, ldr: a.ldr || a.nm, men: a.men, mix: typeof a.mix === 'string' ? a.mix : '', q: a.q || 1, gar: !!a.gar, st: GEN.of(a.ldr || a.nm, a.sk || 3) })),
       houses: (sc.houses || []).map(h => ({ id: h.id, nm: h.nm, seki: h.seki, note: h.note, men: h.armies.reduce((t, a) => t + a.men, 0), armies: h.armies.map(a => ({ nm: a.nm, ldr: a.ldr, men: a.men, mix: a.mix, q: a.q || 1, st: GEN.of(a.ldr, a.sk || 3) })) })),
-      places: sc.places.map(p => ({ key: p[0], nm: (p[6] && p[6].nm) || p[0], kind: p[1], side: p[2] })),
+      places: sc.places.map(p => ({ key: p[0], nm: (p[6] && p[6].nm) || p[0], kind: p[1], side: p[2] })).concat(RFIELDS.filter(f => sc.map === 'kyushu' ? f.c[0] < 132.2 : f.c[0] > 132.2 && (sc.era !== 'rt' || f.w !== 'j')).map(f => ({ key: 'f:' + f.id, nm: f.nm, kind: 'real', side: 0 }))),
       cities: mapOf(sc.map).cities.filter(c => c.size >= 2).map(c => c.nm),
     }));
   }
@@ -163,8 +163,9 @@ const SIMU = (() => {
   let cusN = 0;
   function battle(job) {
     const base = scOf(job.id), M = mapOf(base.map), sd = job.side;
-    const c = M.CITY[job.place] || M.cities[0], bp = (base.places || []).find(p => p[0] === job.place), at = bp && bp[6] && bp[6].at, [x0, y0] = at ? M.P(at[0], at[1]) : [c.x, c.y];
-    const v = M.nearV(x0, y0, 40), x = v >= 0 ? M.vx[v] : x0, y = v >= 0 ? M.vy[v] : y0;
+    const rf = String(job.place).slice(0, 2) === 'f:' ? RFIELDS.find(f => f.id === job.place.slice(2)) : null; if (rf) job = Object.assign({}, job, { place: rf.nm, site: '' }); // 실측 전장을 바로 고름
+    const c = M.CITY[job.place] || M.cities[0], bp = (base.places || []).find(p => p[0] === job.place), at = rf ? rf.c : bp && bp[6] && bp[6].at, [x0, y0] = at ? M.P(at[0], at[1]) : [c.x, c.y];
+    const v = M.nearV(x0, y0, 40), x = v >= 0 && !rf ? M.vx[v] : x0, y = v >= 0 && !rf ? M.vy[v] : y0;
     const sc = { id: 'sim', map: base.map, era: base.era, cal: base.cal, lunar: base.lunar, nengo: base.nengo, name: '', year: base.year, start: [base.start[0], base.start[1], base.start[2], job.hour == null ? 8 : job.hour], days: 9, cmb: 1, sgK: 1, sides: base.sides, places: [], armies: [], ai: {} };
     const G = SIM.newGame(sc, { [base.map]: M }, { seed: (job.seed || 1) * 7919 + 13, player: 0, diff: 2 });
     const rain = job.wx === 'rain', snow = job.wx === 'snow'; G.wx = { rain, snow, flood: false, wet: rain ? 1 : 0, nm: rain ? '비' : snow ? '눈' : '맑음' };
@@ -176,7 +177,7 @@ const SIMU = (() => {
     const A = mk(1, Object.assign({ hq: true }, sd[1]), x + dx * 0.9, y + dy * 0.9), C = mk(2, Object.assign({ hq: true }, sd[2]), x - dx * 0.9, y - dy * 0.9);
     const att = job.att || 0, B = SIM.startBattle(G, { x, y, v: A.v }, att, [A, C], job.place + ' 전투');
     const late = []; for (const s of [1, 2]) { const h = sd[s].aid; if (!h || !(h.men >= 250)) continue; const sg = s === 1 ? 1 : -1, ang = Math.atan2(dy * sg, dx * sg) + ({ back: 0, left: 1.45, right: -1.45, rear: Math.PI }[h.dir] || 0); const a = mk(s, { ldr: h.ldr, nm: '원군', sk: h.sk || 3, men: h.men, mix: h.mix || sd[s].mix, q: h.q || sd[s].q }, x + Math.cos(ang) * 8, y + Math.sin(ang) * 8); late.push({ a, t: Math.max(1, h.at || 60) }); }
-    const ps = 1 + (job.seed || 1) % 2, Bt = FL.build(G, B, { player: ps, both: true, site: job.site || (bp && ((bp[6] && bp[6].site) || (bp[1] === 'pass' ? 'pass' : ''))) || undefined });
+    const ps = 1 + (job.seed || 1) % 2, Bt = FL.build(G, B, { player: ps, both: true, site: job.site || (bp && ((bp[6] && bp[6].site) || (bp[1] === 'pass' ? 'pass' : ''))) || undefined, real: !job.site });
     Bt.sched = late.map(l => ({ id: l.a.id, t: l.t, side: l.a.side, nm: l.a.ldr }));
     for (const s of [1, 2]) { Bt.trap[s] = !!sd[s].trap; }
     const pl0 = [1, 2].map(s => Bt.plan && Bt.plan[s] ? Bt.plan[s].k : 'hold');

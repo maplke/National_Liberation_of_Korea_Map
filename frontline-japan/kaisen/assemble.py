@@ -34,13 +34,20 @@ scen = '\n'.join((SRC / f).read_text(encoding='utf-8') for f in SCENS)
 
 def fl_bundle():
     """회전 전장: 「전선 사령부」 엔진·AI·작전 지시 (src/fl) 를 FL 하나로 묶는다. 전역 엔진은 CSIM 으로 받는다"""
-    body = '\n'.join((SRC / 'fl' / f).read_text(encoding='utf-8') for f in ('engine.js', 'ai.js', 'ops.js', 'tac.js', 'plan.js', 'battle.js'))
+    body = '\n'.join((SRC / 'fl' / f).read_text(encoding='utf-8') for f in ('engine.js', 'ai.js', 'ops.js', 'tac.js', 'plan.js', 'real.js', 'battle.js'))
     return '/* ===== fl (전선 사령부 엔진 · 회전) ===== */\nconst FL = ((CSIM) => {\n' + body + '\nreturn BAT;\n})(SIM);'
 
 
+def field_pack():
+    """실제 전장 자료. 열도전 묶음에는 그 세계의 땅에 있는 것만 넣는다"""
+    L = (SRC / 'fields.js').read_text(encoding='utf-8').split('\n')
+    return '\n'.join(l for l in L if not (WORLD == 'ryoto' and l.startswith('{"id"') and '"w":"j"' in l))
+
+
+fields = field_pack()
 parts = {
     '/*MAPDATA*/': mapdata,
-    '/*ENGINE*/': (SRC / 'water.js').read_text(encoding='utf-8') + '\n' + (SRC / 'gens.js').read_text(encoding='utf-8') + '\n' + (SRC / 'engine.js').read_text(encoding='utf-8'),
+    '/*ENGINE*/': fields + '\n' + (SRC / 'water.js').read_text(encoding='utf-8') + '\n' + (SRC / 'gens.js').read_text(encoding='utf-8') + '\n' + (SRC / 'engine.js').read_text(encoding='utf-8'),
     '/*AI*/': (SRC / 'ai.js').read_text(encoding='utf-8'),
     '/*TAC*/': fl_bundle() + '\n' + (SRC / 'fbui.js').read_text(encoding='utf-8'),
     '/*SCEN*/': scen,
