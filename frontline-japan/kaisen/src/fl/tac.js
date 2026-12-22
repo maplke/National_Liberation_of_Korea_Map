@@ -412,7 +412,7 @@ const TAC = (() => {
     const tg = Bt.G.units.find(u => u.aid === aid && !u.dead); if (!tg) return 0;
     const me = hqUnit(Bt, s), mi = me ? me.gs : sideBest(Bt, s, 'i'), o = tg.cm;
     let p = 0.2 + (mi.i - o.i) / 110 + (60 - o.loy) / 90 + (sideHas(Bt, s, '謀') ? 0.12 : 0) - (hasT(tg, '謀') ? 0.15 : 0);
-    if (tg.gen && Bt.hq[tg.side] === aid) p -= 0.25; // 총대장 본군은 흔들기 어렵다
+    if (Bt.hq[tg.side] === aid) p -= 0.25; // 총대장 본군은 흔들기 어렵다
     return clamp(p, 0.03, 0.85);
   }
   function discordInfo(Bt, s) { const S = Bt.st[s].discord; if (S.n <= 0) return { ok: false, why: '더 쓸 수 없습니다' }; if (Bt.G.t < S.cd) return { ok: false, why: `${S.cd - Bt.G.t}분 뒤에 다시` }; return { ok: true }; }
@@ -423,7 +423,11 @@ const TAC = (() => {
     const p = discordChance(Bt, s, aid), o = us[0].cm;
     if (Bt.rng() < p) {
       if (o.loy < 30 && Bt.rng() < 0.45) { for (const u of us) { u.flee = true; u.leave = true; u.wait = 0; } ev(Bt, 'discord', s, `이간이 먹혔습니다: ${josaW(o.ldr, '이', '가')} 칼을 거두고 전장을 떠납니다!`, true, us[0].id); }
-      else { for (const u of us) { u.wait = 'dis'; u.waitT = G.t + 45; u.path = null; u.ord = { ty: 'hold' }; shock(u, -10); } ev(Bt, 'discord', s, `이간이 먹혔습니다: ${josaW(o.ldr, '이', '가')} 의심에 빠져 한동안 움직이지 않습니다`, true, us[0].id); }
+      else {
+        // 총대장 본군은 통째로 멈추지 않는다: 본진 밖의 부장 일부만 흔들린다
+        let ds = us; if (Bt.hq[us[0].side] === aid) ds = us.filter(u => !u.gen).filter((u, i) => i % 3 === 0);
+        for (const u of ds) { u.wait = 'dis'; u.waitT = G.t + 45; u.path = null; u.ord = { ty: 'hold' }; shock(u, -10); } ev(Bt, 'discord', s, `이간이 먹혔습니다: ${ds.length < us.length ? `${o.ldr} 휘하 일부 부대가` : josaW(o.ldr, '이', '가')} 의심에 빠져 한동안 움직이지 않습니다`, true, us[0].id);
+      }
     } else ev(Bt, 'discord', 3 - s, `${o.ldr}에게 보낸 밀사가 붙잡혔습니다 (이간 실패)`, s === Bt.ps, us[0].id);
     return '';
   }
@@ -440,6 +444,8 @@ const TAC = (() => {
       if (u.pend && u.pend.t1 <= t) { const p = u.pend; delete u.pend; if (u.st === 'ok') { u.ord = p.ord; u.path = p.path; u.pi = p.pi; if (p.amb && u.hid) springAmb(Bt, u); } }
       if (u.wait) {
         if (u.wait === 'dis' && t >= (u.waitT || 0)) { u.wait = 0; continue; }
+        // 의심에 빠졌어도 적이 칼을 들이대면 맞서 싸운다
+        if (u.wait === 'dis' && u.combat && G.units.some(e => !e.dead && e.side !== u.side && e.st === 'ok' && hyp(e.x - u.x, e.y - u.y) < 11)) { u.wait = 0; continue; }
         if (u.combat && u.wait === 'loy') { u.wait = 0; ev(Bt, 'wait', u.side, `공격받은 ${josaW(u.nm, '이', '가')} 칼을 뽑아 맞섭니다`, false, u.id); continue; }
         if (u.st === 'ok') { u.path = null; u.ord = { ty: 'hold' }; }
       }

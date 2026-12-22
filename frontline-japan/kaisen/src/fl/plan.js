@@ -90,9 +90,9 @@ const PLAN = (() => {
         line: 0.7 + (R - 1) * 1.4 + (per === 'calm' ? 0.3 : 0) + (att ? 0.4 : 0),
         wing: nar ? -9 : R >= 1.2 ? 0.5 + (R - 1.2) * 1.5 + (o.t - 60) / 40 + (o.i - 60) / 60 + (cav > 0.12 ? 0.3 : 0) : -9,
         flank: nar ? (trail && o.i >= 62 ? 0.2 + (o.i - 60) / 25 + (tr.includes('伏') || tr.includes('謀') ? 0.6 : 0) + (R >= 0.8 ? 0.2 : -0.5) : -9) : (cav >= 0.1 || o.i >= 70) && room > 18 ? 0.3 + (o.i - 60) / 30 + cav * 2 + (R >= 0.9 ? 0.2 : -0.6) + (tr.includes('騎') ? 0.4 : 0) : -9,
-        pierce: ({ bold: 0.9, rash: 1.1 }[per] || 0.1) + (o.w - 60) / 30 + (R - 0.95) * 1.2 + (cav > 0.15 && !nar ? 0.2 : 0) + (nar && att ? 0.3 : 0),
+        pierce: ({ bold: 0.9, rash: 1.1 }[per] || 0.1) + (o.w - 60) / 30 + (R - 0.95) * 1.2 + (cav > 0.15 && !nar ? 0.2 : 0) + (nar && att ? 0.3 : 0) - Math.max(0, 0.95 - R) * 5,
         lure: (o.i >= 78 || tr.includes('伏') || tr.includes('謀')) && R >= 0.6 ? 0.4 + (o.i - 75) / 20 + sht * 0.6 + (enemyRash ? 0.6 : 0) + (hid ? 0.5 : 0) - (att ? 0.6 : 0) + (nar ? 0.3 : 0) : -9,
-        delay: R < 0.6 && !(Bt.trap && Bt.trap[s]) ? 1.4 + (0.6 - R) * 3 + (per === 'cautious' ? 0.5 : 0) : -9,
+        delay: R < 0.5 && !(Bt.trap && Bt.trap[s]) ? 0.9 + (0.6 - R) * 3 + (per === 'cautious' ? 0.5 : 0) : -9,
       },
     };
   }
@@ -144,7 +144,9 @@ const PLAN = (() => {
   // 적 가운데 아군 전열 가까이 (8 안) 들어온 비율: 낮으면 적이 기다리고만 있다
   const press = C => C.eok.length ? C.eok.filter(e => (e.y - C.mfront) * C.f < 8).length / C.eok.length : 0;
   function adapt(Bt, s, P, C) {
-    const G = Bt.G; if (G.t - (P.chk || 0) < 10) return; P.chk = G.t;
+    const G = Bt.G;
+    const near = P.k === 'hold' && C.eok.filter(e => C.me.some(u => hyp(u.x - e.x, u.y - e.y) < 18)).length >= 2;
+    if (G.t - (P.chk || 0) < (near ? 5 : 10)) return; P.chk = G.t;
     const my0 = (Bt.str0 && Bt.str0[s]) || 1, en0 = (Bt.str0 && Bt.str0[3 - s]) || 1;
     const myL = 1 - TAC.strength(Bt, s) / my0, enL = 1 - TAC.strength(Bt, 3 - s) / en0;
     const enOrg = C.eok.length ? C.eok.reduce((a, e) => a + orgF(e), 0) / C.eok.length : 0;
@@ -152,9 +154,11 @@ const PLAN = (() => {
     const idle = G.t - (Bt.lastFight || 0);
     let nk = null, why = '';
     if (P.k !== 'pursue' && C.R >= 0.85 && (enRout > 0.3 || (enOrg < 0.4 && enL > 0.15))) { nk = 'pursue'; why = ['적이 무너지기 시작하자', '아군이 흔들리는 것을 보고']; }
-    else if (OFFN.has(P.k) && P.k !== 'pursue' && myL > 0.28 && C.R < 0.85 && G.t - P.t0 > 30) { nk = C.R < 0.6 && !(Bt.trap && Bt.trap[s]) ? 'delay' : 'hold'; why = ['공세가 꺾이자', '공세가 꺾이자']; }
+    else if (OFFN.has(P.k) && P.k !== 'pursue' && myL > 0.28 && C.R < 0.85 && G.t - P.t0 > 30) { nk = 'hold'; why = ['공세가 꺾이자', '공세가 꺾이자']; }
     else if (P.k === 'pursue' && C.R < 0.75) { nk = 'hold'; why = ['몰아치던 힘이 다하자', '몰아치던 힘이 다하자']; }
     else if ((P.k === 'hold' || P.k === 'delay') && C.R >= 0.9 && enOrg < 0.5 && enL > 0.12) { nk = 'counter'; why = ['버티던 적이 지치자', '아군이 지친 틈을 타']; }
+    // 능동 방어: 진지가 없으면 서서 맞지 않는다. 다가온 적이 전열에 닿을 즈음 전군이 함께 되받아친다
+    else if (P.k === 'hold' && C.R >= 0.7 && !(Bt.dug || []).some(w => w.side === s) && G.t - (P.ctr || -99) > 60 && near) { P.ctr = G.t; nk = 'counter'; why = ['적이 코앞에 다가오자', '아군이 가까이 다가가자']; }
     else if ((P.k === 'hold' || P.k === 'delay') && G.t - P.t0 > 45 && C.R >= (Bt.att === s ? 0.85 : 1.2) && (idle > 80 || press(C) < 0.25)) { nk = pick(Bt, scores(Bt, s, C).sc, ['line', 'wing', 'flank', 'pierce']); why = ['적이 움직이지 않자', '아군이 움직이지 않자']; }
     else if (P.k === 'lure' && P.st === 0 && G.t - P.t0 > 70) { nk = C.R >= 1.1 ? 'line' : 'hold'; why = ['적이 미끼를 물지 않자', '아군이 미끼를 물지 않자']; }
     else if (P.k === 'flank' && P.st === 0 && G.t - P.t0 > 120) { P.st = 1; }
@@ -353,6 +357,82 @@ const PLAN = (() => {
     }
   }
 
+  /* ---------------- 협공·구원·교대: 어느 작전이든 대들이 서로를 돕는다 ---------------- */
+  // 한 대를 여럿이 함께 치면 되받는 피해가 나뉜다. 아군과 맞붙어 등·옆구리를 보인 적, 지친 적을 골라 두셋이 함께 친다
+  const FT = { hold: [0.5, 28], delay: [1.1, 16], line: [0.6, 28], wing: [0.6, 28], flank: [0.65, 24], pierce: [0.6, 28], lure: [0.9, 18], counter: [0.5, 30], pursue: [0.4, 34] };
+  function hit(C, u, e, pw) { // u 가 e 를 칠 때 기대되는 피해
+    const G = C.G, M = G.M, c = M.cell(e.x, e.y), T = UT[u.type];
+    const an = Math.atan2(u.y - e.y, u.x - e.x) - (e.fa == null ? 0 : e.fa), off = Math.abs(Math.atan2(Math.sin(an), Math.cos(an))), sd = off > 2.1 ? 2 : off > 1.05 ? 1 : 0;
+    let k = pw(u) * (u.type === 's' ? 10 : T.atk) * (u.meleeK || 1) * (sd === 2 ? 1.5 : sd ? 1.25 : 1) * clamp(1 + (G.hgt[M.cell(u.x, u.y)] - G.hgt[c]) * 0.012, 0.72, 1.25) * SIM.TERR[M.grid[c] & 7].def;
+    const ft = G.fortS && G.fortS[c] === e.side ? G.fortK[c] : 0; if (ft) k *= 1 - 0.58 * ft;
+    if (u.type === 'c') { if (ft) k *= 0.6; k *= e.type === 's' || e.type === 'g' ? 1.6 : e.pike && !sd ? 0.5 : 1.1; if (e.dr === 'sq') k *= 0.45; }
+    return [k, sd];
+  }
+  function fight(Bt, s, P, C) {
+    const G = C.G, [th, reach] = FT[P.k] || FT.line, stay = P.k === 'hold' || P.k === 'delay' || (P.k === 'lure' && P.st === 0);
+    const pw = u => Math.pow(Math.max(u.hp, 1) / 100, 0.8) * (0.35 + 0.65 * orgF(u)) * u.q * (u.sz || 1);
+    const bodies = C.me.filter(u => !C.used.has(u.id) && u.type !== 'g');
+    // 교대: 맞붙어 지친 대는 곁에 성한 아군이 있으면 빠져 숨을 고른다
+    for (const u of C.me) {
+      if (u.type === 'g' || P.k === 'pursue') { u.rest = 0; continue; }
+      if (u.rest && (orgF(u) > 0.62 || G.t - u.rest > 40)) u.rest = 0;
+      if (!u.rest && u.combat && orgF(u) < 0.34 && G.t - (u.restT || -99) > 30) {
+        const foe = u.blockBy ? G.U.get(u.blockBy) : nearest(C.eok, u.x, u.y);
+        if (foe && orgF(foe) > orgF(u) + 0.08 && C.me.some(v => v !== u && !v.rest && orgF(v) > 0.5 && v.type !== 'g' && hyp(v.x - u.x, v.y - u.y) < 13)) { u.rest = u.restT = G.t; }
+      }
+      if (u.rest) { goTo(G, u, u.x, u.y - C.f * 14, 'move'); C.used.add(u.id); }
+    }
+    const free = new Set(bodies.filter(u => !C.used.has(u.id))), on = new Map();
+    const add = (e, u) => { if (!on.has(e.id)) on.set(e.id, []); on.get(e.id).push(u); };
+    // 이미 칼을 맞댄 대는 그대로 싸운다
+    for (const u of C.me) if (u.blockBy && !u.rest) { const e = G.U.get(u.blockBy); if (e && !e.dead) { add(e, u); free.delete(u); } }
+    const near = (L, x, y, r) => { let t = 0; for (const v of L) if (hyp(v.x - x, v.y - y) < r) t += pw(v); return t; };
+    const rows = [];
+    for (const e of C.eok) {
+      const f0 = near(C.me, e.x, e.y, 17), e0 = near(C.eok, e.x, e.y, 13); if (!f0) continue;
+      const ta = UT[e.type].def * (e.meleeK || 1) * pw(e) * (1 + 0.25 * (e.ent || 0)) * (e.type === 's' ? 0.85 : e.type === 'g' ? 0.4 : 1) * 1.3;
+      rows.push({ e, ta, L: Math.pow(clamp(f0 / Math.max(0.01, e0), 0.4, 1.8), 0.6), tired: 1 + 0.7 * (1 - orgF(e)) });
+    }
+    for (let it = 0; it < 40 && free.size; it++) {
+      let best = null;
+      for (const r of rows) {
+        const e = r.e, A = on.get(e.id) || [], room = 3 - A.length; if (room <= 0) continue;
+        const cand = [];
+        for (const u of free) {
+          const d = hyp(e.x - u.x, e.y - u.y); if (d > (u.type === 's' ? Math.min(reach, 17) : reach)) continue;
+          if (u.type === 's' && e.st === 'ok' && !e.blockBy && !(d < 10 && u.combat) && orgF(e) > 0.3) continue; // 사격대는 맞붙은 적에게만 달려든다
+          if (stay) { const [hx, hy] = home(P, u); if (hyp(e.x - hx, e.y - hy) > reach + 3) continue; }
+          const [k, sd] = hit(C, u, e, pw), ownFort = G.fortS && G.fortS[G.M.cell(u.x, u.y)] === s ? G.fortK[G.M.cell(u.x, u.y)] : 0;
+          cand.push([k * (1 - 0.35 * ownFort) / (1 + Math.max(0, d - 7) / 30), u, sd]);
+        }
+        if (!cand.length) continue; cand.sort((a, b) => b[0] - a[0]);
+        const pick = cand.slice(0, room); let D = 0, sds = 0; for (const [k, , sd] of pick) { D += k; sds += sd; } for (const u of A) D += hit(C, u, e, pw)[0];
+        const n = pick.length + A.length, v = D / (r.ta * (1 + 0.1 * (n - 1)) * (1 - 0.12 * Math.min(2, sds))) * r.L * r.tired;
+        if (v > th && (!best || v > best.v)) best = { v, e, pick };
+      }
+      if (!best) break;
+      for (const [, u] of best.pick) { attack(G, u, best.e); free.delete(u); C.used.add(u.id); add(best.e, u); }
+    }
+    // 구원: 지키는 작전에서 할 일 없는 대는 가장 위태로운 아군 뒤로 다가간다 (한 곳이 무너지는 것을 보고만 있지 않는다)
+    if (stay) {
+      const hot = []; for (const v of C.me) { const e0 = near(C.eok, v.x, v.y, 16); if (e0) hot.push([e0 / Math.max(0.05, near(C.me, v.x, v.y, 13)), v]); }
+      // 사격대: 사거리 밖에 서 있지 말고, 아군과 맞붙은 적을 쏠 수 있는 데까지 다가간다
+      for (const u of [...free]) {
+        if (u.type !== 's' || (G.fortS && G.fortS[G.M.cell(u.x, u.y)] === s)) continue; const R = u.rng || UT.s.rng || 10;
+        if (nearest(C.eok, u.x, u.y, e => hyp(e.x - u.x, e.y - u.y) < R * 0.9)) continue;
+        const e = nearest(C.eok, u.x, u.y, e => e.combat && hyp(e.x - u.x, e.y - u.y) < 34); if (!e) continue;
+        const d = hyp(e.x - u.x, e.y - u.y), k = (d - R * 0.75) / d; goTo(G, u, u.x + (e.x - u.x) * k, u.y + (e.y - u.y) * k, 'move'); C.used.add(u.id); free.delete(u);
+      }
+      hot.sort((a, b) => b[0] - a[0]); const send = new Map();
+      for (const u of free) {
+        if (u.type === 'g' || nearest(C.eok, u.x, u.y, e => hyp(e.x - u.x, e.y - u.y) < 20)) continue;
+        if (G.fortS && G.fortS[G.M.cell(u.x, u.y)] === s && !(hot[0] && hot[0][0] > 1.6)) continue;
+        const h = hot.find(([r, v]) => r > 0.8 && hyp(v.x - u.x, v.y - u.y) < 60 && (send.get(v.id) || 0) < 2); if (!h) continue;
+        const v = h[1], k = send.get(v.id) || 0; send.set(v.id, k + 1); goTo(G, u, v.x + (k ? 1 : -1) * 6, v.y - C.f * 6, 'move'); C.used.add(u.id);
+      }
+    }
+  }
+
   function run(Bt, s, autoOnly) {
     const G = Bt.G; if (Bt.phase !== 'fight') return;
     Bt.plan = Bt.plan || {};
@@ -363,6 +443,7 @@ const PLAN = (() => {
     for (const u of C.all) if (!P.home[u.id]) P.home[u.id] = [u.x, u.y];
     adapt(Bt, s, P, C);
     common(Bt, s, P, C);
+    fight(Bt, s, P, C);
     (EX[P.k] || EX.hold)(Bt, s, P, C, C.me.filter(u => !C.used.has(u.id)));
   }
   // 플레이어에게 보이는 적정: 아는 만큼만
