@@ -41,11 +41,12 @@ const REAL = (() => {
   function build(hit, W, H, rng, theta, site, FR, noise2, strokeG) {
     const f = hit.f, z = elev(f), gw = Math.ceil(W / FR), gh = Math.ceil(H / FR), n = gw * gh, m = v => v / (FL_M * FR);
     // 싸움이 벌어진 쪽으로 조금 옮기되, 자료 밖으로는 나가지 않는다
-    const room = Math.max(0, HALF - 60 - hyp(W, H) / 2 * FL_M), k0 = Math.min(0.35, room / Math.max(1, hyp(hit.E, hit.N))), cE = hit.E * k0, cN = hit.N * k0;
+    const room = Math.max(0, HALF - 60 - hyp(W, H) / 2 * FL_M), k0 = hit.fix ? 1 : Math.min(0.35, room / Math.max(1, hyp(hit.E, hit.N))), cE = hit.E * k0, cN = hit.N * k0;
     const ca = Math.cos(theta), sa = Math.sin(theta); // 지도 각도 (x 동, y 남)
     const toE = (x, y) => { const l = (x - W / 2) * FL_M, u = (H / 2 - y) * FL_M; return [cE + u * ca - l * sa, cN - u * sa - l * ca]; };
     const toL = ([E, No]) => { const dx = E - cE, dy = cN - No, u = dx * ca + dy * sa, l = -dx * sa + dy * ca; return [W / 2 + l / FL_M, H / 2 - u / FL_M]; };
     const U = Uint8Array, T = { W, H, gw, gh, fr: FR, h: new Float32Array(n), cov: new U(n), wat: new U(n), ford: new U(n), deep: new U(n), road: new U(n), trail: new U(n), wall: new U(n), theta, site, S: 1, rivers: [], roads: [], trails: [], fords: [], vil: [], hills: [], lab: [], real: f.id };
+    T.toL = toL;
     const n1 = noise2(rng, gw, gh, m(170)), n2 = noise2(rng, gw, gh, m(60));
     // ---- 표고와 덮개: 비탈은 숲, 평지는 논밭
     const row = new Float32Array(n);

@@ -183,7 +183,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 .gapp { display: grid; gap: 4px; margin-bottom: 8px; } .gapp .btn { padding: 6px 10px; font-size: 12.5px; justify-self: start; } .gapp small { color: var(--mute); font-size: 11px; line-height: 1.5; }
 .roles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .role { border: 1px solid var(--line); background: var(--panel2); border-radius: 7px; padding: 5px 4px; display: grid; justify-items: center; gap: 0; line-height: 1.3; }
-.role b { font-family: var(--mincho); font-size: 14px; } .role span { font-size: 11.5px; font-weight: 600; } .role small { font-size: 10px; color: var(--faint); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role b { font-family: var(--mincho); font-size: 14px; } .role span { font-size: 11.5px; font-weight: 600; } .role small { font-size: 10px; color: var(--mute); max-width: 100%; line-height: 1.35; text-align: center; }
 .role:hover { border-color: var(--faint); } .role.on { background: #5c4a22; border-color: var(--brass); color: #f3e3b0; } .role.on small { color: #d8c690; }
 .gsend { display: grid; grid-template-columns: 1fr auto; gap: 6px; } .gsend select { min-width: 0; font: inherit; font-size: 12.5px; padding: 6px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); } .gsend .btn { padding: 6px 12px; }
 .rg-act select { font: inherit; font-size: 12px; padding: 3px 4px; border: 1px solid #a8956f; border-radius: 3px; background: #f6efdc; color: #2a2116; max-width: 108px; }
@@ -275,6 +275,27 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 .ts-b em { font-style: normal; font-family: var(--mincho); font-weight: 800; width: 19px; height: 19px; display: grid; place-items: center; border-radius: 4px; background: #7a2a1c; color: #fbe8d0; } .ts-b small { font-family: var(--mono); font-size: 10.5px; color: var(--mute); }
 .ts-h2 { margin-left: 8px; padding-left: 8px; border-left: 1px solid #4a3f2f; } .ts-i em { background: #2c3e5a; } .ts-i { cursor: help; }
 .ts-b.off { opacity: .5; } .ts-b.on { border-color: var(--brass); background: #4a3a1c; }
+/* 편제 편집·포진 */
+#tac .btn.sm { padding: 5px 10px; font-size: 12px; }
+.to-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 0 9px; padding: 3px; background: #17130e; border-radius: 8px; } .to-tabs button { border: 0; background: none; color: var(--mute); font-family: var(--mincho); font-weight: 700; font-size: 14px; padding: 6px; border-radius: 6px; } .to-tabs button[aria-selected="true"] { background: #3b301f; color: #f3dca4; }
+.to-tip { margin: 0 2px 8px; font-size: 11.5px; line-height: 1.55; color: var(--mute); } .to-tip b { color: #e8d6a8; } .to-row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 0 2px 9px; font-size: 11.5px; } .to-row .m { color: #e2c486; }
+.grip { width: 16px; height: 26px; display: grid; place-items: center; color: var(--faint); cursor: grab; touch-action: none; border: 0; background: none; padding: 0; flex: none; } .grip:hover { color: #f0e2c0; } .grip svg { width: 10px; height: 16px; fill: currentColor; pointer-events: none; }
+.car { border: 0; background: none; color: var(--mute); padding: 2px 5px; font-size: 12px; line-height: 1; transition: transform .12s; flex: none; } .car.open { transform: rotate(90deg); }
+.to-u { grid-template-columns: 16px 26px minmax(0, 1fr) auto; } .to-u .grip { grid-row: span 2; } .to-u > span:first-child { grid-row: span 2; } .to-u .bars { grid-column: 3 / 5; }
+.to-ch small { color: var(--mute); font-size: 11px; } .to-ld { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; padding: 1px 6px 6px 24px; font-size: 11.5px; } .ldb { border: 1px solid #54472f; background: #2e261a; color: #f3dfae; border-radius: 5px; padding: 2px 7px; font-weight: 700; font-size: 12px; font-family: var(--mincho); } .ldb i { font-style: normal; opacity: .6; font-size: 10px; } .ldb.off { border-color: transparent; background: none; padding-left: 0; } button.ldb:hover { border-color: var(--brass); }
+#tac .dropok { box-shadow: inset 0 0 0 2px var(--brass); background: #3d3319; } #tac .dropbad { box-shadow: inset 0 0 0 2px #7b3a30; }
+#tDz { display: none; position: absolute; z-index: 7; left: 8px; width: calc(var(--oobw) - 16px); top: calc(env(safe-area-inset-top, 0px) + 104px); gap: 6px; background: rgba(26,22,17,.98); padding: 6px; border-radius: 10px; box-shadow: 0 8px 20px rgba(0,0,0,.45); } #tac.dragging #tDz { display: grid; grid-template-columns: 1fr 1fr 1fr; } #tac.dragging { user-select: none; cursor: grabbing; }
+.dz { border: 1px dashed #7a6a4a; border-radius: 8px; padding: 9px 4px; text-align: center; font-size: 12px; color: #d9cba9; }
+#tGhost { position: fixed; z-index: 90; pointer-events: none; background: rgba(28,24,18,.97); border: 1px solid var(--brass); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; box-shadow: 0 8px 22px rgba(0,0,0,.5); max-width: 260px; } #tGhost span { color: #e8c37a; display: block; margin-top: 2px; } #tGhost .bad { color: #f09a7f; }
+.rename { font: inherit; font-weight: 600; background: #17130e; color: #f3ead4; border: 1px solid var(--brass); border-radius: 5px; padding: 1px 4px; width: 100%; }
+.ps { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 7px 8px; margin-bottom: 6px; border: 1px solid #3a3226; border-radius: 8px; background: #221d16; } .ps:hover { border-color: #6d5a34; } .ps-k { width: 24px; height: 28px; display: grid; place-items: center; background: #7a2a1c; color: #fbe8d0; font-family: var(--mincho); font-weight: 800; border-radius: 3px; } .ps-n { min-width: 0; display: grid; } .ps-n b { font-family: var(--mincho); font-size: 13.5px; } .ps-n small { color: var(--mute); font-size: 11px; line-height: 1.4; } .ps-n .here { font: inherit; font-weight: 700; color: #f0cf86; }
+.ps select { grid-column: 1 / -1; min-width: 0; width: 100%; background: #17130e; color: #efe4c8; border: 1px solid #4a3f2f; border-radius: 5px; padding: 5px 6px; font-size: 12px; } .ps .gl { grid-column: 1 / -1; font-size: 11.5px; }
+#tac .gl { display: inline-flex; flex-wrap: wrap; gap: 2px 7px; align-items: center; }
+.td-h { display: flex; flex: none; background: #1c160e; border-radius: 7px; padding: 3px; } .td-h button { border: 0; background: none; color: #cdbb92; font-size: 12.5px; font-weight: 600; padding: 5px 10px; border-radius: 5px; white-space: nowrap; } .td-h button.on { background: var(--brass); color: var(--brass-ink); }
+.ts-w em { background: #2f5560; } .ts-w { cursor: help; } .wa { font-style: normal; font-size: 11px; display: inline-block; color: #cfe0e4; }
+#tPick { z-index: 9; } #tPick .btn.sm { color: #f1e8d2; } .card.pk { width: min(560px, calc(100vw - 24px)); max-height: min(80vh, 720px); display: flex; flex-direction: column; text-align: left; padding: 16px; } .pk-h { display: flex; gap: 10px; align-items: flex-start; } .pk-h > div { flex: 1; min-width: 0; display: grid; } .pk-h b { font-family: var(--mincho); font-size: 19px; } .pk-h small { opacity: .75; font-size: 12px; } .pk .pk-d { font-size: 12.5px; line-height: 1.55; margin: 8px 0; }
+.pk-s { display: flex; gap: 4px; margin-bottom: 8px; } .pk-s button { border: 1px solid rgba(90,66,34,.4); background: none; color: inherit; border-radius: 5px; padding: 4px 10px; font-size: 12px; } .pk-s button.on { background: #5a3a1a; color: #fbeccb; } .pk-l { overflow-y: auto; display: grid; gap: 5px; }
+.pk-g { display: grid; gap: 4px; text-align: left; border: 1px solid #4a3f2f; background: #262018; color: #efe4c8; border-radius: 7px; padding: 8px 10px; font-size: 12.5px; } .pk-g:hover, .pk-g:focus-visible { border-color: var(--brass); } .pk-g.on { background: #40331a; border-color: var(--brass); } .pk-n { display: flex; gap: 8px; align-items: baseline; } .pk-n b { font-family: var(--mincho); font-size: 15px; } .pk-n small { color: #b9ab8b; font-size: 11.5px; }
 /* 배치·모드·기록 */
 #tDeploy { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 70px); display: flex; gap: 14px; align-items: center; background: rgba(40,32,20,.97); border: 1px solid #8a6a2e; border-radius: 10px; padding: 9px 12px; max-width: min(760px, calc(100% - 24px)); box-shadow: 0 10px 24px rgba(0,0,0,.45); font-size: 13px; }
 #tDeploy:empty { display: none; } #tDeploy b { font-family: var(--mincho); color: #f0cf86; font-size: 15px; }
@@ -299,7 +320,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
   #tOobBtn, #tBtns { top: calc(env(safe-area-inset-top, 0px) + 98px); } #tBtns .btn { padding: 6px 8px; font-size: 11.5px; }
   #tInfo { left: 8px; right: 8px; width: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); padding: 8px 10px; max-height: 42vh; overflow-y: auto; }
   #tDeploy { top: auto; left: 8px; right: 8px; transform: none; max-width: none; justify-content: space-between; gap: 8px; font-size: 12px; padding: 7px 9px; }
-  .td-long { display: none; } .td-short { display: inline !important; }
+  .td-long, .td-t { display: none; } .td-h button { padding: 5px 7px; font-size: 12px; } #tDz { top: calc(env(safe-area-inset-top, 0px) + 126px); }
   #tMode { top: calc(env(safe-area-inset-top, 0px) + 170px); left: 8px; right: 8px; transform: none; font-size: 12px; }
   #tLog, #tac.oob-open #tLog { top: calc(env(safe-area-inset-top, 0px) + 172px); left: 8px; width: calc(100% - 16px); }
   #tLog .tl { font-size: 11.5px; padding: 3px 8px; opacity: .92; } #tLog .tl:nth-child(n+3) { display: none; }
@@ -381,6 +402,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
     </div>
     <div class="hr">
       <div class="wills" id="wills"></div>
+      <button class="ib on" id="bWx" title="날씨 보기" aria-label="날씨 보기"><svg class="i" viewBox="0 0 24 24"><path d="M7 15a4 4 0 0 1 .4-8A5.5 5.5 0 0 1 18 8.6 3.3 3.3 0 0 1 17.5 15zM8.5 18l-1 2.5M12.5 18l-1 2.5M16.5 18l-1 2.5"/></svg></button>
       <button class="ib" id="bSup" title="보급선 보기 (U)" aria-label="보급선 보기"><svg class="i" viewBox="0 0 24 24"><path d="M7 4h10l2 4v11a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8z"/><path d="M5 8h14M9.5 12.5h5"/></svg></button>
       <button class="ib" id="bHelp" title="도움말" aria-label="도움말"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5V14M12 17.2v.1"/></svg></button>
     </div>
@@ -408,6 +430,9 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
     </header>
     <button class="btn" id="tOobBtn" data-a="oob">편제</button>
     <aside id="tOob"></aside>
+    <div id="tDz"><div class="dz" data-dz="newcorps">새 진으로</div><div class="dz" data-dz="newarmy">새 군으로</div><div class="dz" data-dz="detach">편제에서 빼기</div></div>
+    <div id="tGhost" hidden></div>
+    <div id="tPick" class="modal" hidden></div>
     <div id="tBtns"></div>
     <div id="tStrat"></div>
     <div id="tDeploy"></div>

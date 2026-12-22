@@ -662,8 +662,8 @@ const SIM = (() => {
     const D = defenders(G, p), m = D.reduce((t, b) => t + menOf(b), 0); if (m < 150) return;
     const L = Math.min(m * 0.006, menOf(a) * 0.0025); takeLoss(a, L); book(G, a, L, 'withdraw'); G.sides[a.side].lost += L; a.fat = Math.min(100, a.fat + 0.4);
     const K = a.byT || (a.byT = {}); if (K[p.id] > G.t - 240) return; K[p.id] = G.t;
-    if (!G.player || a.side === G.player) { if (a.side === G.player) say(G, `${a.ldr}: ${p.nm}을(를) 에워싸지 않고 지나칩니다 — 수비대 약 ${Math.round(m / 100) * 100 || 100}명이 뒤에 남아 수송을 습격합니다. 군세 일부를 떼어 감시하게 하십시오`, { kind: 'supply', side: a.side, x: a.x, y: a.y }); }
-    else if (seesXY(G, G.player, a.x, a.y)) say(G, `${a.ldr}의 군세가 ${p.nm}을(를) 지나쳐 갑니다 — 수비대가 뒤따르는 짐바리를 칩니다`, { kind: 'supply', side: p.side, x: a.x, y: a.y });
+    if (!G.player || a.side === G.player) { if (a.side === G.player) say(G, `${a.ldr}: ${p.nm}${(c => c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? "을" : "를")(p.nm.charCodeAt(p.nm.length - 1))} 에워싸지 않고 지나칩니다 — 수비대 약 ${Math.round(m / 100) * 100 || 100}명이 뒤에 남아 수송을 습격합니다. 군세 일부를 떼어 감시하게 하십시오`, { kind: 'supply', side: a.side, x: a.x, y: a.y }); }
+    else if (seesXY(G, G.player, a.x, a.y)) say(G, `${a.ldr}의 군세가 ${p.nm}${(c => c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? "을" : "를")(p.nm.charCodeAt(p.nm.length - 1))} 지나쳐 갑니다 — 수비대가 뒤따르는 짐바리를 칩니다`, { kind: 'supply', side: p.side, x: a.x, y: a.y });
   }
   function arrive(G, a) {
     if (a.st === 'rout') { a.st = 'idle'; a.routT = G.t; a.resting = true; const p = G.places.find(p => p.side === a.side && p.kind === 'castle' && !p.sg && hyp(p.x - a.x, p.y - a.y) < 3); if (p) enterPlace(G, a, p); return; }

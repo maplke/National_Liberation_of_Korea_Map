@@ -34,7 +34,7 @@ scen = '\n'.join((SRC / f).read_text(encoding='utf-8') for f in SCENS)
 
 def fl_bundle():
     """회전 전장: 「전선 사령부」 엔진·AI·작전 지시 (src/fl) 를 FL 하나로 묶는다. 전역 엔진은 CSIM 으로 받는다"""
-    body = '\n'.join((SRC / 'fl' / f).read_text(encoding='utf-8') for f in ('engine.js', 'ai.js', 'ops.js', 'tac.js', 'plan.js', 'real.js', 'battle.js'))
+    body = '\n'.join((SRC / 'fl' / f).read_text(encoding='utf-8') for f in ('engine.js', 'ai.js', 'ops.js', 'tac.js', 'plan.js', 'real.js', 'post.js', 'battle.js'))
     return '/* ===== fl (전선 사령부 엔진 · 회전) ===== */\nconst FL = ((CSIM) => {\n' + body + '\nreturn BAT;\n})(SIM);'
 
 
@@ -45,9 +45,11 @@ def field_pack():
 
 
 fields = field_pack()
+# 사적 포진: 실존 인물의 자리이므로 열도전 묶음에는 넣지 않는다 (지형에서 고른 자리만 쓴다)
+posts = 'const POSTS = {};' if WORLD == 'ryoto' else (SRC / 'posts.js').read_text(encoding='utf-8')
 parts = {
     '/*MAPDATA*/': mapdata,
-    '/*ENGINE*/': fields + '\n' + (SRC / 'water.js').read_text(encoding='utf-8') + '\n' + (SRC / 'gens.js').read_text(encoding='utf-8') + '\n' + (SRC / 'engine.js').read_text(encoding='utf-8'),
+    '/*ENGINE*/': fields + '\n' + posts + '\n' + (SRC / 'water.js').read_text(encoding='utf-8') + '\n' + (SRC / 'gens.js').read_text(encoding='utf-8') + '\n' + (SRC / 'engine.js').read_text(encoding='utf-8'),
     '/*AI*/': (SRC / 'ai.js').read_text(encoding='utf-8'),
     '/*TAC*/': fl_bundle() + '\n' + (SRC / 'fbui.js').read_text(encoding='utf-8'),
     '/*SCEN*/': scen,
@@ -85,7 +87,7 @@ RYOTO_UI = [
 RYOTO_UI += [
     ('전국 시대의 군세는 창·활·철포를 한 장수 아래 섞은 <b>備</b>로 짜이고 (사격대 일부는 앞에 따로 섬), 막부 말·메이지의 양식 보병은 <b>횡대</b>(쏘기 좋음)·<b>종대</b>(빨리 걷고 밀어붙이나 사격에 약함)·<b>방진</b>(기마 돌격을 막으나 느리고 포에 약함)을 형세에 따라 스스로 바꿉니다 (바꾸는 데 몇 분, 그사이 서툼).',
      '열도의 군세는 창·활을 한 장수 아래 섞은 <b>備</b>로 짜입니다 (궁대 일부는 앞에 따로 섬).'),
-    ('비는 행군을 늦추고 (산길은 더) 활·총의 사격을 40% 깎습니다.', '비는 행군을 늦추고 (산길은 더) 시위가 젖어 활의 사격을 40% 깎습니다.'),
+    ('비에 젖은 화승총은 거의 쏘지 못하고 활은 절반쯤, ', '비가 오면 시위가 젖어 활의 힘이 줄고, '),
 ]
 RYOTO_TAC = [('자리를 지키며 철포·활로 깎고', '자리를 지키며 활로 깎고')]
 if WORLD == 'ryoto':

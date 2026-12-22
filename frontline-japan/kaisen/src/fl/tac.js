@@ -282,8 +282,8 @@ const TAC = (() => {
   }
 
   /* ---------------- 진형 배치 ---------------- */
-  function layout(Bt, aid, key) {
-    const G = Bt.G, M = Bt.M; const us = G.units.filter(u => !u.dead && u.aid === aid); if (!us.length || !FM[key]) return;
+  function layout(Bt, aid, key, us0, f0) {
+    const G = Bt.G, M = Bt.M; const us = us0 || G.units.filter(u => !u.dead && u.aid === aid); if (!us.length || !FM[key]) return;
     const side = us[0].side, up = side === Bt.ps ? -1 : 1, [z0, z1] = Bt.zone[side];
     for (const u of us) if (u.bx == null) { u.bx = u.x; u.by = u.y; }
     let cx = 0, cy = 0, lo = Infinity, hi = -Infinity; for (const u of us) { cx += u.bx; cy += u.by; lo = Math.min(lo, u.bx); hi = Math.max(hi, u.bx); } cx /= us.length; cy /= us.length;
@@ -335,7 +335,7 @@ const TAC = (() => {
       u.fm = key; u.fmPos = p[2]; u.fmK = key === 'yoko' ? 1 : m;
       u.fa = up < 0 ? -PI / 2 : PI / 2;
     }
-    const f = G.forms.find(f => f.kind === 'army' && f.aid === aid); if (f) f.fm = key;
+    const f = f0 || G.forms.find(f => f.kind === 'army' && f.aid === aid); if (f) f.fm = key;
   }
   // 적 지휘관이 고르는 진형 (성향과 병종 구성)
   function aiFormation(Bt, a, ratio) {
@@ -607,9 +607,9 @@ const TAC = (() => {
     const r = strength(Bt, Bt.es) / Math.max(1, strength(Bt, Bt.ps));
     // 적 총대장이 작전을 고르고, 작전에 맞춰 진형을 짠다 (plan.js)
     const k = typeof PLAN !== 'undefined' ? PLAN.choose(Bt, Bt.es) : null;
-    for (const a of A[Bt.es]) layout(Bt, a.id, k ? PLAN.formation(Bt, a, k) : aiFormation(Bt, a, r));
+    if (!Bt.hist) for (const a of A[Bt.es]) layout(Bt, a.id, k ? PLAN.formation(Bt, a, k) : aiFormation(Bt, a, r));
     // 시뮬레이션: 사람이 없으므로 아래편도 똑같이 작전을 고르고 진형을 짠다
-    if (Bt.both) { const k2 = PLAN.choose(Bt, Bt.ps); for (const a of A[Bt.ps]) layout(Bt, a.id, PLAN.formation(Bt, a, k2)); }
+    if (Bt.both) { const k2 = PLAN.choose(Bt, Bt.ps); if (!Bt.hist) for (const a of A[Bt.ps]) layout(Bt, a.id, PLAN.formation(Bt, a, k2)); }
     if (k) PLAN.begin(Bt); // 척후 보고는 배치 때 들어온다
     aiAmbush(Bt, Bt.es);
   }
@@ -621,5 +621,5 @@ const TAC = (() => {
     if (G.aiSides.includes(Bt.ps)) aiAmbush(Bt, Bt.ps);
     for (const s2 of [1, 2]) for (const u of G.units) if (!u.dead && u.side === s2 && u.wait === 'loy' && !Bt.waitMsg?.[u.aid]) { (Bt.waitMsg = Bt.waitMsg || {})[u.aid] = 1; ev(Bt, 'wait', s2, `${josaW(u.cm.ldr, '이', '가')} 싸움에 나서지 않고 형세를 관망합니다 (의리 ${u.cm.loy})`, s2 === Bt.ps, u.id); }
   }
-  return { isNight, DR, drv, FM, STRAT, MOOD, mood, psyK, initUnit, subGens, melee, ret, fireK, pre, post, onRout, relay, relayDir, cancel, recallDir, pendDir, springAmb, delay, cmdR, hqUnit, layout, setup, begin, canAmbush, setAmbush, coverOK, rally, rallyInfo, discord, discordInfo, discordChance, strength, OF };
+  return { isNight, DR, drv, FM, STRAT, MOOD, mood, psyK, initUnit, subGens, melee, ret, fireK, pre, post, onRout, relay, relayDir, cancel, recallDir, pendDir, springAmb, delay, cmdR, hqUnit, layout, setup, begin, canAmbush, setAmbush, coverOK, rally, rallyInfo, discord, discordInfo, discordChance, strength, OF, LEAD };
 })();

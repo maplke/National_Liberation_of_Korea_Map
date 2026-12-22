@@ -596,15 +596,17 @@ const BAT = (() => {
     const seed = ((CG.seed || 1) * 7919 + B.id * 104729) >>> 0, rng = CSIM.rng(seed);
     const cen = s => { let x = 0, y = 0, n = 0; for (const a of A[s]) { const m = CSIM.menOf(a); x += a.x * m; y += a.y * m; n += m; } return n ? [x / n, y / n] : [B.x, B.y]; };
     const [px, py] = cen(ps), [ex, ey] = cen(es);
-    const theta = hyp(ex - px, ey - py) > 0.05 ? Math.atan2(ey - py, ex - px) : -Math.PI / 2;
+    // 사적 포진: 그날 두 편이 마주 본 방향과 자리로 전장을 편다
+    const H0 = o.hist ? POST.histOf(CG, B, ps) : null, W0 = Math.round(clamp(110 + nMax * 10.5, 212, 300) / CS) * CS, HF = H0 ? POST.frame(H0, ps, W0, Math.round(W0 * 0.7 / CS) * CS) : null;
+    const theta = HF ? HF.theta : hyp(ex - px, ey - py) > 0.05 ? Math.atan2(ey - py, ex - px) : -Math.PI / 2;
     // 터의 꼴: 고개·협곡이면 좁고 긴 전장 (군세는 앞뒤로 늘어선다)
-    const hit = (o.real == null ? !o.site : o.real) ? REAL.find(CG, B.x, B.y) : null;
+    const hit = (o.real == null ? !o.site : o.real) ? (HF ? { f: H0.f, E: HF.E, N: HF.N, fix: 1 } : REAL.find(CG, B.x, B.y)) : null;
     const site = hit ? { ...SITE[hit.f.k], k: hit.f.k, nm: hit.f.nm, kj: hit.f.kj, d: hit.f.d, narrow: false, real: hit.f.id, hit, rise: 0, ter: 0 }
       : o.site ? Object.assign({}, SITE[o.site], { k: o.site, narrow: o.site === 'pass' || o.site === 'gorge' }) : siteOf(CG, B, theta); site.ps = ps; site.es = es;
     const dep = s => Math.ceil(nReg(s) / 2.6) * 8 + 10;
     let W, H;
     if (site.narrow) { W = Math.round(clamp(170 + nMax * 2, 180, 232) / CS) * CS; H = Math.round(clamp(dep(ps) + dep(es) + 104, W * 0.95, 460) / CS) * CS; }
-    else { W = Math.round(clamp(110 + nMax * 10.5, hit ? 212 : 170, 300) / CS) * CS; H = Math.round(W * 0.7 / CS) * CS; }
+    else { W = Math.round(clamp(110 + nMax * 10.5, hit ? 212 : 170, 300) / CS) * CS; H = Math.round(W * 0.7 / CS) * CS; if (HF) { W = Math.round(HF.W / CS) * CS; H = Math.round(HF.H / CS) * CS; } }
     const T = genTerrain(CG, B, W, H, rng, theta, site);
     const h0 = CSIM.hourOf(CG), hour0 = h0 < 6 || h0 >= 18 ? 6 : h0, wait0 = h0 >= 18 ? 30 - h0 : h0 < 6 ? 6 - h0 : 0;
     const wx0 = CSIM.wxCast(CG, B.x, B.y, wait0); T.flood = wx0.flood; // 큰물: 얕은 여울도 건너기 어렵다
@@ -615,7 +617,7 @@ const BAT = (() => {
     const att = B.att || 0;
     const sc = {
       name: B.nm, year: 0, start: [2000, 1, 1, hour0], days: 99, attacker: att || es, sideNm: { 1: CG.sc.sides[1].nm, 2: CG.sc.sides[2].nm },
-      vp: Object.fromEntries(objs.map(ob => [ob.nm, ob.vp])), src: { [ps]: { edges: 'S' }, [es]: { edges: 'N' } }, sup: { r0: 2000, r1: 2000 },
+      vp: Object.fromEntries(objs.map(ob => [ob.nm, ob.vp])), src: { [ps]: { edges: HF ? 'SNWE' : 'S' }, [es]: { edges: HF ? 'NSWE' : 'N' } }, sup: { r0: 2000, r1: 2000 },
       spd: 2.4, cmb: 1, orgRec: 0.011, hpRec: 0, entRate: 1 / 80, entMax: 0.7, win: { decisive: 2, minor: 2 }, zocR: 11, zocHold: 5,
       ai: { 1: null, 2: null }, q: {}, fireMul: (CG.era === 'sen' ? 0.85 : CG.era === 'mei' ? 1.15 : CG.era === 'rt' ? 0.9 : 1), wxNm: wx0.nm,
       ech: [['사단', '부대'], ['군단', '진']],
@@ -636,7 +638,7 @@ const BAT = (() => {
       aiSides: [es], aiState: { 1: {}, 2: {} }, toasts: [], diff: 0, srcCells: [null, [], []], infA: new Uint8Array(N), infB: new Uint8Array(N),
       dlMode: 'none', deadline: 1e9, dlExt: 0, vpLog: [], genNo: {}, hgt: hg,
     };
-    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm, R, site, both: !!o.both };
+    const Bt = { CG, B, G, M, T, ps, es, att, cmdOK, objs, rng, hour0, wait0, phase: 'deploy', over: null, events: [], logI: 0, joinChk: new Set([...A[1], ...A[2]].map(a => a.id)), men0: { 1: men(1), 2: men(2) }, sideNm: sc.sideNm, R, site, both: !!o.both, hist: HF ? H0 : null, histF: HF };
     // 시간 제한은 없다: 한쪽이 물러나기로 하거나, 무너지거나, 항복할 때까지 밤에도 싸운다
     Bt.dusk = Math.max(0, (18 - hour0) * 60); Bt.lastFight = 0;
     // 전역 지도에서 포위된 쪽은 물러날 수 없다 (그 편의 군세가 모두 포위되어 있으면)
@@ -670,6 +672,15 @@ const BAT = (() => {
       deploySide(Bt, es, A[es], { x0: M.W / 2 + wE / 2, x1: M.W / 2 - wE / 2, yF: M.H * 0.26, up: 1 });
       if (site.k !== 'field') Bt.events.push({ t: 0, kind: 'site', side: 0, msg: `${site.nm} (${site.kj}): ${site.d}` });
     }
+    if (HF) {
+      const lead = s => (A[s].find(a => a.hq) || A[s].reduce((b, a) => CSIM.menOf(a) > CSIM.menOf(b) ? a : b, A[s][0])); Bt.hq = { [ps]: lead(ps).id, [es]: lead(es).id };
+      let bc = 0; for (let q = 1; q < M.compN.length; q++) if (M.compN[q] > M.compN[bc]) bc = q; Bt.bigC = bc;
+      for (const s of [ps, es]) { POST.standAll(Bt, s); const S = POST.slots(Bt, s); (Bt.zone = Bt.zone || {})[s] = [clamp(Math.min(...S.map(o => o.y)) - 14, 2, M.H - 20), clamp(Math.max(...S.map(o => o.y)) + 14, 20, M.H - 2)]; }
+      // 땅은 가까이 선 쪽이 쥐고 시작한다
+      for (let i = 0; i < N; i++) if (M.land[i]) { let b = 0, bd = 1e9; for (const u of G.units) { const d = hyp(u.x - M.cx(i), u.y - M.cy(i)); if (d < bd) { bd = d; b = u.side; } } if (b) G.own[i] = b; }
+      G.own0.set(G.own);
+      Bt.events.push({ t: 0, kind: 'site', side: 0, big: true, msg: `${hit.f.nm} 사적 포진 (${H0.nm})` });
+    }
     settle(Bt);
     digWorks(Bt);
     G.vpTotal = 0; for (const k in sc.vp) G.vpTotal += sc.vp[k];
@@ -701,7 +712,7 @@ const BAT = (() => {
     const m = (big, s) => Bt.events.push({ t: G.t, kind: 'wx', side: 0, big, msg: s });
     if (was.fog > 0.45 && w.fog <= 0.45) m(true, '안개가 걷히고 양군의 깃발이 드러납니다'); 
     const p = q => q.snow ? 2 : q.rain ? 1 : 0, a = p(was), b = p(w);
-    if (a !== b) m(true, b === 2 ? '눈발이 날리기 시작합니다. 발이 묶이고 시야가 좁아집니다' : b === 1 ? '비가 내리기 시작합니다. 화승이 젖고 땅이 물러집니다' : a === 2 ? '눈이 그칩니다' : '비가 그칩니다. 땅은 아직 질척입니다');
+    if (a !== b) m(true, b === 2 ? '눈발이 날리기 시작합니다. 발이 묶이고 시야가 좁아집니다' : b === 1 ? `비가 내리기 시작합니다. ${CG.era === 'rt' ? '시위가' : CG.era === 'sen' ? '화승이' : '화약이'} 젖고 땅이 물러집니다` : a === 2 ? '눈이 그칩니다' : '비가 그칩니다. 땅은 아직 질척입니다');
     else if (b && w.heavy !== was.heavy) m(false, w.heavy ? (b === 2 ? '눈보라가 몰아칩니다' : '빗줄기가 굵어집니다') : b === 2 ? '눈발이 약해집니다' : '빗줄기가 가늘어집니다');
   }
   // 사격에 미치는 날씨: 젖은 화승, 안개, 바람
@@ -780,6 +791,7 @@ const BAT = (() => {
   function tick(Bt) {
     const G = Bt.G; if (Bt.over) return;
     if (G.t % 10 === 0) wxBat(Bt);
+    POST.tick(Bt);
     if (!Bt.begun) { Bt.begun = true; Bt.phase = 'fight'; TAC.begin(Bt); } // 화면에서 싸움을 열어도 (startFight) 한 번은 부른다
     // 본진 곁 (300m) 부대는 기세가 오른다, 기마대 달린 거리
     const gens = G.units.filter(u => u.gen && !u.dead && u.st === 'ok');
@@ -957,21 +969,21 @@ const BAT = (() => {
     hold: (Bt, us) => TAC.relay(Bt, us, () => cmdHold(Bt.G, us)),
   };
   const relayDir = (Bt, f, fn) => TAC.relayDir(Bt, f, SIM.formUnits(Bt.G, f).filter(u => !u.dead), fn);
-  function formation(Bt, aid, key) { if (Bt.phase !== 'deploy') return; TAC.layout(Bt, aid, key); }
+  function formation(Bt, f, key) { if (Bt.phase !== 'deploy') return; TAC.layout(Bt, f.aid, key, POST.units(Bt, f), f); }
   // 배치 단계: 구역 안에서 곧바로 옮긴다
   function place(Bt, us, x, y) {
-    const M = Bt.M, [y0, y1] = Bt.zone[Bt.ps]; let cx = 0, cy = 0; for (const u of us) { cx += u.x; cy += u.y; } cx /= us.length; cy /= us.length;
-    for (const u of us) { let nx = clamp(x + (u.x - cx), 3, M.W - 3), ny = clamp(y + (u.y - cy), y0, y1); const c = M.cell(nx, ny); if (!M.pass[c]) continue; u.x = u.px = u.hx = nx; u.y = u.py = u.hy = ny; u.path = null; u.ord = { ty: 'hold' }; u.bx = null; if (u.hid && !TAC.coverOK(Bt, u)) u.hid = false; }
+    const M = Bt.M; let cx = 0, cy = 0; for (const u of us) { cx += u.x; cy += u.y; } cx /= us.length; cy /= us.length;
+    for (const u of us) { let nx = clamp(x + (u.x - cx), 3, M.W - 3), ny = clamp(y + (u.y - cy), 3, M.H - 3); if (!Bt.hist) ny = clamp(ny, Bt.zone[Bt.ps][0], Bt.zone[Bt.ps][1]); if (!POST.canPut(Bt, nx, ny)) continue; u.x = u.px = u.hx = nx; u.y = u.py = u.hy = ny; u.path = null; u.ord = { ty: 'hold' }; u.bx = null; if (u.hid && !TAC.coverOK(Bt, u)) u.hid = false; }
   }
   function placeLine(Bt, us, pts) {
-    const M = Bt.M, [y0, y1] = Bt.zone[Bt.ps]; const n = us.length; if (n < 1 || pts.length < 2) return;
+    const M = Bt.M; const n = us.length; if (n < 1 || pts.length < 2) return;
     const seg = []; let L = 0; for (let i = 1; i < pts.length; i++) { const l = hyp(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); L += l; }
     const at = s => { for (let i = 0; i < seg.length; i++) { if (s <= seg[i] || i === seg.length - 1) { const f = seg[i] ? s / seg[i] : 0; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f]; } s -= seg[i]; } };
     const ax = pts[pts.length - 1][0] - pts[0][0], ay = pts[pts.length - 1][1] - pts[0][1];
     const sorted = us.slice().sort((a, b) => (a.x * ax + a.y * ay) - (b.x * ax + b.y * ay));
-    sorted.forEach((u, k) => { const [x, y] = at(L * (k + 0.5) / n); const nx = clamp(x, 3, M.W - 3), ny = clamp(y, y0, y1); if (!M.pass[M.cell(nx, ny)]) return; u.x = u.px = u.hx = nx; u.y = u.py = u.hy = ny; u.bx = null; if (u.hid && !TAC.coverOK(Bt, u)) u.hid = false; });
+    sorted.forEach((u, k) => { const [x, y] = at(L * (k + 0.5) / n); const nx = clamp(x, 3, M.W - 3), ny = Bt.hist ? clamp(y, 3, M.H - 3) : clamp(y, Bt.zone[Bt.ps][0], Bt.zone[Bt.ps][1]); if (!POST.canPut(Bt, nx, ny)) return; u.x = u.px = u.hx = nx; u.y = u.py = u.hy = ny; u.bx = null; if (u.hid && !TAC.coverOK(Bt, u)) u.hid = false; });
   }
 
   const realAt = (CG, x, y) => { const h = REAL.find(CG, x, y); return h ? h.f : null; };
-  return { wxBat, PLAN, SITE, siteOf, realAt, build, tick, apply, runAuto, autoAll, withdraw, surrender, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
+  return { wxBat, POST, PLAN, SITE, siteOf, realAt, build, tick, apply, runAuto, autoAll, withdraw, surrender, strength, menNow, place, placeLine, cmd, relayDir, formation, hF, compass, FL_M, CS, UT, TERR, SIM, OPS, AI, TAC };
 })();

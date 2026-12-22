@@ -104,6 +104,7 @@
     const c = v >= 80 ? '#d9a441' : v < 45 ? '#b0705e' : '#a99a7c';
     return `<div class="gs"><span>${SDESC[k][0]}</span><i><b style="width:${clamp(v, 0, 100)}%;background:${c}"></b>${v0 != null && v0 < v ? `<b class="base" style="width:${clamp(v0, 0, 100)}%"></b>` : ''}</i><em>${v}${v0 != null && v0 < v ? `<small>+${v - v0}</small>` : ''}</em><small class="d">${SDESC[k][1]}</small></div>`;
   }
+  const st4 = (ldr, sk) => { const o = GEN.of(ldr, sk); return `통${o.t} 무${o.w} 지${o.i} 정${o.p}`; };
   const loyTxt = v => v >= 80 ? '굳건함' : v >= 55 ? '보통' : v >= 35 ? '흔들릴 수 있음' : '형세를 살핌';
   // 장수 한 줄 (목록용): 문장·이름·직책·능력 넷
   function genRowS(g, i, side, sub) {
@@ -144,6 +145,7 @@
     if (!G) return;
     UI.hits = [];
     const rel = REL(), now = performance.now();
+    drawWeather(c, now);
     drawRoadKinds(c, rel);
     drawCities(c, rel);
     drawSupply(c, rel);
@@ -215,6 +217,31 @@
     }
   }
 
+  /* ---------------- 날씨 ---------------- */
+  // 비구름·눈구름·안개를 옅게 얹는다. 칸 40km 자료를 부드럽게 늘려 그리고, 빗줄기는 화면에 보이는 칸에만
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function wxCanvas() {
+    const F = G.wf; if (!F || G.wxFix) return null; if (UI.wxC && UI.wxC.G === G && UI.wxC.t === G.t) return UI.wxC;
+    const C = UI.wxC && UI.wxC.G === G ? UI.wxC : { G, cv: document.createElement('canvas') }; C.t = G.t; C.cv.width = F.nx; C.cv.height = F.ny; C.on = [];
+    const x = C.cv.getContext('2d'), im = x.createImageData(F.nx, F.ny);
+    for (let j = 0; j < F.ny; j++) for (let i = 0; i < F.nx; i++) { const w = SIM.wxAt(G, (i + 0.5) * SIM.WC, (j + 0.5) * SIM.WC), k = (j * F.nx + i) * 4, a = w.snow ? 0.3 + 0.35 * w.lv : w.rain ? 0.22 + 0.4 * w.lv : w.fog > 0.2 ? 0.5 * w.fog : 0, q = w.snow ? [244, 246, 250] : w.rain ? [66, 82, 104] : [232, 230, 220]; im.data[k] = q[0]; im.data[k + 1] = q[1]; im.data[k + 2] = q[2]; im.data[k + 3] = Math.round(255 * a); if (w.rain || w.snow) C.on.push([i, j, w]); }
+    x.putImageData(im, 0, 0); return (UI.wxC = C);
+  }
+  function drawWeather(c, now) {
+    if (UI.wxOff) return; const C = wxCanvas(); if (!C) return; const z = SIM.WC * V.s, t = calm ? 0 : now / 1000;
+    c.save(); c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(C.cv, V.ox, V.oy, C.cv.width * z, C.cv.height * z);
+    let n = 0; c.lineWidth = 1; c.lineCap = 'round';
+    for (const [i, j, w] of C.on) { const x0 = V.ox + i * z, y0 = V.oy + j * z; if (x0 > V.w || y0 > V.h || x0 + z < 0 || y0 + z < 0 || n > 900) continue; const m = Math.min(90, Math.ceil(z * z / (w.heavy ? 900 : 1700)));
+      if (w.snow) { c.fillStyle = 'rgba(255,255,255,.9)'; for (let k = 0; k < m; k++, n++) { const a = (k * 0.618 + i * 0.37) % 1, b = (k * 0.755 + j * 0.53 + t * 0.09) % 1; c.beginPath(); c.arc(x0 + a * z, y0 + b * z, 1.3, 0, 6.283); c.fill(); } }
+      else { c.strokeStyle = w.heavy ? 'rgba(30,48,78,.6)' : 'rgba(44,64,94,.42)'; c.beginPath(); for (let k = 0; k < m; k++, n++) { const a = (k * 0.618 + i * 0.37) % 1, b = (k * 0.755 + j * 0.53 + t * 0.9) % 1, L = w.heavy ? 9 : 6, dx = Math.cos(w.wa) * w.wind * L; c.moveTo(x0 + a * z, y0 + b * z); c.lineTo(x0 + a * z + dx, y0 + b * z + L); } c.stroke(); } }
+    c.restore();
+  }
+  const wxNm = w => w.nm.split(' · ')[0];
+  const wxLine = (x, y) => { const L = [[0, '지금'], [12, '반나절 뒤'], [24, '하루 뒤']].map(([h, n]) => [n, SIM.wxCast(G, x, y, h)]); return L.map(([n, w], i) => `${i ? `<small class="sub2">${n}</small> ` : ''}<b>${esc(i ? wxNm(w) : w.nm)}</b>`).join(' → '); };
+  function wxEff(w) {
+    const o = []; if (w.snow) o.push(w.heavy ? '눈보라: 산길 걸음 절반 아래, 고갯길은 거의 막힘' : '눈: 산길 걸음 −40~55%'); else if (w.rain) o.push(w.heavy ? '큰비: 걸음 −30~40%' : '비: 걸음 −16~24%'); else if (w.mud > 0.4) o.push('진창: 걸음 −8~13%');
+    if (w.flood) o.push('강물이 불어 나루에서 하루를 기다림'); if (w.fog > 0.3 || w.heavy) o.push('척후의 눈이 어두움'); if (w.wind > 0.6) o.push('강풍: 배가 뜨지 못함'); return o.join('. ');
+  }
   /* ---------------- 보급선 보기 ---------------- */
   function supSide() { return G.player || (selArmy() || {}).side || 1; }
   function toggleSup() { UI.supOv = !UI.supOv; $('bSup').classList.toggle('on', UI.supOv); supLegend(); }
@@ -291,6 +318,11 @@
     c.restore();
     if (rel > 3) { c.font = `600 11px 'IBM Plex Sans KR', sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; for (const q of P.wn) { const [x, y] = toS(q.x, q.y); if (x > -40 && y > -20 && x < V.w + 40 && y < V.h + 20) halo(c, q.nm, x, y - 9, '#24587f', 2.8); } }
     // 보급 거점: 하루 산출과 남은 몫
+    // 적 성이 누르는 둘레: 지나는 수송이 습격당한다
+    for (const p of G.places) {
+      const g = SIM.castleGrip(G, p, side); if (!g || g.q < 0.004 || (G.player && !visibleXY(p.x, p.y) && p.side === G.player)) continue; const [x, y] = toS(p.x, p.y), r = g.r * V.s; if (x < -r || y < -r || x > V.w + r || y > V.h + r) continue;
+      c.save(); c.beginPath(); c.arc(x, y, r, 0, 6.283); c.fillStyle = `rgba(178,44,32,${clamp(0.06 + g.q * 2, 0.06, 0.24)})`; c.fill(); c.strokeStyle = 'rgba(150,34,24,.75)'; c.lineWidth = 1.4; c.setLineDash([5, 4]); c.stroke(); c.restore();
+    }
     const F = G.supFlow && G.supFlow[side];
     for (const p of G.places) {
       if (p.side !== side || !SIM.SUP_OUT[p.kind]) continue;
@@ -346,7 +378,7 @@
     const el = $('supLg'); if (!UI.supOv || !G) { el.hidden = true; return; }
     const side = supSide(), out = G.armies.filter(a => !a.dead && a.side === side && a.inPl < 0 && a.fedY === false);
     const sg = G.places.filter(p => p.side === side && p.sg).length;
-    el.innerHTML = `<span><b>${esc(sideOf(side).nm)} 보급망</b></span><span><i style="border-color:#2e803e"></i>수송 1.5일 안</span><span><i style="border-color:#76963a"></i>3일 안</span><span><i style="border-color:#c4962c"></i>끝자락 (4.5일)</span><span><i style="border-color:#b22c20;border-top-style:dashed"></i>적에게 끊긴 길</span><span><i style="border-color:#1f6b30;border-top-width:6px"></i>수송로 (굵기 = 나르는 양)</span><span><i style="border-color:#1d5f8f;border-top-width:5px"></i>배로 나르는 구간</span><span>糧 거점 · 하루 산출과 쓴 몫</span><span>보급선 밖 군세 <b>${out.length}</b>${sg ? ` · 포위된 성 <b>${sg}</b>` : ''}</span>`;
+    el.innerHTML = `<span><b>${esc(sideOf(side).nm)} 보급망</b></span><span><i style="border-color:#2e803e"></i>수송 1.5일 안</span><span><i style="border-color:#76963a"></i>3일 안</span><span><i style="border-color:#c4962c"></i>끝자락 (4.5일)</span><span><i style="border-color:#b22c20;border-top-style:dashed"></i>적에게 끊긴 길</span><span><i style="border-color:#96221a;border-top-style:dotted"></i>적 성이 수송을 습격하는 둘레</span><span><i style="border-color:#1f6b30;border-top-width:6px"></i>수송로 (굵기 = 나르는 양)</span><span><i style="border-color:#1d5f8f;border-top-width:5px"></i>배로 나르는 구간</span><span>糧 거점 · 하루 산출과 쓴 몫</span><span>보급선 밖 군세 <b>${out.length}</b>${sg ? ` · 포위된 성 <b>${sg}</b>` : ''}</span>`;
     el.hidden = false;
   }
   function halo(c, txt, x, y, fill, w) { c.lineWidth = w || 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(246,240,222,.92)'; c.strokeText(txt, x, y); c.fillStyle = fill; c.fillText(txt, x, y); }
@@ -715,16 +747,17 @@
       <p>${own.map(a => esc(a.ldr)).join(' · ')} <b>${fmtMen(men(own))}</b> 대 ${foe.map(a => esc(a.ldr)).join(' · ')} <b>${roughMen(men(foe))}</b></p>
       <p class="sub2">직접 지휘하면 전장이 펼쳐지고, 부대를 배치하고 전선·방어선·공세를 지휘합니다. 자동이면 전역 지도에서 시간 단위로 싸움이 이어집니다. 회전 정보 창의 [직접 지휘]로 나중에 들어갈 수도 있습니다.</p>
       ${(f => f ? `<p class="sub2"><b>전장 · ${esc(f.nm)} (${f.kj})</b> 실측 지형. ${esc(f.d)}.</p>` : '')(FL.realAt(G, B.x, B.y))}
+      ${(h => h ? `<p class="sub2"><b>사적 포진</b> ${esc(h.nm)}, 두 편이 그날 선 방향과 자리에서 시작할 수 있습니다${h.n ? ` (이름이 맞는 장수 ${h.n}명)` : ''}. 전장에서도 바꿀 수 있습니다.</p>` : '')(FL.POST.histOf(G, B, G.player))}
       ${avoidTxt}
-      <div class="row"><button class="btn" data-m="never">앞으로 묻지 않기</button>${free.length ? `<button class="btn warn" data-m="avoid">회전을 피함</button>` : ''}<button class="btn" data-m="auto">자동으로</button><button class="btn pri" data-m="tac">직접 지휘</button></div>`,
+      <div class="row"><button class="btn" data-m="never">앞으로 묻지 않기</button>${free.length ? `<button class="btn warn" data-m="avoid">회전을 피함</button>` : ''}<button class="btn" data-m="auto">자동으로</button>${FL.POST.histOf(G, B, G.player) ? '<button class="btn" data-m="hist">사적대로 포진</button>' : ''}<button class="btn pri" data-m="tac">직접 지휘</button></div>`,
       m => { closeModal();
         if (m === 'avoid') { let n = 0, out = 0, lag = 0; const stay = []; for (const a of free) if (SIM.withdraw(G, a, null, true)) { n++; if (a.wdL) { out += a.wdL.out; lag += a.wdL.lag; } } else stay.push(a.ldr); note(n ? `${B.nm}: 회전을 피해 ${n}개 군세가 물러납니다 (잃음 ${fmtMen(Math.round(out))} · 뒤처짐 ${fmtMen(Math.round(lag))})${stay.length ? ` · 길이 없어 남음: ${stay.join(' · ')}` : ''}` : '물러날 길이 없습니다. 그 자리에서 맞서야 합니다'); UI.leftDirty = UI.rightDirty = true; return; }
-        if (m === 'tac') openTac(B); else if (m === 'never') { UI.tacAsk = false; UI.leftDirty = true; note('회전이 벌어져도 묻지 않습니다. 회전 정보 창에서 직접 지휘할 수 있습니다'); } });
+        if (m === 'tac' || m === 'hist') openTac(B, m === 'hist'); else if (m === 'never') { UI.tacAsk = false; UI.leftDirty = true; note('회전이 벌어져도 묻지 않습니다. 회전 정보 창에서 직접 지휘할 수 있습니다'); } });
   }
-  function openTac(B) {
+  function openTac(B, hist) {
     if (!tacOK(B)) return;
     setPaused(true); UI.tacOn = true; $('tip').hidden = true;
-    TACUI.open(G, B, { player: G.player, cmdOK: a => cmdOK(a), col: s => col(s), nm: s => sideOf(s).nm,
+    TACUI.open(G, B, { hist, player: G.player, cmdOK: a => cmdOK(a), col: s => col(s), nm: s => sideOf(s).nm,
       onClose: res => {
         UI.tacOn = false; UI.baseDirty = true; resize();
         for (const a of G.armies) { a.px = a.x; a.py = a.y; }
@@ -915,13 +948,14 @@
     else if (I.kind === 'line') st = I.fed ? `<span style="color:var(--ok)">보급선 안${I.share < 0.999 ? ' (일부만 닿음)' : ''}</span>` : `<span style="color:var(--warn)">보급선 안 · 수송 모자람</span>`;
     else if (I.kind === 'cut') st = `<span style="color:var(--bad)">적에게 끊김</span>`;
     else st = `<span style="color:var(--warn)">보급선 밖 (거점에서 멂)</span>`;
-    const men = SIM.menOf(a);
+    const men = SIM.menOf(a); { const w = SIM.wxAt(G, a.x, a.y), e = wxEff(w); rows += `<dt>날씨</dt><dd>${wxLine(a.x, a.y)}${e ? `<br><small class="sub2">${e}</small>` : ''}</dd>`; }
     rows += `<dt>하루 소요</dt><dd>${fmtMen(Math.round(men * SIM.RATION * (a.fm ? 1.4 : 1)))}석 <small class="sub2">(${fmtMen(men)}명 × 5합${a.fm ? ' × 강행군 1.4' : ''})</small></dd>`;
     if (I.kind === 'line' && I.line) {
       const T = I.line, use = men * I.use;
       rows += `<dt style="grid-column:1/-1">수송로 (거점 → 군세)${T.ways > 1 ? ` · ${T.ways}갈래로 나눠 나름` : ''}</dt><dd style="grid-column:1/-1"><table class="suptab"><tr><th>거점</th><th>길</th><th>수송</th><th>보냄→닿음</th></tr>${T.routes.map(r => `<tr${r.got > 1 ? '' : ' style="opacity:.5"'}><td>${esc(r.src.nm)}</td><td>${Math.round(r.km)}km${r.via.length ? `<br><small style="color:#7aa9cf">${r.via.map(esc).join(' · ')} ${Math.round(r.sea + r.riv)}km</small>` : r.sea > 1 ? ` <small>(뱃길 ${Math.round(r.sea)})</small>` : ''}${r.bnm ? `<br><small>가장 좁은 곳 ${esc(r.bnm)}</small>` : ''}</td><td>${r.day.toFixed(1)}일<br><small>${Math.round(r.eff * 100)}% 닿음</small></td><td>${r.got > 1 ? `${fmtMen(Math.round(r.sent))}→<b>${fmtMen(Math.round(r.got))}</b>` : `<small>${(G.supFlow && G.supFlow[a.side] && (G.supFlow[a.side].left.get(r.src.id) || 0) > 50) ? '쓰지 않음' : '남은 몫 없음'}</small>`}</td></tr>`).join('')}</table></dd>`;
       { const wt = T.routes.reduce((t, r) => t + (r.via.length || r.sea > 1 ? r.got : 0), 0); if (wt > 1 && T.got > 1) rows += `<dt>수운 몫</dt><dd>${Math.round(100 * wt / T.got)}% <small class="sub2">(배를 거쳐 온 병량)</small></dd>`; }
       rows += `<dt>닿는 양</dt><dd><b style="color:${I.share < 0.97 ? 'var(--warn)' : 'var(--ok)'}">${fmtMen(Math.round(T.gotUse))}</b> / ${fmtMen(Math.round(use))}명분 (먹을 몫 ${Math.round(100 * I.share)}%)${T.got - T.gotUse > 1 ? ` · 비축 +${fmtMen(Math.round(T.got - T.gotUse))}` : ''}</dd>`;
+      if (T.raid > 0.02) rows += `<dt>습격당함</dt><dd><b style="color:var(--warn)">−${Math.round(100 * T.raid)}%</b> <small class="sub2">${esc([...new Set(T.routes.flatMap(r => r.raidBy))].slice(0, 3).map(i => G.places[i].nm).join('·'))} 수비대가 뒤에서 수송대를 칩니다. 성을 에워싸거나, 곁에 군세를 남겨 묶어 두면 풀립니다</small></dd>`;
       if (I.share < 0.97) rows += `<dt>모자란 까닭</dt><dd>${esc(SIM.supWhy(G, a))}</dd>`;
       rows += `<dt>하루 병량</dt><dd>쓰는 것 −${I.use.toFixed(1)} · 수송 +${(T.got / Math.max(1, men)).toFixed(2)}${I.share < 0.999 ? ` · 현지 조달 +${(I.forage * (1 - I.share)).toFixed(2)}` : ''} = <b style="color:${I.net < 0 ? 'var(--bad)' : 'var(--ok)'}">${d1(I.net)}</b> <small class="sub2">(15일치까지)</small></dd>`;
       if (I.net < 0) rows += `<dt>버팀</dt><dd>${a.food <= 0 ? '<span style="color:var(--bad)">굶주림</span>' : `약 ${Math.floor(I.days)}일 뒤 병량이 바닥남`} <small class="sub2">— 군세를 나누어 다른 거점에 기대게 하거나, 큰 가도·항구 쪽으로 옮기십시오</small></dd>`;
@@ -989,7 +1023,7 @@
     if (i > 0) {
       const c = GEN.of(a.gens[0].ldr, a.gens[0].sk), d = (k, x, y) => `<span class="${y > x ? 'up' : y < x ? 'dn' : ''}">${k} ${x}→${y}</span>`;
       h += `<div class="gapp"><button class="btn" data-gcmd="lead">지휘관으로 세우기</button><small>${d('통', c.t, o.t)} ${d('무', c.w, o.w)} ${d('지', c.i, o.i)} ${d('정', c.p, o.p)} · 지금 지휘관 ${esc(a.gens[0].ldr)}은(는) 부장이 됩니다</small></div>`;
-      h += `<div class="roles">${roleList(a).map(r => { const R = GEN.ROLE[r], who = a.gens.find((x, j) => j > 0 && x.role === r); return `<button class="role${g.role === r ? ' on' : ''}" data-grole="${r}" title="${esc(R.d)}"><b>${R.kj}</b><span>${R.nm}</span><small>${who ? esc(who === g ? '맡고 있음' : who.ldr) : r === 'staff' || r === 'qm' ? '비어 있음' : '자동'}</small></button>`; }).join('')}<button class="role${!g.role ? ' on' : ''}" data-grole=""><b>·</b><span>직책 없음</span><small>&nbsp;</small></button></div>`;
+      h += `<div class="roles">${roleList(a).map(r => { const R = GEN.ROLE[r], who = a.gens.find((x, j) => j > 0 && x.role === r); return `<button class="role${g.role === r ? ' on' : ''}" data-grole="${r}" title="${esc(R.d)}"><b>${R.kj}</b><span>${R.nm}</span><small>${who ? (who === g ? '맡고 있음' : `${esc(who.ldr)}<br>${st4(who.ldr, who.sk)}`) : r === 'staff' || r === 'qm' ? '비어 있음' : '자동'}</small></button>`; }).join('')}<button class="role${!g.role ? ' on' : ''}" data-grole=""><b>·</b><span>직책 없음</span><small>&nbsp;</small></button></div>`;
       const pv = r => {
         const { b0, b1 } = rolePreview(a, g, r), k = r === 'staff' ? 'i' : 'p', nm = r === 'staff' ? '지략' : '정치', x = b0[k], y = b1[k], cur = a.gens.find((z, j) => j > 0 && z.role === r);
         return `${GEN.ROLE[r].nm}${r === 'staff' ? '로' : '으로'} 두면 군세 ${nm} ${x} → <b class="${y > x ? 'up' : y < x ? 'dn' : ''}">${y}</b>${y < x && cur ? ` (지금 ${esc(cur.ldr)}보다 낮음)` : y === x ? ` (지휘관보다 ${nm}이 높지 않아 효과 없음)` : ''}`;
@@ -1004,7 +1038,7 @@
     else {
       const L = G.armies.filter(b => !b.dead && b !== a && b.side === a.side).map(b => ({ b, d: hyp(b.x - a.x, b.y - a.y), h: SIM.genETA(G, a, b) })).sort((x, y) => x.d - y.d);
       if (!L.length) h += '<div class="sub">보낼 군세가 없습니다.</div>';
-      else h += `<div class="gsend"><select id="gTo">${L.map(x => `<option value="${x.b.id}">${esc(x.b.nm)} · ${x.h ? `${Math.round(x.d)}km · 약 ${x.h}시간` : '곁 · 바로'}</option>`).join('')}</select><button class="btn" data-gcmd="send">보내기</button></div><div class="sub" style="margin-top:6px;font-size:11.5px">장수는 호위 몇 기와 하루 약 ${Math.round(SIM.GEN_KMH * 24)}km를 달립니다 (길 따라 30% 더 돈다고 셈). 가는 동안은 어느 군세에도 들지 않고, 닿으면 직책 없는 부장이 됩니다. 병력은 함께 가지 않습니다.</div>`;
+      else h += `<div class="gsend"><select id="gTo">${L.map(x => `<option value="${x.b.id}">${esc(x.b.nm)} · ${esc(x.b.ldr)} (${st4(x.b.ldr, x.b.sk)}) · ${x.h ? `${Math.round(x.d)}km · 약 ${x.h}시간` : '곁 · 바로'}</option>`).join('')}</select><button class="btn" data-gcmd="send">보내기</button></div><div class="sub" style="margin-top:6px;font-size:11.5px">장수는 호위 몇 기와 하루 약 ${Math.round(SIM.GEN_KMH * 24)}km를 달립니다 (길 따라 30% 더 돈다고 셈). 가는 동안은 어느 군세에도 들지 않고, 닿으면 직책 없는 부장이 됩니다. 병력은 함께 가지 않습니다.</div>`;
     }
     h += '</div>';
     return { title: g.ldr, h };
@@ -1012,8 +1046,7 @@
   // 군세 창의 진용: 지휘관과 직책별 부장
   function jinBlock(a, can) {
     const ab = SIM.AB(a), lent = ab.tr.filter(k => !ab.own.includes(k)), gs = a.gens || [];
-    // 자리마다 쓰이는 능력만 보인다 (지휘: 통·무·지, 날개: 통·무, 기마: 무, 포: 지, 군사: 지, 병참: 정)
-    const KEYS = { lead: 'twi', 'r-wing': 'tw', 'r-cav': 'tw', 'r-art': 'ti', 'r-staff': 'i', 'r-qm': 'p', free: 'tw' }, KN = { t: '통', w: '무', i: '지', p: '정' };
+    const KEYS = { lead: 'twip', 'r-wing': 'twip', 'r-cav': 'twip', 'r-art': 'twip', 'r-staff': 'twip', 'r-qm': 'twip', free: 'twip' }, KN = { t: '통', w: '무', i: '지', p: '정' };
     const slot = (kj, nm, g, emp, cls) => `<div class="slot${g ? '' : ' emp'}" ${g ? `data-gv="${gid(g)}"` : ''}><span class="rk ${cls}">${kj}</span><span class="rl">${nm}</span><span class="rw">${g ? `${esc(g.ldr)}${g.hq ? ' <span class="badge br">본진</span>' : ''}` : `<em>${emp}</em>`}</span>${g ? `<span class="gk">${(o => [...KEYS[cls]].map(k => `<span class="gv${o[k] >= 80 ? ' hi' : o[k] < 45 ? ' lo' : ''}">${KN[k]}<b>${o[k]}</b></span>`).join(''))(GEN.of(g.ldr, g.sk))}</span>` : ''}</div>`;
     let h = `<div class="blk"><h3 style="display:flex;justify-content:space-between;align-items:center">진용 · 장수 ${gs.length}${can && gs.length > 1 ? '<button class="badge br" data-autor="1" style="cursor:pointer;background:none" title="비어 있거나 알맞지 않은 직책을 능력에 맞춰 다시 맡깁니다">자동 배치</button>' : ''}</h3>`;
     h += slot('將', '지휘', gs[0], '', 'lead');
@@ -1084,6 +1117,8 @@
       h += `<div class="blk"><div class="gh"><div class="mon" style="background:${col(p.side)};color:#fff">${KIND[p.kind][0]}</div><div><b>${esc(p.nm)} <span style="font-weight:600;color:var(--mute)">${esc(p.kj)}</span></b><small>${esc(sideOf(p.side).nm)} · ${KIND[p.kind]}</small></div></div></div>`;
       h += `<div class="blk"><dl class="kv"><dt>성벽</dt><dd>${p.walls ? `<span class="stars">${stars(p.walls)}</span>` : '없음'}</dd><dt>승점</dt><dd>${p.vp}</dd>${p.kind === 'castle' && own ? `<dt>성안 병량</dt><dd>${Math.max(0, p.food).toFixed(0)} / ${p.food0}일</dd>` : ''}<dt>수비</dt><dd>${dm ? (vis ? (own ? fmtMen(dm) : roughMen(dm)) : '알 수 없음') : '없음'}</dd></dl>`;
       if (p.sg) h += `<div class="note" style="border-color:#7b3a30">${esc(sideOf(p.sg.side).nm)}에 포위된 지 ${Math.floor((G.t - p.sg.t0) / 24)}일. 성벽 무너짐 ${Math.round(p.sg.breach * 100)}%${p.sg.tsuke ? ` · 付城 ${Math.round(p.sg.tsuke * 100)}%` : ''}${own ? ` · 병량 ${Math.max(0, p.food).toFixed(0)}일` : ''}. 성벽이 다 무너지거나 병량이 떨어지거나 수비의 기세가 꺾이면 성문을 엽니다. 대포 없이는 성벽이 몇 달에 걸쳐 무너지므로, 보통은 付城(T)을 둘러 쌓아 굶기고 조략(P)으로 성주를 달랩니다. 성 쪽은 구원군(後詰)이 포위를 풀어 줄 때까지 버팁니다.</div>`;
+      { const g = (own || vis) && SIM.castleGrip(G, p, 3 - p.side); if (g && g.q >= 0.004) h += `<div class="sub" style="margin-top:8px"><b>누르는 둘레 ${g.r.toFixed(1)}km</b> · 이 안을 지나는 ${own ? '적' : '아군'} 수송을 1km마다 ${(g.q * 100).toFixed(1)}%씩 덜어 냅니다. ${own ? '수비대가 많을수록 넓고 셉니다.' : '에워싸거나 곁에 군세를 두면 풀립니다.'}</div>`; }
+      h += `<div class="sub" style="margin-top:8px">날씨 ${wxLine(p.x, p.y)}</div>`;
       if (p.note) h += `<div class="sub" style="margin-top:8px">${esc(p.note)}</div>`;
       h += '</div>';
       if (defs.length && (own || !G.player)) { const ids = defs.filter(b => !G.player || cmdOK(b)).map(b => b.id); h += `<div class="blk"><h3>성안의 군세</h3>${defs.map(armyRow).join('')}${ids.length > 1 ? `<div style="margin-top:6px"><button class="btn" data-grp="${ids.join(',')}">성안 군세 모두 고르기</button></div>` : ''}</div>`; }
@@ -1216,10 +1251,11 @@
       <h2>회전</h2><p class="sub2">맞닥뜨린 첫 시간에는 진을 펼칩니다. 처음 두 시간은 철포와 포의 사격이, 그 뒤로는 창·검·기마의 돌격이 승패를 가릅니다. 사기가 무너진 군세는 패주하고, 상대에 기마가 많을수록 추격으로 크게 잃습니다. 패주한 군세에서는 병사들이 흩어져 달아나며(일부만 며칠에 걸쳐 돌아옵니다), 열이틀 안에 세 번 패주하면 군세가 흩어져 사라집니다. 회전 중에 다른 곳을 고르면 그쪽으로 물러납니다. 싸우다 물러나면 후위가 남아 싸우므로 적의 기마와 우세에 따라 4~7%를 잃고(그 일부는 뒤처졌다 돌아옴), 사흘 안에 거듭 싸우다 물러날수록 커져 세 번째에는 무너집니다. 회전은 시간 제한 없이 한쪽이 물러나기로 하거나, 무너지거나, 항복할 때까지 이어집니다 (밤에는 칼을 거두고 이튿날 다시 붙습니다). 회전이 벌어지면 <b>회전을 피함</b>으로 진을 펼치기 전에 물러날 수 있습니다. 싸우지 않았으므로 잃는 병력은 1% 안팎이고 대부분 뒤처졌다가 돌아옵니다. 거듭 피해도 군세가 무너지지 않으며, 대신 사기와 체력이 조금씩 깎입니다. 다만 12km 안의 적에게 사방을 에워싸였거나(150° 넘게 트인 쪽이 없음) 적을 피해 빠져나갈 길이 없으면 <b>포위됨</b>: 회전을 피하거나 물러날 수 없고, 무너지면 군세 전체가 항복합니다.</p>
       <h2>성과 거점</h2><p class="sub2">지키는 군세가 없는 성·마을은 아군이 곁을 지나가기만 해도 넘어옵니다. 아군이 휩쓴 땅에서 구원이 먼 작은 빈 성·마을은 스스로 귀순하기도 합니다 (도읍과 큰 성은 직접 들어가야 합니다). 수비가 있는 성은 에워싸면 성벽이 조금씩 무너지지만, 대포 없이는 몇 달이 걸립니다. 그래서 보통은 <b>付城</b>(T)을 둘러 쌓아 몰래 드는 병량을 끊고 굶기며 (付城이 높을수록 성 안 병량이 빨리 줄고, 쌓은 군세는 진지에 든 것처럼 구원군을 막습니다), <b>조략</b>(P)으로 성주에게 사자를 보냅니다. 조략의 가망은 내 장수의 지략, 성주의 의리, 성 안 병량, 무너진 성벽, 그 진영의 전의에 달렸고, 큰 군세가 든 성이나 도읍은 쉽게 내놓지 않습니다. 성을 내놓은 수비병은 무기를 들고 아군 성으로 물러갑니다 (일부는 흩어짐). 병량이 바닥나거나 성벽이 다 무너지거나 수비의 기세가 꺾이면 성문을 엽니다. 포위된 쪽은 <b>구원군(後詰)</b>을 보내 포위군을 쳐야 합니다 (AI도 병량이 줄수록 서둘러 구원하러 옵니다).</p>
       <h2>진지</h2><p class="sub2">멈춰 선 군세는 저절로 <b>목책</b>(柵)까지 두르고, <b>진지 구축</b>(E)을 명하면 <b>토루·해자</b>(壘), 끝내 <b>진성</b>(城)까지 쌓습니다 (낮으로 약 20시간, 축성 특기 1.6배, 밤에는 더딤). 진지는 방어를 최대 +50%, 적 기마 돌격을 최대 −30%, 아군 총·활의 엄호를 최대 +10% 바꾸고, 토루 이상이면 사기 손실이 20% 줄어듭니다. 맞붙어 싸우면 조금씩 허물어집니다. 군세가 떠나도 쌓은 진지는 그 자리에 남아(지도의 흙담 표시) 다시 들어가거나 적이 빼앗아 쓸 수 있고, 비워 두면 보름쯤 뒤 허물어집니다. 회전을 직접 지휘하면 진지는 전장의 목책·토루·해자로 그려지고, 그 안의 부대는 근접·사격 피해를 덜 받으며 기마는 넘어 돌격하지 못합니다.</p>
+      <h2>지나친 성</h2><p class="sub2">적이 지키는 성을 그냥 지나칠 수는 있습니다. 다만 수비대가 둘레 4~10km를 눌러 <b>뒤따르는 수송대를 습격</b>하고, 곁을 지나는 군세도 조금씩 잃습니다. 성을 에워싸거나 곁에 군세를 남겨 수비대를 묶어 두면 풀립니다. 적도 같은 셈을 해서, 병량이 버티지 못하면 성부터 치거나 감시할 군세를 떼어 놓습니다. 보급선 보기(U)의 붉은 둘레가 그 범위입니다.</p>
       <h2>보급망</h2><p class="sub2">병사 한 명은 하루 쌀 5합을 먹습니다. 포위되지 않은 아군 거점마다 <b>하루에 내보낼 수 있는 병량</b>이 있습니다 (성 2~6.8만 명분 · 항구 1.5~5.5만 · 마을 0.8~3.2만 · 보루 0.3만, 석고·크기에 따라. 막 빼앗은 곳은 사흘 동안 거두지 못하고, 성 안에 든 군세가 먼저 먹습니다). 병량은 <b>수송대</b>(짐말·수레·배)가 가도를 따라 나르는데, 수송대는 하루 큰 가도 28km · 산길 15km · 고갯길 10km · 뱃길 90km를 가고, 하루 갈 때마다 실은 것의 16%를 스스로 먹고 흘립니다. 그래서 거점에서 수송 4.5일 넘게 걸리는 곳에는 병량이 닿지 않습니다. 길마다 <b>하루 통행량</b>도 있어 (큰 가도 6만 · 가도 산길 4만 · 가도 고개 2.2만 · 샛길 2.4만 · 산길 1.1만 · 고갯길 0.5만 · 나루 3만 · 뱃길 15만 명분), 같은 길과 같은 거점을 쓰는 군세들은 그 몫을 나눕니다. 수송대는 <b>한 길에 다 싣지 않습니다</b>: 길이 붐빌수록 옆길과 물길로 나누어 싣고, 꽉 찬 길은 빼고 다른 길과 다른 거점을 다시 찾아 먹을 몫부터 고르게 나누고, 남으면 비축(15일치까지)을 채웁니다. <b>수운</b>: 요도가와·기소가와·도네가와 같은 강, 비와호, 이세만·세토 안바다 같은 바닷길로도 병량이 갑니다. 배는 짐바리보다 덜 먹고 덜 흘려 멀리 닿습니다. 강배는 내려갈 때 하루 40km, 거슬러 오를 때 14km를 가고, 가운데 나루 하나라도 적에게 넘어가면 그 강이 끊깁니다. 바닷배는 하루 55km를 가고 적 포구 앞은 멀리 돌아가며, 포구마다 하루에 싣고 부릴 수 있는 양이 있습니다 (항구가 가장 많음). 큰물이면 강배가 거의 멎고, 북쪽 바다는 겨울(음력 10~1월)에 몹시 더딥니다. 수운은 병량만 나르고 군세는 타지 못합니다. 적 군세 둘레 3.5km와 적의 성·마을은 수송대가 지나가지 못합니다. 모자라는 몫은 현지 조달로 메우는데 (작은 군세·정무가 높은 장수일수록 잘 거둠, 가을걷이 뒤에 많고 봄에 적음), 병량이 바닥나면 날마다 병사가 흩어지고 사기가 꺾입니다. 장마·눈에는 수송이 느려지고 거점 산출도 줍니다.</p>
       <p class="sub2"><b>보급망 보기</b>(U)를 켜면 수송이 닿는 길(초록 1.5일 안 · 연두 3일 안 · 노랑 끝자락), 적에게 끊긴 길(붉은 점선), 군세마다 실제 수송로(초록은 뭍길, 파랑은 배, 굵기 = 하루 나르는 양, 고른 군세는 실선), 거점마다 하루 산출과 이미 쓴 몫(노란 고리)이 보입니다. 군세 창의 <b>보급</b> 칸에는 수송로마다 거점·거리·뱃길·가장 좁은 길·수송 날수·닿는 비율·보낸 양과 닿은 양, 모자란 까닭이 나옵니다.</p>
       <h2>전령과 척후</h2><p class="sub2">명령은 본진(총대장의 군세)에서 말 탄 전령이 가져갑니다. 본진에서 5km 넘게 떨어진 군세에는 거리에 따라 몇 시간 늦게 닿고 (밤·비에는 더 늦음), 깃발 위에 傳과 남은 시간이 붙습니다. 그사이 신중·침착한 장수는 크게 밀리는 적이 다가오면 스스로 물러납니다. 본진을 앞으로 옮기면 명령이 빨라집니다. 난이도 쉬움에서는 전령 없이 바로 닿습니다. 적은 아군 군세·거점의 <b>시야</b> 안에서만 보입니다. 시야는 기마가 많을수록, 지략이 높을수록 넓고 (척후 K: +14km), 밤·비에는 좁습니다. 시야에서 사라진 적은 마지막으로 본 자리에 흐린 ? 표시와 몇 시간 전 보고인지, 가던 쪽이 사흘까지 남습니다. 적의 병력은 어림수로만 보입니다.</p>
-      <h2>날씨와 계절</h2><p class="sub2">날마다 날씨가 바뀝니다 (위쪽 날짜 옆). 비는 행군을 늦추고 (산길은 더) 활·총의 사격을 40% 깎습니다. 큰비가 이어지면 강물이 불어 나루를 건너는 데 하루를 기다립니다. 겨울에는 눈이 내려 높은 고개(900m 넘는 곳)가 거의 막히고 행군·수송이 더딥니다. 장마(음력 5월)에는 비가 잦습니다. 전국·열도전 시대에는 <b>농번기</b>(모내기 음력 4~5월, 거둠 9월)에 들에 나간 군세에서 날마다 병사가 마을로 빠져나가고 사기가 떨어집니다 (성 안은 덜함).</p>
+      <h2>날씨와 계절</h2><p class="sub2">비구름과 눈구름이 서쪽에서 동쪽으로 흘러가므로 <b>고을마다 날씨가 다릅니다</b> (지도의 구름, 위쪽 날짜 옆은 본진의 날씨). 군세와 성을 고르면 하루 뒤까지의 어림을 봅니다. 비는 행군을 늦추고 (산길은 더) 그친 뒤에도 며칠 진창이 남습니다. 새벽에는 안개가 끼어 척후의 눈을 가립니다. <b>회전에도 그 자리의 날씨가 그대로 이어집니다</b>: 비에 젖은 화승총은 거의 쏘지 못하고 활은 절반쯤, 진창에서는 기마 돌격이 약하며, 안개가 짙으면 가까운 적만 보입니다. 큰비가 이어지면 강물이 불어 나루를 건너는 데 하루를 기다립니다. 겨울에는 눈이 내려 높은 고개(900m 넘는 곳)가 거의 막히고 행군·수송이 더딥니다. 장마(음력 5월)에는 비가 잦습니다. 전국·열도전 시대에는 <b>농번기</b>(모내기 음력 4~5월, 거둠 9월)에 들에 나간 군세에서 날마다 병사가 마을로 빠져나가고 사기가 떨어집니다 (성 안은 덜함).</p>
       <h2>행군과 길</h2><p class="sub2">길마다 빠르기와 1km에 늘어서는 병력(짐바리·소부대 사이 간격 포함)이 다릅니다: <b>큰 가도</b>(기준 속도, 1km에 2,000명) · <b>가도 산길</b>(80%, 1,500) · <b>가도 고개</b>(62%, 1,000) · <b>샛길</b>(85%, 1,300) · <b>산길</b>(68%, 800) · <b>고갯길</b>(50%, 500). 3만 명이 큰 가도 한 줄로 가면 행렬이 15km라 꼬리가 따라오느라 하루 행정이 24km로 줄고, 6만 명이면 30km 행렬로 하루 17km밖에 못 갑니다 (최대 절반까지 느려짐). 같은 길로 앞서가는 아군이 있으면 그 행렬에 막힙니다. 그래서 큰 군세는 <b>분진</b>합니다: 여러 군세를 함께 골라 한곳으로 보내면 앞선 군세가 고른 길을 다음 군세가 되도록 피해 나란한 길로 나누어 갑니다 (마지막 길목만 함께 씀). AI도 같은 목표로 모이는 군세들을 나누어 보냅니다. 작은 군세(2,500명 이하)는 조금 더 빠르고, 오르막은 느립니다. <b>나루</b>는 배로 나눠 건너 시간당 3천 명, <b>뱃길</b>은 배를 모으고 바람을 기다린 뒤 시간당 1.2만 명이 탑니다. 걸은 만큼 <b>낙오</b>가 생깁니다 (강행군·비·눈·지침·질 낮은 병사일수록 많고, 그중 6할은 보급을 받으며 쉬면 며칠에 걸쳐 돌아옴). 지도를 확대하면 산길(갈색 점선)·고개(붉은 점선)와 고개 마루(峠)가 보이고, 군세 창의 <b>행군</b> 칸에 지금 길과 행렬 길이·실제 속도가 나옵니다.</p>
       <h2>회전 소식과 가세</h2><p class="sub2">회전이 벌어지면 30km 안의 아군 군세에게 함성이 들렸다는 소식과 가세하는 데 걸리는 시간이 옵니다. AI는 반나절 남짓 거리의 군세를 보내 가세합니다. 회전을 직접 지휘하는 동안에도 그 회전으로 오던 군세는 전역 지도의 행군 시간대로 도착하고, 넓은 들에서는 실제로 온 방위(동·서·남·북)의 전장 가장자리로 들어옵니다.</p>
       <h2>손실</h2><p class="sub2">잃은 병력은 <b>전사</b>·<b>부상</b>(대열에서 빠짐)·<b>도주</b>·<b>포로</b>·<b>낙오</b>(나중에 돌아올 수 있음)로 나누어 셉니다. 맞붙어 싸우면 부상이 가장 많고, 패주해 추격을 받으면 전사와 포로가 늘고, 무너지면 병사들이 흩어져 달아납니다. 포위된 채 무너지거나 성이 떨어지면 남은 병력이 포로가 됩니다. 회전 보고와 끝 화면, 군세 창에 갈래별로 나옵니다.</p>
@@ -1245,6 +1281,7 @@
       <div class="row"><button class="btn pri" data-m="ok">닫기</button></div>`, () => { closeModal(); setPaused(was); });
   }
   $('bHelp').addEventListener('click', () => G && showHelp());
+  $('bWx').addEventListener('click', () => { UI.wxOff = !UI.wxOff; $('bWx').classList.toggle('on', !UI.wxOff); });
   $('bSup').addEventListener('click', () => G && toggleSup());
   $('bMenu').addEventListener('click', () => { if (G) setPaused(true); showStart(); });
 

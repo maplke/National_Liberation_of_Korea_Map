@@ -9,7 +9,7 @@ const TACUI = (() => {
   if (typeof document === 'undefined') return { open() {}, isOpen: () => false };
   const $ = id => document.getElementById(id);
   const { hyp, clamp } = SIM;
-  const UT = FL.UT, OPS = FL.OPS, ESIM = FL.SIM, M_ = FL.FL_M, TAC = FL.TAC;
+  const UT = FL.UT, OPS = FL.OPS, ESIM = FL.SIM, M_ = FL.FL_M, TAC = FL.TAC, POST = FL.POST;
   const PERNM = { bold: '용맹', calm: '침착', cautious: '신중', rash: '저돌' };
   const trName = k => (typeof GEN !== 'undefined' && GEN.TR[k] ? GEN.TR[k].nm : k);
   const trDesc = k => (typeof GEN !== 'undefined' && GEN.TR[k] ? GEN.TR[k].d : '');
@@ -35,9 +35,9 @@ const TACUI = (() => {
 
   /* ---------------- 열고 닫기 ---------------- */
   function open(CG, B, o) {
-    const Bt = FL.build(CG, B, { player: o.player, cmdOK: o.cmdOK });
+    const Bt = FL.build(CG, B, { player: o.player, cmdOK: o.cmdOK, hist: !!o.hist }), hi = POST.histOf(CG, B, o.player);
     S = { CG, B, o, Bt, G: Bt.G, M: Bt.M, sel: new Set(), V: { s: 4, ox: 0, oy: 0, w: 0, h: 0, dpr: 1 }, paused: true, speed: 2, acc: 0, last: performance.now(),
-      evI: 0, hover: null, ptr: null, mode: null, draft: null, box: null, multi: false, endShown: false, hudT: 0, listT: 0, ownKey: -1, fx: [], flash: new Map(), oobOpen: !matchMedia('(max-width: 760px)').matches, applied: null };
+      evI: 0, hover: null, ptr: null, mode: null, draft: null, box: null, multi: false, endShown: false, hudT: 0, listT: 0, ownKey: -1, fx: [], flash: new Map(), oobOpen: !matchMedia('(max-width: 760px)').matches, applied: null, hi, tab: 'post', open: {}, gens: o.gens };
     // 군세 순번 (빛깔)
     S.aIdx = new Map(); const per = { 1: 0, 2: 0 };
     for (const f of S.G.forms) if (f.kind === 'army' && f.aid != null && !S.aIdx.has(f.aid)) S.aIdx.set(f.aid, per[f.side]++);
@@ -56,7 +56,7 @@ const TACUI = (() => {
     cancelAnimationFrame(S.raf); S.raf = requestAnimationFrame(loop);
   }
   function close() {
-    if (!S) return;
+    if (!S) return; DG = null; $('tGhost').hidden = true; $('tPick').hidden = true;
     cancelAnimationFrame(S.raf); const s = S; S = null; $('tac').hidden = true; $('tTip').hidden = true;
     if (s.o.onClose) s.o.onClose(s.applied, s.Bt);
   }
@@ -328,10 +328,11 @@ const TACUI = (() => {
     if (TAC.isNight(S.Bt)) { c.fillStyle = 'rgba(12,18,44,.38)'; c.fillRect(V.ox, V.oy, M.W * V.s, M.H * V.s); }
     // 배치 구역
     if (S.Bt.phase === 'deploy') {
-      const [y0, y1] = S.Bt.zone[S.Bt.ps]; const [ax, ay] = toS(0, y0), [, by] = toS(0, y1);
+      if (S.Bt.hist) { const m = putCv(); c.save(); c.imageSmoothingEnabled = true; c.drawImage(m, V.ox, V.oy, M.gw * M.cs * V.s, M.gh * M.cs * V.s); c.restore(); }
+      else { const [y0, y1] = S.Bt.zone[S.Bt.ps]; const [ax, ay] = toS(0, y0), [, by] = toS(0, y1);
       c.fillStyle = 'rgba(232,186,72,.13)'; c.fillRect(ax, ay, M.W * V.s, by - ay);
       c.setLineDash([8, 6]); c.strokeStyle = 'rgba(190,140,40,.9)'; c.lineWidth = 1.6; c.strokeRect(ax + 1, ay, M.W * V.s - 2, by - ay); c.setLineDash([]);
-      c.font = `700 13px ${SANS}`; c.fillStyle = 'rgba(120,80,20,.9)'; c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText('배치 구역', ax + 10, ay + 8);
+      c.font = `700 13px ${SANS}`; c.fillStyle = 'rgba(120,80,20,.9)'; c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText('배치 구역', ax + 10, ay + 8); }
     }
     // 양군의 땅과 전선
     if (S.ownKey !== G.dirtyOwn) rebuildOwn();
@@ -343,7 +344,9 @@ const TACUI = (() => {
       c.strokeStyle = '#b5281e'; c.lineWidth = clamp(V.s * 0.45, 1.8, 3.4); c.stroke();
     }
     drawWorks(c);
+    drawWx(c, now, 1);
     drawObjectives(c, now);
+    if (S.Bt.phase === 'deploy') drawSlots(c);
     drawDirectives(c);
     // 편제 테두리 (고른 부대의 진·군)
     const sf = selForm(); if (sf) drawHull(c, sf);
@@ -352,8 +355,9 @@ const TACUI = (() => {
     drawFx(c, now);
     drawHQ(c, now);
     // 부대 말: 아래쪽부터 (숨은 적은 보이지 않는다)
-    const us = G.units.filter(u => !u.dead && !(u.hid && u.side !== S.Bt.ps)).sort((a, b) => a.y - b.y);
+    const us = G.units.filter(u => !u.dead && seen(u)).sort((a, b) => a.y - b.y);
     for (const u of us) drawCounter(c, u, now);
+    drawWx(c, now, 0);
     drawRiders(c, now);
     // 그리는 중인 선
     if (S.draft && S.draft.pts.length > 1) {
@@ -362,6 +366,56 @@ const TACUI = (() => {
     }
     if (S.box) { const b = S.box; c.fillStyle = 'rgba(211,163,74,.12)'; c.strokeStyle = '#d3a34a'; c.lineWidth = 1.2; c.fillRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0)); c.strokeRect(Math.min(b.x0, b.x1) + 0.5, Math.min(b.y0, b.y1) + 0.5, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0)); }
     drawCompass(c); drawScale(c);
+  }
+  /* ---------------- 날씨 ---------------- */
+  // 안개나 눈보라에 가린 적은 그리지 않는다. 가까이 있거나, 싸우거나, 막 쏘았으면 보인다
+  function seen(u) {
+    if (u.side === S.Bt.ps) return true; if (u.hid) return false; const R = S.Bt.see || 999; if (R >= 60) return true;
+    if (u.combat || (u.fireT != null && S.G.t - u.fireT <= 2)) return true;
+    for (const v of S.G.units) if (!v.dead && v.side === S.Bt.ps && hyp(v.x - u.x, v.y - u.y) < R + 4) return true; return false;
+  }
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function drawWx(c, now, under) {
+    const w = S.Bt.wx; if (!w) return; const V = S.V, M = S.M, t = still ? 0 : now / 1000, wd = S.Bt.wdir || 0, wx = Math.cos(wd) * w.wind;
+    c.save(); c.beginPath(); c.rect(V.ox, V.oy, M.W * V.s, M.H * V.s); c.clip();
+    if (under && (w.rain || w.snow)) { c.fillStyle = w.snow ? `rgba(236,240,244,${w.heavy ? 0.3 : 0.18})` : `rgba(52,66,84,${w.heavy ? 0.3 : 0.17})`; c.fillRect(0, 0, V.w, V.h); }
+    if (under && w.fog > 0.12) {
+      // 안개: 종이 위에 흰 막, 아군 둘레만 걷힌다
+      if (!S.fogCv) S.fogCv = document.createElement('canvas'); const f = S.fogCv, q = 0.25; f.width = Math.ceil(V.w * q); f.height = Math.ceil(V.h * q); const g = f.getContext('2d');
+      g.fillStyle = `rgba(226,226,218,${clamp(w.fog * 0.92, 0, 0.86)})`; g.fillRect(0, 0, f.width, f.height); g.globalCompositeOperation = 'destination-out';
+      const r = clamp((S.Bt.see || 60) * V.s * q * 1.25, 8, 400); for (const u of S.G.units) if (!u.dead && u.side === S.Bt.ps) { const [x, y] = toS(...lerpU(u)); const gr = g.createRadialGradient(x * q, y * q, r * 0.25, x * q, y * q, r); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x * q - r, y * q - r, r * 2, r * 2); }
+      c.imageSmoothingEnabled = true; c.drawImage(f, 0, 0, V.w, V.h);
+    }
+    if (!under && w.rain) { const n = Math.round(V.w * V.h / (w.heavy ? 4200 : 9500)), L = w.heavy ? 20 : 13; c.strokeStyle = 'rgba(226,236,244,.5)'; c.lineWidth = 1; c.beginPath(); for (let i = 0; i < n; i++) { const a = (i * 0.61803) % 1, b = (i * 0.75488) % 1, y = ((b + t * (1.5 + a * 0.6)) % 1) * (V.h + 40) - 20, x = ((a + wx * 0.25 * y / V.h + 1) % 1) * V.w; c.moveTo(x, y); c.lineTo(x + wx * L * 0.8, y + L); } c.stroke(); }
+    if (!under && w.snow) { const n = Math.round(V.w * V.h / (w.heavy ? 3200 : 6500)); c.fillStyle = 'rgba(255,255,255,.88)'; for (let i = 0; i < n; i++) { const a = (i * 0.61803) % 1, b = (i * 0.75488) % 1, y = ((b + t * (0.07 + a * 0.06)) % 1) * V.h, x = ((a + Math.sin(t * 0.7 + i) * 0.006 + wx * t * 0.05) % 1 + 1) % 1 * V.w; c.beginPath(); c.arc(x, y, 1 + (i % 3) * 0.6, 0, 7); c.fill(); } }
+    c.restore();
+  }
+  /* ---------------- 자리 ---------------- */
+  function putCv() {
+    if (S.putC) return S.putC; const M = S.M, m = POST.mask(S.Bt), cv = document.createElement('canvas'); cv.width = M.gw; cv.height = M.gh; const x = cv.getContext('2d'), im = x.createImageData(M.gw, M.gh);
+    for (let i = 0; i < M.N; i++) if (m[i]) { const k = i * 4, e = !m[i - 1] || !m[i + 1] || !m[i - M.gw] || !m[i + M.gw]; im.data[k] = e ? 170 : 232; im.data[k + 1] = e ? 118 : 186; im.data[k + 2] = e ? 30 : 72; im.data[k + 3] = e ? 170 : 42; }
+    x.putImageData(im, 0, 0); return (S.putC = cv);
+  }
+  const RK = { hq: '本', van: '先', mid: '中', left: '左', right: '右', res: '後', watch: '備' };
+  function drawSlots(c) {
+    const Bt = S.Bt, one = (sl, s) => {
+      const [x, y] = toS(sl.x, sl.y), own = s === Bt.ps, col = S.o.col(s), hot = S.slotHot === sl.i && own;
+      c.save(); c.globalAlpha = own ? 1 : 0.8; c.setLineDash([5, 4]); c.strokeStyle = col; c.lineWidth = hot ? 3 : 1.6; c.beginPath(); c.ellipse(x, y, clamp(S.V.s * 7, 15, 52), clamp(S.V.s * 5, 11, 36), 0, 0, 7); c.stroke(); c.setLineDash([]); if (hot) { c.fillStyle = 'rgba(232,186,72,.3)'; c.fill(); }
+      // 깃대와 깃발
+      const h = 26; c.strokeStyle = '#2c2014'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - h); c.stroke(); c.fillStyle = col; c.fillRect(x, y - h, 15, 17); c.strokeStyle = 'rgba(250,244,228,.9)'; c.lineWidth = 1; c.strokeRect(x + 0.5, y - h + 0.5, 14, 16);
+      c.fillStyle = '#fbf4e2'; c.font = `800 11px ${MINCHO}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(RK[sl.role] || '陣', x + 7.5, y - h + 9);
+      if (own || S.V.s > 3.4) { c.font = `600 11px ${SANS}`; const t = sl.nm, tw = c.measureText(t).width; c.fillStyle = own ? 'rgba(64,42,12,.86)' : 'rgba(40,34,28,.7)'; c.beginPath(); c.roundRect(x + 17, y - h, tw + 10, 16, 3); c.fill(); c.fillStyle = '#f8ecca'; c.textAlign = 'left'; c.fillText(t, x + 22, y - h + 8.5); }
+      c.restore();
+    };
+    if (Bt.hist && !(Bt.see < 60)) for (const sl of POST.slots(Bt, Bt.es)) one(sl, Bt.es);
+    for (const sl of POST.slots(Bt, Bt.ps)) one(sl, Bt.ps);
+  }
+  function slotAt(x, y) { let b = null, bd = 24; for (const sl of POST.slots(S.Bt, S.Bt.ps)) { const [sx, sy] = toS(sl.x, sl.y), d = Math.min(hyp(sx - x, sy - y), hyp(sx + 8 - x, sy - 18 - y)); if (d < bd) { bd = d; b = sl; } } return b; }
+  function standAt(us, sl) {
+    us = us.filter(canCmd); if (!us.length) { note(`${sl.nm}: ${sl.who ? '그날 ' + sl.who.join('·') + '의 자리입니다. ' : ''}세울 군세를 먼저 고르십시오`); return; }
+    // 이미 다른 군세가 서 있으면 자리를 맞바꾼다
+    const h = POST.holder(S.Bt, S.Bt.ps, sl), hu = h ? POST.units(S.Bt, h).filter(u => !us.includes(u) && canCmd(u)) : [], ox = us.reduce((t, u) => t + u.x, 0) / us.length, oy = us.reduce((t, u) => t + u.y, 0) / us.length, sw = hu.length && hyp(ox - sl.x, oy - sl.y) > 14;
+    if (sw) for (const u of hu) u.x = u.y = -99; POST.stand(S.Bt, us, sl.x, sl.y); if (sw) POST.stand(S.Bt, hu, ox, oy); note(`${sl.nm}에 세웠습니다${sw ? `. ${josa(h.nm, '은', '는')} 비운 자리로 옮겼습니다` : ''}`); renderOob(true); renderInfo(true);
   }
   function drawObjectives(c, now) {
     const G = S.G;
@@ -585,7 +639,7 @@ const TACUI = (() => {
   function selectForm(f) { S.sel.clear(); for (const u of ESIM.formUnits(S.G, f)) S.sel.add(u.id); S.selForm = f.id; renderInfo(true); renderOob(); }
   function unitAt(sx, sy) {
     const w = counterW(), h = w * 0.7; let best = null, bd = 1e9;
-    for (const u of S.G.units) { if (u.dead || (u.hid && u.side !== S.Bt.ps)) continue; const [x, y] = toS(...lerpU(u)); if (Math.abs(sx - x) < w / 2 + 3 && Math.abs(sy - y) < h / 2 + 4) { const d = hyp(sx - x, sy - y); if (d < bd) { bd = d; best = u; } } }
+    for (const u of S.G.units) { if (u.dead || !seen(u)) continue; const [x, y] = toS(...lerpU(u)); if (Math.abs(sx - x) < w / 2 + 3 && Math.abs(sy - y) < h / 2 + 4) { const d = hyp(sx - x, sy - y); if (d < bd) { bd = d; best = u; } } }
     return best;
   }
 
@@ -674,6 +728,7 @@ const TACUI = (() => {
       if (S.mode && S.mode.kind === 'plan') { const f = S.G.F.get(S.mode.f); const [wx, wy] = toW(x, y); S.mode = null; renderModeBar(); if (f) { const px = clamp(wx, 2, S.M.W - 2), py = clamp(wy, 2, S.M.H - 2); FL.relayDir(S.Bt, f, () => { OPS.setPlan(S.G, f, [{ x: px, y: py, kind: 'off', cond: 'reach' }]); for (const u of ESIM.formUnits(S.G, f)) u.noDir = false; }); note(`${f.nm}: 목표를 향해 공세를 겁니다${relayTxt()}`); renderOob(true); renderInfo(true); } return; }
       if (S.mode && S.mode.kind === 'discord') { const u = unitAt(x, y); if (u && u.side !== S.Bt.ps) doDiscord(u); else { S.mode = null; renderModeBar(); } return; }
       const u = unitAt(x, y);
+      if (S.Bt.phase === 'deploy') { const sl = slotAt(x, y); if (sl && (!u || (selCmd().length && !S.sel.has(u.id) && !p.add && hyp(toS(sl.x, sl.y)[0] + 8 - x, toS(sl.x, sl.y)[1] - 18 - y) < 13))) { standAt(selCmd(), sl); return; } }
       if (u && (u.side === S.Bt.ps || !p.touch || !S.sel.size || S.multi)) { if (u.side === S.Bt.ps) select([u.id], p.add || S.multi ? true : false); else { S.sel.clear(); S.sel.add(u.id); S.selForm = null; renderInfo(true); renderOob(); } return; }
       // 손가락: 고른 부대가 있으면 누른 곳으로 명령
       if (p.touch && selCmd().length && !S.multi) { orderAt(x, y); return; }
@@ -682,7 +737,8 @@ const TACUI = (() => {
   }
   function onWheel(e) { if (!S) return; e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }
   function onKey(e) {
-    if (!S || !$('tEnd').hidden) return;
+    if (!S || !$('tEnd').hidden || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+    if (!$('tPick').hidden) { if (e.key === 'Escape') closePick(); return; }
     const k = e.key;
     if (k === ' ') { e.preventDefault(); togglePause(); }
     else if (k >= '1' && k <= '4') { setSpeed(SPEEDS[+k - 1]); }
@@ -729,7 +785,8 @@ const TACUI = (() => {
     const el = $('tDeploy');
     if (S.Bt.phase !== 'deploy') { el.innerHTML = ''; stack(); return; }
     const att = S.Bt.att, who = att === S.Bt.ps ? '아군이 공격하는 쪽입니다' : att ? '적이 공격하는 쪽입니다' : '양군이 마주쳤습니다';
-    el.innerHTML = `<div class="td-t"><b>배치</b><span class="td-long"> — ${who}. 노란 구역 안에서 부대를 옮기고(오른쪽 클릭), 끌어서 줄을 세우고, 군·진에 지시를 걸어 두십시오.</span><span class="td-short"> — 노란 구역 안에서 옮기십시오</span></div><div class="td-b"><button class="btn" data-a="skip">자동 전투로</button><button class="btn pri" data-a="go">전투 개시</button></div>`;
+    const hs = S.hi ? `<div class="td-h" role="group" aria-label="포진 방식"><button data-hist="0" class="${S.Bt.hist ? '' : 'on'}" title="두 군세가 마주친 방향대로 마주 섭니다">마주친 대로</button><button data-hist="1" class="${S.Bt.hist ? 'on' : ''}" title="${esc(S.hi.f.nm)} (${esc(S.hi.nm)}): 두 편이 그날의 방향과 자리에 섭니다">사적대로</button></div>` : '';
+    el.innerHTML = `<div class="td-t"><b>배치</b><span class="td-long"> — ${who}. 군세를 고르고 깃발 자리를 누르거나, 노란 구역 안으로 옮기십시오(오른쪽 클릭).</span><span class="td-short"> — 군세를 고르고 깃발을 누르십시오</span></div>${hs}<div class="td-b"><button class="btn" data-a="skip">자동 전투로</button><button class="btn pri" data-a="go">전투 개시</button></div>`;
     stack();
   }
   function renderBal() {
@@ -742,6 +799,10 @@ const TACUI = (() => {
     $('tBal').innerHTML = `<div class="tb-row">${side(ps, 'l')}${side(es, 'r')}</div>
       <div class="tb-bar" title="전력"><i style="width:${(100 * a / tot).toFixed(1)}%;background:${S.o.col(ps)}"></i><i style="width:${(100 * b / tot).toFixed(1)}%;background:${S.o.col(es)}"></i><u></u></div>
       <div class="tb-vp" title="요지: 아군 ${vp[ps]} · 적 ${vp[es]} / ${vt}">${objs}</div>`;
+  }
+  function wxChip() {
+    const w = S.Bt.wx; if (!w) return ''; const m = S.Bt.wm.mv, f = w.rain ? (S.CG.era === 'rt' ? (w.heavy ? '활 −50%' : '활 −25%') : w.heavy ? '화승총은 거의 쏘지 못하고, 활도 절반' : '화승총 −60%, 활 −25%') : w.snow ? '사격 −20~45%' : '', tx = [f, m < 0.97 ? `걸음 −${Math.round(100 - m * 100)}%` : '', S.Bt.see < 200 ? `보이는 거리 약 ${Math.round(S.Bt.see * M_ / 50) * 50}m` : '', w.mud > 0.4 ? '진창이라 기마 돌격이 약함' : '', w.wind > 0.4 ? '바람을 등진 활이 유리' : '', w.flood ? '강물이 불어 여울을 건너기 어려움' : ''].filter(Boolean).join(', ');
+    return `<span class="ts-h ts-h2">天候</span><span class="ts-b ts-w" title="${esc(tx || '싸움에 걸림돌이 없습니다')}"><em>${w.kj}</em>${esc(w.nm)}${w.wind > 0.4 ? `<i class="wa" style="transform:rotate(${Math.round((S.Bt.wdir || 0) * 57.3)}deg)">➤</i>` : ''}</span>`;
   }
   function renderClock() { const k = clock(); $('tClk').innerHTML = `<span class="kk">${k.koku}の刻</span> ${k.hm}`; const dur = n => `${Math.floor(n / 60) ? Math.floor(n / 60) + '시간 ' : ''}${n % 60}분`; $('tSun').textContent = k.night ? `밤 · 날이 밝기까지 ${dur(k.to)} (사격이 약함)` : `해 지기까지 ${dur(k.to)} · 시간 제한 없음`; }
   function ctrIcon(u) { return `<span class="tg-c" style="--c:${unitCol(u)};--b:${shade(S.o.col(u.side), -0.35)}">${GLY[u.k] || '兵'}</span>`; }
@@ -775,7 +836,7 @@ const TACUI = (() => {
     if (!S) return; const el = $('tStrat'); if (!el) return;
     el.classList.toggle('dep', S.Bt.phase === 'deploy'); // 배치 안내 띠와 겹치지 않게
     const ks = S.Bt.phase === 'deploy' ? ['ambush', 'rally', 'discord'] : ['rally', 'discord', 'ambush'];
-    el.innerHTML = `<span class="ts-h">計略</span>` + ks.map(k => { const D = TAC.STRAT[k], st = stratState(k); return `<button class="ts-b${st.ok ? '' : ' off'}${S.mode && S.mode.kind === 'discord' && k === 'discord' ? ' on' : ''}" data-st="${k}" title="${esc(D.nm)} — ${esc(D.d)}${st.why ? '\n' + esc(st.why) : ''}"><em>${D.kj}</em>${esc(D.nm)}<small>${st.n}</small></button>`; }).join('') + intelChip();
+    el.innerHTML = `<span class="ts-h">計略</span>` + ks.map(k => { const D = TAC.STRAT[k], st = stratState(k); return `<button class="ts-b${st.ok ? '' : ' off'}${S.mode && S.mode.kind === 'discord' && k === 'discord' ? ' on' : ''}" data-st="${k}" title="${esc(D.nm)} — ${esc(D.d)}${st.why ? '\n' + esc(st.why) : ''}"><em>${D.kj}</em>${esc(D.nm)}<small>${st.n}</small></button>`; }).join('') + intelChip() + wxChip();
   }
   // 적정: 척후가 읽은 적 총대장의 작전 (읽지 못했으면 ?)
   function intelChip() {
@@ -795,32 +856,120 @@ const TACUI = (() => {
     const cur = f.fm || 'yoko';
     return `<div class="fm-row">${Object.entries(TAC.FM).map(([k, F]) => `<button class="fmc${cur === k ? ' on' : ''}" data-fm="${k}" data-fa="${f.id}" title="${esc(F.nm)} — ${esc(F.d)}"><em>${F.kj}</em>${esc(F.nm.replace('진', ''))}</button>`).join('')}</div>`;
   }
+  // 장수 능력 한 줄: 통·무·지·정, 성향, 의리, 특기
+  function statLine(c, trs) {
+    if (!c) return ''; const v = (k, n) => `<span class="gv${n >= 80 ? ' hi' : n < 45 ? ' lo' : ''}">${k}<b>${n}</b></span>`;
+    return `<span class="gl">${v('통', c.t)}${v('무', c.w)}${v('지', c.i)}${v('정', c.p)}<span class="gper p-${c.per}">${PERNM[c.per] || ''}</span>${trs ? `<span class="gloy${c.loy < 35 ? ' lo' : ''}">의리 ${c.loy}</span>${(c.tr || []).map(k => `<span class="gtr" title="${esc(trDesc(k))}">${k} ${esc(trName(k))}</span>`).join('')}` : ''}</span>`;
+  }
+  const statTxt = c => c ? `통${c.t} 무${c.w} 지${c.i} 정${c.p} ${PERNM[c.per] || ''}` : '';
+  const menOfU = us => us.reduce((t, u) => t + u.men0 * Math.max(0, u.hp) / 100, 0);
+  const GRIP = '<svg viewBox="0 0 10 16"><circle cx="2.5" cy="3" r="1.3"/><circle cx="7.5" cy="3" r="1.3"/><circle cx="2.5" cy="8" r="1.3"/><circle cx="7.5" cy="8" r="1.3"/><circle cx="2.5" cy="13" r="1.3"/><circle cx="7.5" cy="13" r="1.3"/></svg>';
+  const canF = f => f && !f.gone && f.side === S.Bt.ps && ESIM.formUnits(S.G, f).some(u => !u.dead && (canCmd(u) || f.auto || (S.G.F.get(f.par) || {}).auto)) && !lockF(f);
+  // 남이 지휘하는 아군 (동맹 군세)은 손댈 수 없다
+  const lockF = f => ESIM.formUnits(S.G, f).some(u => { const a = S.CG.A.get(u.aid); return a && !S.Bt.cmdOK(a); });
   function renderOob(force) {
     if (!S) return; const el = $('tOob');
+    if (DG || S.renaming || el.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
     if (!force && performance.now() - (S.oobT || 0) < 400) return; S.oobT = performance.now();
-    const G = S.G, ps = S.Bt.ps;
-    const armies = G.forms.filter(f => f.kind === 'army' && f.side === ps && !f.gone);
-    const sf = selForm();
-    let h = `<div class="to-h"><b>아군 편제</b><button class="link" data-o="all">모두 고르기</button></div>`;
+    const dep = S.Bt.phase === 'deploy', st = el.scrollTop;
+    if (!dep) S.tab = 'org';
+    const tabs = dep ? `<div class="to-tabs" role="tablist"><button role="tab" data-ob="post" aria-selected="${S.tab === 'post'}">포진</button><button role="tab" data-ob="org" aria-selected="${S.tab === 'org'}">편제</button></div>` : '';
+    el.innerHTML = tabs + (S.tab === 'post' ? postHTML() : orgHTML(dep)); el.scrollTop = st;
+  }
+  function postHTML() {
+    const Bt = S.Bt, G = S.G, ps = Bt.ps, S0 = POST.slots(Bt, ps), F = G.forms.filter(f => !f.gone && f.side === ps && canF(f) && !f.auto), sel = selCmd();
+    const opt = (f, on) => { const us = POST.units(Bt, f), cm = POST.cmOf(Bt, f); return `<option value="${f.id}"${on ? ' selected' : ''}>${f.kind === 'corps' ? '　' : ''}${esc(f.nm)} · ${esc(f.cmdr || '')} (${statTxt(cm)}) ${fmtMen(menOfU(us))}명</option>`; };
+    const list = []; for (const a of F.filter(f => f.kind === 'army')) { list.push(a); for (const k of a.kids) { const c = G.F.get(k); if (c && F.includes(c) && a.kids.length > 1) list.push(c); } } for (const c of F) if (c.kind === 'corps' && !c.par) list.push(c);
+    const L = POST.gens(Bt, ps), find = n => L.find(o => o.g.ldr === n);
+    return `<p class="to-tip">${Bt.hist ? `<b>${esc(S.hi.f.nm)}, ${esc(S.hi.nm)}.</b> 깃발은 그날 장수들이 선 자리입니다. 그대로 따르거나, 다른 군세를 세워 보십시오.` : '깃발은 전열의 몫과 이름난 땅입니다. 자리마다 맡을 군세를 고르십시오.'}</p>
+      <div class="to-row"><button class="btn sm" data-a="standall">${Bt.hist ? '이름대로 모두 세우기' : '자리에 모두 세우기'}</button>${sel.length ? `<span class="m">고른 ${sel.length}개 대를 아래 자리나 깃발에 세울 수 있습니다</span>` : ''}</div>`
+      + S0.map(sl => { const h = POST.holder(Bt, ps, sl), hf = h && (list.includes(h) ? h : G.F.get(h.par)), who = (sl.who || []).map(n => { const o = find(n); return o ? `<b class="here">${esc(n)}</b>` : esc(n); }).join(' · ');
+        return `<div class="ps" data-sl="${sl.i}"><span class="ps-k">${RK[sl.role] || '陣'}</span><div class="ps-n"><b>${esc(sl.nm)}</b><small>${POST.ROLE[sl.role] || ''}${who ? ` · 그날 ${who}` : ''}</small></div>${sel.length ? `<button class="link" data-here="${sl.i}">여기에</button>` : ''}
+          <select data-slf="${sl.i}" aria-label="${esc(sl.nm)}에 세울 군세"><option value="">${hf ? '바꾸기…' : '비어 있음'}</option>${list.map(f => opt(f, f === hf)).join('')}</select>${hf ? statLine(POST.cmOf(Bt, hf)) : ''}</div>`; }).join('');
+  }
+  function orgHTML(dep) {
+    const G = S.G, ps = S.Bt.ps, sf = selForm(), armies = G.forms.filter(f => f.kind === 'army' && f.side === ps && !f.gone), loose = G.forms.filter(f => f.kind === 'corps' && f.side === ps && !f.gone && !f.par), noF = mine().filter(u => !G.F.get(u.f));
+    let h = `<div class="to-h"><b>아군 편제</b><button class="link" data-o="all">모두 고르기</button></div><p class="to-tip">손잡이를 끌어 다른 진·군에 놓으면 옮겨집니다. 이름을 두 번 누르면 고칩니다.${dep ? '' : ' 싸우는 동안에는 전령이 닿은 뒤 바뀌고, 맞붙은 부대는 흔들립니다.'}</p>`;
+    const grip = (k, id, ok) => ok ? `<button class="grip" data-drag="${k}" data-id="${id}" aria-label="끌어서 옮기기">${GRIP}</button>` : '<span></span>';
+    const uRow = (u, ok) => `<div class="to-u${S.sel.has(u.id) ? ' sel' : ''}${u.st === 'retreat' ? ' ret' : ''}" data-u="${u.id}">${grip('unit', u.id, ok)}${ctrIcon(u)}<span class="to-un">${esc(u.nm)}${u.gen ? ' <em>本</em>' : ''}</span><span class="to-us">${statusTxt(u)}</span>${bars(u)}</div>`;
+    const lead = (f, ok) => { const cm = POST.cmOf(S.Bt, f); return `<div class="to-ld">${ok ? `<button class="ldb" data-cm="${f.id}" title="지휘할 장수를 바꿉니다">${esc(f.cmdr || '지휘 없음')} <i>▾</i></button>` : `<span class="ldb off">${esc(f.cmdr || '')}</span>`}${statLine(cm)}</div>`; };
+    const cRow = c => { const cu = ESIM.formUnits(G, c); if (!cu.length) return ''; const ok = canF(c), open = S.open[c.id] !== false;
+      let r = `<div class="to-c${sf === c ? ' sel' : ''}"><div class="to-ch" data-f="${c.id}">${grip('corps', c.id, ok)}<button class="car${open ? ' open' : ''}" data-tog="${c.id}" aria-label="펼치기">▸</button><b data-ren="${c.id}">${esc(c.nm)}</b><small>${fmtMen(menOfU(cu))}</small>${dirTxt(c)}<span class="to-cb">${c.auto ? '' : `<button class="link" data-dl="${c.id}" title="방어선">線</button><button class="link" data-pl="${c.id}" title="공세">攻</button>`}${TAC.pendDir(S.Bt, c) ? `<button class="link" data-rc="${c.id}" title="지시를 전하러 가던 전령을 불러들입니다">令✕</button>` : ''}</span></div>${lead(c, ok)}`;
+      if (open) for (const u of cu) r += uRow(u, ok); return r + '</div>'; };
     for (const a of armies) {
-      const us = ESIM.formUnits(G, a); if (!us.length) continue;
-      const men = us.reduce((t, u) => t + u.men0 * Math.max(0, u.hp) / 100, 0);
-      const ai = us.every(u => u.ai);
-      h += `<div class="to-a${sf === a ? ' sel' : ''}"><div class="to-ah" data-f="${a.id}"><span class="mon" style="background:${armyCol(ps, armyIdxOf(a))}">${esc(a.mon || (a.cmdr || '?')[0])}</span><div class="to-an"><b>${esc(a.nm)}</b><small>${esc(a.cmdr || '')} · ${fmtMen(men)}명</small></div>${dirTxt(a)}</div>`;
-      if (S.Bt.phase === 'deploy' && !ai) h += `<div class="to-fm">${fmChips(a)}</div>`;
+      const us = ESIM.formUnits(G, a); if (!us.length) continue; const ai = us.every(u => u.ai), ok = canF(a), open = S.open[a.id] !== false;
+      h += `<div class="to-a${sf === a ? ' sel' : ''}"><div class="to-ah" data-f="${a.id}">${grip('army', a.id, ok)}<span class="mon" style="background:${armyCol(ps, armyIdxOf(a))}">${esc(a.mon || (a.cmdr || '?')[0])}</span><div class="to-an"><b data-ren="${a.id}">${esc(a.nm)}</b><small>${fmtMen(menOfU(us))}명 · ${us.length}개 대</small></div>${dirTxt(a)}<button class="car${open ? ' open' : ''}" data-tog="${a.id}" aria-label="펼치기">▸</button></div>${lead(a, ok)}`;
+      if (dep && !ai) h += `<div class="to-fm">${fmChips(a)}</div>`;
       else if (a.fm && a.fm !== 'yoko') h += `<div class="to-fm1">${TAC.FM[a.fm].kj} ${TAC.FM[a.fm].nm}</div>`;
       if (!ai || a.auto) h += `<div class="to-btn"><button class="link" data-dl="${a.id}">방어선</button><button class="link" data-pl="${a.id}">공세</button><button class="link" data-ai="${a.id}">${a.auto ? 'AI 끄기' : 'AI에 맡기기'}</button>${a.dir && a.dir.active ? `<button class="link" data-cl="${a.id}">지시 해제</button>` : ''}${TAC.pendDir(S.Bt, a) ? `<button class="link" data-rc="${a.id}">전령 회수</button>` : ''}</div>`;
-      for (const k of a.kids) {
-        const c = G.F.get(k); if (!c || c.gone) continue; const cu = ESIM.formUnits(G, c); if (!cu.length) continue;
-        h += `<div class="to-c${sf === c ? ' sel' : ''}"><div class="to-ch" data-f="${c.id}"><b>${esc(c.nm)}</b>${dirTxt(c)}<span class="to-cb">${c.auto ? '' : `<button class="link" data-dl="${c.id}" title="방어선">線</button><button class="link" data-pl="${c.id}" title="공세">攻</button>`}${TAC.pendDir(S.Bt, c) ? `<button class="link" data-rc="${c.id}" title="지시를 전하러 가던 전령을 불러들입니다">令✕</button>` : ''}</span></div>`;
-        for (const u of cu) h += `<div class="to-u${S.sel.has(u.id) ? ' sel' : ''}${u.st === 'retreat' ? ' ret' : ''}" data-u="${u.id}">${ctrIcon(u)}<span class="to-un">${esc(u.nm)}${u.gen ? ' <em>本</em>' : ''}</span><span class="to-us">${statusTxt(u)}</span>${bars(u)}</div>`;
-        h += `</div>`;
-      }
+      if (open) for (const k of a.kids) { const c = G.F.get(k); if (c && !c.gone) h += cRow(c); }
       h += `</div>`;
     }
+    if (loose.length) h += `<div class="to-a">${loose.map(cRow).join('')}</div>`;
+    if (noF.length) h += `<div class="to-a"><div class="to-ch"><b>편제 없는 부대</b><small>${noF.length}개</small></div>${noF.map(u => uRow(u, S.Bt.cmdOK(S.CG.A.get(u.aid) || {}))).join('')}</div>`;
     const gone = G.units.filter(u => u.dead && u.side === ps);
     if (gone.length) h += `<div class="to-gone">전장에서 사라진 부대 ${gone.length} (${gone.filter(u => u.fled).length} 달아남)</div>`;
-    el.innerHTML = h;
+    return h;
+  }
+
+  /* ---------------- 편제 편집: 끌어다 놓기 (「전선 사령부」의 편제 창) ---------------- */
+  let DG = null;
+  const dragU = id => { const u = S.G.U.get(id); if (!u || u.dead) return []; return S.sel.has(id) ? selUnits().filter(v => v.side === S.Bt.ps && S.Bt.cmdOK(S.CG.A.get(v.aid) || {})) : [u]; };
+  const org = (k, ...a) => { const d = POST.org[k](S.Bt, ...a); renderOob(true); renderInfo(true); return d; };
+  const after = d => d ? ` (전령이 약 ${d}분 뒤 닿습니다)` : '';
+  function dropAction(src, t) {
+    const G = S.G, F = src.kind === 'unit' ? null : G.F.get(src.id), us = src.kind === 'unit' ? dragU(src.id) : [], who = src.kind === 'unit' ? (us.length > 1 ? `${us.length}개 대` : us[0] && us[0].nm) : F && F.nm, no = text => ({ ok: false, text, who }), yes = (text, run) => ({ ok: true, text, who, run });
+    if (!t || (src.kind === 'unit' ? !us.length : !F || F.gone)) return no('진이나 군 위에 놓으십시오');
+    if (t.kind === 'f') { const T = t.f; if (lockF(T)) return no('다른 장수가 지휘하는 군세입니다');
+      if (src.kind === 'unit') return T.kind === 'corps' ? (us.every(u => u.f === T.id) ? no('이미 이 진에 있습니다') : yes(`→ ${T.nm}에 편입`, () => org('transfer', us, T))) : yes(`→ ${T.nm} 아래 새 진`, () => newCorps(us, T));
+      if (src.kind === 'corps') return T === F ? no('같은 진입니다') : T.kind === 'army' ? (T.id === F.par ? no('이미 이 군 소속입니다') : yes(`→ ${T.nm} 소속으로`, () => org('moveCorps', F, T))) : yes(`→ ${T.nm}에 합치기`, () => org('transfer', ESIM.formUnits(G, F), T));
+      return T.kind !== 'army' || T === F ? no('군은 다른 군에만 합칠 수 있습니다') : yes(`→ ${T.nm}에 합치기`, () => org('mergeArmy', F, T)); }
+    const z = t.dz;
+    if (src.kind === 'unit') return z === 'newcorps' ? yes('→ 새 진 편성', () => newCorps(us, null)) : z === 'newarmy' ? yes('→ 새 군·새 진 편성', () => org('newCorps', us, null, null, f => { POST.org.newArmy(S.Bt, [f]); })) : yes('→ 편제에서 빼기', () => org('detach', us));
+    if (src.kind === 'corps') return z === 'newcorps' ? no('이미 진입니다') : z === 'newarmy' ? yes('→ 새 군 편성', () => org('newArmy', [F])) : F.par ? yes('→ 독립한 진으로', () => org('moveCorps', F, null)) : no('이미 독립한 진입니다');
+    return z === 'detach' ? yes('→ 군 해체 (진은 독립)', () => org('dissolve', F)) : no('여기에 놓을 수 없습니다');
+  }
+  // 새 진을 만들면 곧바로 지휘할 장수를 고른다
+  function newCorps(us, a) { const s = S, d = org('newCorps', us, a, null, f => { if (S === s) { renderOob(true); if (S.Bt.phase === 'deploy' || S.paused) openPick(f); } }); return d; }
+  function dropTarget(x, y) {
+    const el = document.elementFromPoint(x, y); if (!el) return null; const dz = el.closest('[data-dz]'); if (dz) return { kind: 'dz', dz: dz.dataset.dz, el: dz };
+    const r = el.closest('#tOob [data-f]'); if (r) { const f = S.G.F.get(+r.dataset.f); if (f) return { kind: 'f', f, el: r }; }
+    const ur = el.closest('#tOob [data-u]'); if (ur) { const u = S.G.U.get(+ur.dataset.u), f = u && S.G.F.get(u.f); if (f) return { kind: 'f', f, el: ur }; } return null;
+  }
+  const unmark = () => document.querySelectorAll('#tOob .dropok, #tOob .dropbad, #tDz .dropok').forEach(n => n.classList.remove('dropok', 'dropbad'));
+  $('tOob').addEventListener('pointerdown', e => { const g = e.target.closest('.grip'); if (!g || !S) return; e.preventDefault(); e.stopPropagation(); DG = { kind: g.dataset.drag, id: +g.dataset.id, x0: e.clientX, y0: e.clientY, on: false, pid: e.pointerId }; });
+  window.addEventListener('pointermove', e => {
+    if (!DG || !S || e.pointerId !== DG.pid) return; if (!DG.on) { if (hyp(e.clientX - DG.x0, e.clientY - DG.y0) < 6) return; DG.on = true; $('tac').classList.add('dragging'); }
+    const gh = $('tGhost'), t = dropTarget(e.clientX, e.clientY), a = dropAction(DG, t); unmark(); if (t) t.el.classList.add(a.ok ? 'dropok' : 'dropbad');
+    gh.innerHTML = `<b>${esc(a.who || '')}</b><span class="${t && !a.ok ? 'bad' : ''}">${esc(a.text)}</span>`; gh.hidden = false; gh.style.left = Math.min(e.clientX + 14, window.innerWidth - 270) + 'px'; gh.style.top = e.clientY + 12 + 'px'; DG.t = t;
+    const b = $('tOob'), r = b.getBoundingClientRect(); if (e.clientY < r.top + 90) b.scrollTop -= 10; else if (e.clientY > r.bottom - 40) b.scrollTop += 10;
+  });
+  const dropEnd = e => {
+    if (!DG || e.pointerId !== DG.pid) return; const d = DG, tg = S && d.on ? dropTarget(e.clientX, e.clientY) : null; DG = null; $('tac').classList.remove('dragging'); $('tGhost').hidden = true; if (!S) return; unmark();
+    if (d.on && e.type === 'pointerup') { const a = dropAction(d, tg); if (a.ok) { const r = a.run(); note(`${a.who} ${a.text}${after(r)}`); } S.dropT = performance.now(); } renderOob(true);
+  };
+  window.addEventListener('pointerup', dropEnd); window.addEventListener('pointercancel', dropEnd);
+  $('tOob').addEventListener('dblclick', e => {
+    const b = e.target.closest('[data-ren]'); if (!b || !S) return; const f = S.G.F.get(+b.dataset.ren); if (!canF(f)) return;
+    b.innerHTML = `<input class="rename" maxlength="30" value="${esc(f.nm)}" aria-label="새 이름">`; const inp = b.querySelector('input'); inp.focus(); inp.select(); S.renaming = true;
+    const done = ok => { if (!S || !S.renaming) return; S.renaming = false; const v = inp.value.trim(); if (ok && v && v !== f.nm) { f.nm = v; f.anon = 0; } renderOob(true); renderInfo(true); };
+    inp.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter') done(true); else if (ev.key === 'Escape') done(false); }; inp.onblur = () => done(true); inp.onclick = ev => ev.stopPropagation();
+  });
+  $('tOob').addEventListener('change', e => { const t = e.target; if (!S || !t.dataset.slf) return; const sl = POST.slots(S.Bt, S.Bt.ps)[+t.dataset.slf], f = S.G.F.get(+t.value); t.blur(); if (sl && f) { selectForm(f); standAt(POST.units(S.Bt, f), sl); } else renderOob(true); });
+  $('tOob').addEventListener('pointerover', e => { if (!S) return; const r = e.target.closest('[data-sl]'); S.slotHot = r ? +r.dataset.sl : null; });
+
+  /* ---------------- 지휘할 장수 고르기 ---------------- */
+  function openPick(f) { if (!f || f.gone) return; S.pick = { f: f.id, k: 't' }; renderPick(); }
+  function closePick() { if (S) S.pick = null; $('tPick').hidden = true; }
+  function renderPick() {
+    const P = S.pick, f = P && S.G.F.get(P.f); if (!f) return closePick(); const L = POST.gens(S.Bt, S.Bt.ps).filter(o => S.Bt.cmdOK(o.a)), K = { t: '통솔', w: '무용', i: '지략', p: '정치' };
+    L.sort((a, b) => b.g[P.k] - a.g[P.k]);
+    const us = POST.units(S.Bt, f), d = S.Bt.phase === 'deploy' ? 0 : Math.max(0, ...us.map(u => TAC.delay(S.Bt, u)));
+    $('tPick').innerHTML = `<div class="card pk"><div class="pk-h"><div><b>${esc(f.nm)}</b><small>${f.kind === 'army' ? '군 전체의 지휘' : '진의 지휘'} · ${fmtMen(menOfU(us))}명${d ? ` · 전령이 약 ${d}분 뒤 닿습니다` : ''}</small></div><button class="btn sm" data-pkx="1">닫기</button></div>
+      <p class="pk-d">${f.kind === 'army' ? '통솔은 부대의 힘과 사격, 심리와 진형에 듣고, 특기는 군 전체에 듣습니다.' : '무용은 근접 싸움에, 통솔은 심리에 듣고, 성향은 싸우는 버릇을 바꿉니다.'} 이미 다른 ${f.kind === 'army' ? '군' : '진'}을 맡은 장수를 고르면 두 장수가 자리를 맞바꿉니다.</p>
+      <div class="pk-s" role="group" aria-label="차례">${Object.entries(K).map(([k, n]) => `<button data-pks="${k}" class="${P.k === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="pk-l">${L.map(o => { const now = f.cmdr === o.g.ldr, at = o.posts.map(q => q.nm).join(', '); return `<button class="pk-g${now ? ' on' : ''}" data-pk="${esc(o.g.ldr)}"><span class="pk-n"><b>${esc(o.g.ldr)}</b><small>${now ? '지금 지휘' : at ? '지금 ' + esc(at) : '맡은 진 없음'}</small></span>${statLine(o.g, 1)}</button>`; }).join('')}</div></div>`;
+    $('tPick').hidden = false;
   }
   function renderInfo(force) {
     if (!S) return; const el = $('tInfo');
@@ -844,7 +993,7 @@ const TACUI = (() => {
         ${psyRow(u)}
         ${genBlock(u.cm, u.tr, own)}
         <div class="ti-st">${statusTxt(u)}${u.ai && own ? ' · AI가 지휘' : ''}</div>
-        ${own && !u.ai ? `<div class="ti-b">${S.Bt.phase === 'deploy' ? `<button class="btn${u.hid ? ' on' : ''}" data-amb="${u.id}" title="${esc(TAC.canAmbush(S.Bt, u) || '숲·마을에 숨겨 두었다가 적이 다가오면 들고 일어납니다')}">${u.hid ? '복병 거두기' : '복병으로 숨기기'}</button>` : `<button class="btn" data-c="hold">멈춤 <kbd>H</kbd></button><button class="btn" data-c="cancel" title="방금 내린 명령을 되돌리거나, 가는 중인 전령을 불러들입니다">${u.pend ? '전령 회수' : '명령 취소'} <kbd>Z</kbd></button>`}<button class="btn" data-c="line">전선 배치 <kbd>L</kbd></button>${f ? `<button class="btn" data-f2="${f.id}">진 전체</button>` : ''}${a && S.Bt.phase === 'deploy' ? `<button class="btn" data-f2="${a.id}">군 전체 · 진형</button>` : ''}</div>` : ''}
+        ${own && !u.ai ? `<div class="ti-b">${S.Bt.phase === 'deploy' ? `<button class="btn${u.hid ? ' on' : ''}" data-amb="${u.id}" title="${esc(TAC.canAmbush(S.Bt, u) || '숲·마을에 숨겨 두었다가 적이 다가오면 들고 일어납니다')}">${u.hid ? '복병 거두기' : '복병으로 숨기기'}</button>` : `<button class="btn" data-c="hold">멈춤 <kbd>H</kbd></button><button class="btn" data-c="cancel" title="방금 내린 명령을 되돌리거나, 가는 중인 전령을 불러들입니다">${u.pend ? '전령 회수' : '명령 취소'} <kbd>Z</kbd></button>`}<button class="btn" data-c="line">전선 배치 <kbd>L</kbd></button>${f ? `<button class="btn" data-f2="${f.id}">진 전체</button>` : ''}${a && S.Bt.phase === 'deploy' ? `<button class="btn" data-f2="${a.id}">군 전체 · 진형</button>` : ''}<button class="btn" data-nc="1" title="고른 부대를 떼어 새 진을 만들고 장수를 맡깁니다">새 진으로</button>${f && canF(f) ? `<button class="btn" data-cm="${f.id}">지휘 바꾸기</button>` : ''}</div>` : ''}
         ${!own && S.Bt.phase !== 'deploy' && stratState('discord').ok ? `<div class="ti-b"><button class="btn" data-dis="${u.id}">이간 — 성공 약 ${Math.round(100 * TAC.discordChance(S.Bt, S.Bt.ps, u.aid))}%</button></div>` : ''}`;
       return;
     }
@@ -855,7 +1004,7 @@ const TACUI = (() => {
       <div class="ti-list">${us.slice(0, 12).map(u => `<span data-u="${u.id}">${ctrIcon(u)}</span>`).join('')}${us.length > 12 ? `<span class="m">+${us.length - 12}</span>` : ''}</div>
       ${sf ? genBlock(sf.cm || (sf.kind === 'army' ? (us.find(u => u.gen) || us[0]).cm : us[0].cm), us[0].tr) : ''}
       ${sf && sf.kind === 'army' && fo && S.Bt.phase === 'deploy' ? `<div class="ti-fm"><span class="m">진형 — ${esc((TAC.FM[sf.fm || 'yoko']).d)}</span>${fmChips(sf)}</div>` : ''}
-      ${own.length ? `<div class="ti-b"><button class="btn" data-c="hold">멈춤</button>${S.Bt.phase !== 'deploy' ? `<button class="btn" data-c="cancel">${sf && TAC.pendDir(S.Bt, sf) ? '지시 전령 회수' : '명령 취소'} <kbd>Z</kbd></button>` : ''}<button class="btn" data-c="line">전선 배치</button>${fo ? `<button class="btn" data-dl="${sf.id}">방어선</button><button class="btn" data-pl="${sf.id}">공세 목표</button><button class="btn" data-ai="${sf.id}">${sf.auto ? 'AI 끄기' : 'AI에 맡기기'}</button>${sf.dir && sf.dir.active ? `<button class="btn" data-cl="${sf.id}">지시 해제</button>` : ''}` : ''}</div>` : ''}`;
+      ${own.length ? `<div class="ti-b"><button class="btn" data-c="hold">멈춤</button>${S.Bt.phase !== 'deploy' ? `<button class="btn" data-c="cancel">${sf && TAC.pendDir(S.Bt, sf) ? '지시 전령 회수' : '명령 취소'} <kbd>Z</kbd></button>` : ''}<button class="btn" data-c="line">전선 배치</button>${fo ? `<button class="btn" data-dl="${sf.id}">방어선</button><button class="btn" data-pl="${sf.id}">공세 목표</button><button class="btn" data-ai="${sf.id}">${sf.auto ? 'AI 끄기' : 'AI에 맡기기'}</button>${sf.dir && sf.dir.active ? `<button class="btn" data-cl="${sf.id}">지시 해제</button>` : ''}${canF(sf) ? `<button class="btn" data-cm="${sf.id}">지휘 바꾸기</button><button class="btn" data-dv="${sf.id}">해체</button>` : ''}` : `<button class="btn" data-nc="1">새 진으로</button>`}</div>` : ''}`;
     stack();
   }
   function note(msg, big) {
@@ -867,7 +1016,7 @@ const TACUI = (() => {
   /* ---------------- 진행 ---------------- */
   function setSpeed(v) { S.speed = v; S.paused = false; if (S.Bt.phase === 'deploy') startFight(); renderSpeeds(); }
   function togglePause() { if (S.Bt.phase === 'deploy') { startFight(); return; } S.paused = !S.paused; renderSpeeds(); }
-  function startFight() { S.Bt.phase = 'fight'; S.paused = false; renderDeploy(); renderTopBtns(); renderSpeeds(); renderInfo(true); renderOob(true); renderStrat(); note('싸움이 시작됐습니다', true); }
+  function startFight() { closePick(); S.Bt.phase = 'fight'; S.paused = false; renderDeploy(); renderTopBtns(); renderSpeeds(); renderInfo(true); renderOob(true); renderStrat(); note('싸움이 시작됐습니다', true); }
   function stepOnce() {
     FL.tick(S.Bt);
     for (const u of S.G.units) if (u.flash > 0) u.flash -= 1;
@@ -921,8 +1070,19 @@ const TACUI = (() => {
   window.addEventListener('keydown', e => { if (S) onKey(e); });
   window.addEventListener('resize', () => { if (S) { resize(); } });
   $('tac').addEventListener('click', e => {
-    if (!S) return; const b = e.target.closest('button, [data-u], [data-f]'); if (!b) return;
-    const d = b.dataset;
+    if (!S) return; const b = e.target.closest('button, input, [data-u], [data-f]'); if (!b) return;
+    const d = b.dataset; if (S.dropT && performance.now() - S.dropT < 60) return; if (S.renaming && b.contains(document.activeElement)) return;
+    if (d.pkx) return closePick(); if (d.pks) { S.pick.k = d.pks; return renderPick(); }
+    if (d.pk) { const f = S.G.F.get(S.pick.f), nm = d.pk; closePick(); if (f && f.cmdr !== nm) { const r = org('cmdr', f, nm, sw => note(`${f.nm}: ${josa(nm, '이', '가')} 지휘합니다${sw ? `. ${sw}과 자리를 맞바꿨습니다` : ''}`)); if (r) note(`${f.nm}: 지휘를 바꾸라는 명을 보냅니다${after(r)}`); renderOob(true); renderInfo(true); } return; }
+    if (d.hist) { const on = d.hist === '1'; if (on === !!S.Bt.hist) return; const o = S.o, CG = S.CG, B = S.B; cancelAnimationFrame(S.raf); o.hist = on; open(CG, B, o); note(on ? `${S.hi.f.nm}의 그날 자리로 포진했습니다` : '마주친 방향대로 마주 섰습니다'); return; }
+    if (d.ob) { S.tab = d.ob; renderOob(true); return; }
+    if (d.a === 'standall') { POST.standAll(S.Bt, S.Bt.ps, f => canF(f) && !f.auto); note('자리마다 군세를 세웠습니다'); renderOob(true); renderInfo(true); return; }
+    if (d.here) { standAt(selCmd(), POST.slots(S.Bt, S.Bt.ps)[+d.here]); return; }
+    if (d.tog) { const f = +d.tog; S.open[f] = S.open[f] === false; renderOob(true); return; }
+    if (d.cm) { openPick(S.G.F.get(+d.cm)); return; }
+    if (d.nc) { const us = selCmd(); if (us.length) { const r = newCorps(us, null); if (r) note(`새 진을 짜라는 명을 보냅니다${after(r)}`); } return; }
+    if (d.dv) { const f = S.G.F.get(+d.dv); if (f) { const r = org('dissolve', f); note(`${f.nm}: ${josa(f.kind === 'army' ? '군' : '진', '을', '를')} 풀었습니다${after(r)}`); } return; }
+    if (b.classList.contains('grip')) return;
     if (d.sp) { if (d.sp === 'p') togglePause(); else setSpeed(+d.sp); return; }
     if (d.a === 'go') { startFight(); return; }
     if (d.a === 'skip') { const s = S; s.applied = null; close(); return; }
@@ -944,7 +1104,7 @@ const TACUI = (() => {
     if (d.ai) { const f = F(d.ai); if (f) { const on = !f.auto; f.auto = on; for (const c of (f.kind === 'army' ? f.kids.map(k => S.G.F.get(k)).filter(Boolean) : [])) c.auto = on; if (on && f.dir) OPS.clearDir(S.G, f); for (const u of ESIM.formUnits(S.G, f)) u.ai = on; note(`${f.nm}: ${on ? 'AI에 맡겼습니다' : '다시 직접 지휘합니다'}`); renderOob(true); renderInfo(true); } return; }
     if (d.rc) { const f = F(d.rc); if (f && TAC.recallDir(S.Bt, f)) note(`${f.nm}: 지시를 전하러 가던 전령을 불러들였습니다`); renderOob(true); renderInfo(true); return; }
     if (d.cl) { const f = F(d.cl); if (f) { FL.relayDir(S.Bt, f, () => { OPS.clearDir(S.G, f); for (const u of ESIM.formUnits(S.G, f)) if (u.st === 'ok') { u.path = null; u.ord = { ty: 'hold' }; } }); if (S.Bt.lastDelay) note(`${f.nm}: 지시 해제${relayTxt()}`); renderOob(true); renderInfo(true); } return; }
-    if (d.fm) { const f = F(d.fa); if (f && f.aid != null) { FL.formation(S.Bt, f.aid, d.fm); note(`${f.nm}: ${TAC.FM[d.fm].nm} (${TAC.FM[d.fm].kj})`); renderOob(true); renderInfo(true); } return; }
+    if (d.fm) { const f = F(d.fa); if (f) { FL.formation(S.Bt, f, d.fm); note(`${f.nm}: ${TAC.FM[d.fm].nm} (${TAC.FM[d.fm].kj})`); renderOob(true); renderInfo(true); } return; }
     if (d.st) { stratClick(d.st); return; }
     if (d.amb) { const u = S.G.U.get(+d.amb); if (u) { const why = TAC.setAmbush(S.Bt, u, !u.hid); note(why ? `복병: ${why}` : u.hid ? `${u.nm}: 복병으로 숨겼습니다` : `${u.nm}: 복병을 거두었습니다`); renderInfo(true); renderStrat(); } return; }
     if (d.dis) { const u = S.G.U.get(+d.dis); if (u) doDiscord(u); return; }
