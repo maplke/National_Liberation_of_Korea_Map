@@ -23,6 +23,7 @@ from shapely import affinity
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jpdata as D
+import coast as CO
 import roadnet as RN
 
 DL, OUT = sys.argv[1], sys.argv[2]
@@ -394,11 +395,11 @@ def build(cfg):
     lon_a, lat_a, lon_b, lat_b = cfg['bbox']
     clipLL = box(lon_a - 4, lat_a - 0.2, lon_b + 4, lat_b + 0.2)
     rect = box(0, 0, gw * cs, gh * cs)
-    jp = pr.geom(JAPAN.intersection(clipLL)).intersection(rect)
+    jp = CO.clean(pr.geom(JAPAN.intersection(clipLL)), pr, cfg['tol']).intersection(rect)
     foreign = pr.geom(NE_LAND.intersection(clipLL).difference(JAPAN.buffer(0.02))).intersection(rect)
     lakes = [pr.geom(b) for b in BIWA] + [ellipse(lo, la, rx, ry, rot, pr) for _, lo, la, rx, ry, rot in D.LAKES]
     lakes = [l.intersection(jp) for l in lakes]; lakes = [l for l in lakes if not l.is_empty and l.area > 1]
-    lake_u = unary_union(lakes)
+    lake_u = unary_union(lakes).simplify(cfg['tol'])
     jp_dry = jp.difference(lake_u)
 
     # 칸마다 땅 비율 (4×4 표본)
@@ -487,8 +488,8 @@ def build(cfg):
     codh = codh_roads(pr, cfg)
     ways = [(c, proj_pts(p), cfg.get('codh_r', 3.5)) for c, p in cfg['roads']] + [(c, proj_pts(p), cfg.get('codh_r', 3.5) * 0.75) for c, p in cfg.get('roads2', [])]
     cpos = [tuple(float(v) for v in pr.P(c[2], c[3])) for c in cfg['cities']]
-    if os.environ.get('DUMP'): import pickle; pickle.dump((codh, ways, rt_road, cfg['cres'], cpos, cfg.get('cmove', 2.5)), open(os.environ['DUMP'] + mid + '.pkl', 'wb'))
-    roads, cpos = RN.weave(codh, ways, rt_road, cfg['cres'], chaikin, trim_hand, cpos, cfg.get('cmove', 2.5))
+    if os.environ.get('DUMP'): import pickle; pickle.dump((codh, ways, rt_road, cfg['cres'], cpos, cfg.get('cmove', 2.5), jp_dry, rect), open(os.environ['DUMP'] + mid + '.pkl', 'wb'))
+    roads, cpos = RN.weave(codh, ways, rt_road, cfg['cres'], chaikin, trim_hand, cpos, cfg.get('cmove', 2.5), land=jp_dry, rect=rect)
     print('  가도: CODH', sum(1 for c, _ in codh if c != 3), '나루', sum(1 for c, _ in codh if c == 3), '경유지 길', len(ways), flush=True)
     for c, p in roads:
         if c != 3: stamp_line(p, F_ROAD)
@@ -592,8 +593,8 @@ def build(cfg):
                 out.append(enc_ring(list(pp.exterior.coords)[:-1]))
         return out
     tol = cfg['tol']
-    land_r = rings(jp, tol, cfg['minIsland']) + rings(foreign, tol * 2, 20)
-    lake_r = rings(lake_u, tol, 1)
+    land_r = rings(jp, 0.01, cfg['minIsland']) + rings(foreign, tol * 2, 20)
+    lake_r = rings(lake_u, 0.01, 1)
     neu_r = rings(foreign, tol * 2, 20)
     def enc_line(c, pts): return [c] + [int(round(v * 10)) for p in pts for v in p]
     # 통행 불가 산지와 습지의 테두리 (칸을 합쳐 조금 다듬는다): 그림과 게임 판정이 같은 칸을 쓴다
@@ -712,6 +713,7 @@ if __name__ == '__main__':
     out = {}
     CFGS[0]['roads'], CFGS[0]['roads2'], CFGS[0]['cities'] = jp_extra()
     for cfg in CFGS:
+        if os.environ.get('MAP', cfg['id']) != cfg['id']: continue      # 한 장만 만들기 (나란히 돌릴 때)
         out[cfg['id']] = build(cfg)
     # 1945 규슈: 같은 지형에 철도만 더한다
     if os.environ.get('NO_K45'): k45 = None

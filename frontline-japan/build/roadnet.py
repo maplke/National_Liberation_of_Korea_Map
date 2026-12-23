@@ -249,7 +249,7 @@ def dists(segs, pairs):
         out.append(memo[ia][ib] + da + db)
     return out
 
-def weave(base, ways, router, res, chaikin, trim, cities, move, log=print):
+def weave(base, ways, router, res, chaikin, trim, cities, move, land=None, rect=None, log=print):
     """base: CODH 노선, ways: [(등급, 경유지 km 좌표, 겹침 반경)], cities: [(x, y)] → (토막들, 옮긴 마을 좌표)"""
     N = Net(router, res, chaikin)
     for c, p in base:
@@ -303,6 +303,9 @@ def weave(base, ways, router, res, chaikin, trim, cities, move, log=print):
                 if k is None or T < 8 or dd > 16: continue
                 if dists(segs, [(e, q)])[0] > 2.5 * dd + 4: ok = N.link(1, e, q); log('    끝 이음' if ok else '    끝 둠 (물)', [round(v) for v in e], round(dd, 1), flush=True)
         segs = tidy(N.tight(), pos, stub=8.0, log=log)
+    if land is not None:
+        N.L = ashore(segs, land, rect, chaikin, log); N.tree = None
+        segs = tidy(N.tight(), pos, tri=4.0, stub=1.0, log=log)
     N.L = segs; N.tree = None
     for i, x in enumerate(pos):
         k, q, d = N.near(x)
@@ -310,6 +313,57 @@ def weave(base, ways, router, res, chaikin, trim, cities, move, log=print):
     log('  마을 끝 이음', tn, flush=True)
     log('  길 정리: 자름', k0[0] + k1[0] + k2[0], '붙임', k0[1] + k1[1] + k2[1], '이음길', br, '마을 옮김', mv, '샛길', sp, '토막', len(segs), flush=True)
     return segs, pos
+
+def ashore(segs, land, rect, chaikin, log=print, g=0.2):
+    """물에 빠진 길을 뭍으로: 갈림목은 가까운 뭍으로 옮기고, 물 위 구간은 g km 격자에서 해안을 따라 다시 잇는다 (좁은 어귀는 건넌다)"""
+    from shapely import contains_xy, prepare
+    from shapely.geometry import box
+    from shapely.ops import nearest_points, substring
+    from scipy.ndimage import distance_transform_edt
+    from skimage.graph import MCP_Geometric
+    P = [p for p in getattr(land, 'geoms', [land]) if p.geom_type == 'Polygon']; T = STRtree(P); inn = [p.buffer(-0.3) for p in P]
+    K = lambda q: (round(q[0], 2), round(q[1], 2)); mv = {}; n = 0; w0 = w1 = 0.0
+    prepare(land)
+    def near_land(b): return union_all([P[i].intersection(b) for i in T.query(b)])
+    def shore(q):
+        k = K(q)
+        if k not in mv:
+            p = Point(q); mv[k] = q
+            if rect.contains(p) and not land.contains(p):
+                c = [inn[i] for i in T.query(p.buffer(6)) if not inn[i].is_empty]
+                if c: s = min((nearest_points(a, p)[0] for a in c), key=p.distance); mv[k] = (s.x, s.y) if p.distance(s) < 4 else q
+        return mv[k]
+    out = []
+    for c, p in segs:
+        if c == 3: out.append((c, [shore(p[0])] + p[1:-1] + [shore(p[-1])])); continue
+        p = clean([shore(p[0])] + p[1:-1] + [shore(p[-1])])
+        if len(p) < 2: continue
+        for _ in range(2):
+            ls = LineString(p); wet = ls.intersection(rect).difference(land)
+            if wet.length < 0.05: break
+            iv = []
+            for h in _lines(wet):
+                a, b = sorted((ls.project(Point(h.coords[0])), ls.project(Point(h.coords[-1])))); w0 += (b - a) * (_ == 0)
+                a, b = max(0, a - 1.0), min(ls.length, b + 1.0)
+                if iv and a <= iv[-1][1]: iv[-1][1] = max(b, iv[-1][1])
+                else: iv.append([a, b])
+            q, at = [], 0.0
+            for a, b in iv:
+                if a > at: q += list(substring(ls, at, a).coords)
+                s = substring(ls, a, b); x0, y0, x1, y1 = s.buffer(5).bounds; W, H = int((x1 - x0) / g) + 1, int((y1 - y0) / g) + 1
+                L = near_land(box(x0, y0, x1, y1)); prepare(L); xs, ys = np.meshgrid(x0 + (np.arange(W) + .5) * g, y0 + (np.arange(H) + .5) * g)
+                m = contains_xy(L, xs, ys); d = distance_transform_edt(m) * g
+                line = np.ones((H, W), bool)
+                for t in np.arange(0, s.length + g, g * 0.5): z = s.interpolate(t); line[min(H - 1, int((z.y - y0) / g)), min(W - 1, int((z.x - x0) / g))] = False
+                cost = np.where(m, 1 + 1.2 * np.clip(0.5 - d, 0, 0.5) / 0.5 + 0.25 * distance_transform_edt(line) * g, 14.0)
+                ce = lambda z: (min(H - 1, int((z[1] - y0) / g)), min(W - 1, int((z[0] - x0) / g))); A, B = s.coords[0], s.coords[-1]
+                M = MCP_Geometric(cost); M.find_costs([ce(A)], [ce(B)]); t = [(x0 + (u + .5) * g, y0 + (v + .5) * g) for v, u in M.traceback(ce(B))]
+                t = [A] + t[1:-1] + [B]; t2 = list(LineString(t).simplify(g * 0.7).coords) if len(t) > 2 else t
+                q += chaikin(t2, 2) if len(t2) > 2 else t2; at = b; n += 1
+            if at < ls.length - 1e-6: q += list(substring(ls, at, ls.length).coords)
+            q[0], q[-1] = p[0], p[-1]; p = clean(q)
+        w1 += LineString(p).intersection(rect).difference(land).length; out.append((c, p))
+    log('  해안길: 물 위', round(w0), 'km →', round(w1), 'km, 고친 곳', n, flush=True); return out
 
 def to_graph(segs, height, step, links, far=6.0, weld=0.16):
     """토막 → 꼭짓점·변. 토막 끝은 그대로 쓰고 사이는 step km 마다 나눈다. height(x, y) → m"""
