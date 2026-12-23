@@ -1,12 +1,10 @@
-  /* 이노 화풍 바탕 (build/ino.js 에서 갈라져 나온 회전 사령부용): 판을 나누어 그리고 화면 둘레만 추린다 */
-  /* ---------------- 이노 다다타카 「대일본연해여지전도」 화풍 ----------------
-     종이(와시) 바탕, 해안을 따라 번지는 쪽빛, 녹청으로 칠한 산, 붉은 측량선(가도),
-     바다의 방위반과 16방위선, 교토를 중도(中度)로 삼은 경위선, 천측점 별표, 표제 상자 */
-  const MINCHO = "'Shippori Mincho', 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', 'Noto Serif CJK JP', 'MS Mincho', serif";
+  /* 바탕 칠하기. 화면과 떨어진 함수라 소스째 워커로 보낼 수 있다: 바깥 이름을 쓰지 말 것. mk(w,h) 는 새 캔버스 */
+  function INKER(mk) {
+  let V = null; const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), toS = (x, y) => [x * V.s + V.ox, y * V.s + V.oy];
   const INO = { paper: null };
   function inoPaper() {
     if (INO.paper) return INO.paper;
-    const n = 256, cv = document.createElement('canvas'); cv.width = cv.height = n; const x = cv.getContext('2d');
+    const n = 256, cv = mk(n, n); const x = cv.getContext('2d');
     x.fillStyle = '#ece2c6'; x.fillRect(0, 0, n, n);
     const im = x.getImageData(0, 0, n, n), d = im.data; let s = 9;
     const r = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
@@ -19,17 +17,9 @@
     for (let k = 0; k < 6; k++) { const g = x.createRadialGradient(r() * n, r() * n, 0, r() * n, r() * n, 40 + r() * 60); g.addColorStop(0, 'rgba(170,140,90,.07)'); g.addColorStop(1, 'rgba(170,140,90,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); }
     INO.paper = cv; return cv;
   }
-  const inoHash = i => { let h = (i * 2654435761) >>> 0; h ^= h >>> 15; return (h & 1023) / 1023; };
-  const ZODIAC = '子丑寅卯辰巳午未申酉戌亥';
-  const KNUM = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
-  const knum = n => n <= 10 ? KNUM[n] : n < 20 ? '十' + KNUM[n - 10] : KNUM[Math.floor(n / 10)] + '十' + KNUM[n % 10];
-  function vText(c, txt, x, y, fs, gap) { // 세로쓰기
-    const chs = [...txt]; const h = chs.length * fs * (gap || 1.08); let yy = y - h / 2 + fs / 2;
-    for (const ch of chs) { c.fillText(ch, x, yy); yy += fs * (gap || 1.08); }
-  }
   function inoContours(M) {
     if (M._ct !== undefined) return M._ct;
-    const R = M.raw; let src = R.contours; if (typeof src === 'string') src = MAPDATA[src] && MAPDATA[src].contours;
+    const R = M.raw; let src = R.contours;
     if (!src || !src.length) return (M._ct = null);
     const lv = R.clevels || [...new Set(src.map(a => a[0]))].sort((a, b) => a - b), n = lv.length;
     const out = lv.map((v, i) => {
@@ -43,11 +33,11 @@
   // 습지(沢): 게임 판정과 같은 칸의 테두리
   function inoZones(M) {
     if (M._zn !== undefined) return M._zn;
-    const R = M.raw, mk = rs => rs && rs.length ? rs.map(a => a.map(v => v / 10)) : null;
-    const reed = (() => { const t = document.createElement('canvas'); t.width = 22; t.height = 14; const g = t.getContext('2d'); g.strokeStyle = 'rgba(52,92,104,.7)'; g.lineWidth = 1; g.lineCap = 'round';
+    const R = M.raw, dec = rs => rs && rs.length ? rs.map(a => a.map(v => v / 10)) : null;
+    const reed = (() => { const t = mk(22, 14); const g = t.getContext('2d'); g.strokeStyle = 'rgba(52,92,104,.7)'; g.lineWidth = 1; g.lineCap = 'round';
       const tuft = (x, y) => { g.moveTo(x - 4, y); g.lineTo(x + 4, y); g.moveTo(x, y); g.lineTo(x - 1.5, y - 3.5); g.moveTo(x, y); g.lineTo(x + 1.5, y - 3.5); g.moveTo(x, y); g.lineTo(x, y - 4); };
       g.beginPath(); tuft(6, 5); tuft(17, 12); g.stroke(); return t; })();
-    return (M._zn = { marsh: mk(R.marsh), reed });
+    return (M._zn = { marsh: dec(R.marsh), reed });
   }
   /* 고리·선을 화면(판) 둘레만 추려 길에 잇는다.
      - 테두리 상자가 판 밖이면 건너뛴다
@@ -69,9 +59,9 @@
     if (close) p.closePath();
   }
   const ringsOf = (rs, close = true, pad) => { const p = new Path2D(); for (const r of rs) putPath(p, r, close, pad); return p; };
-  /* 바탕 한 판을 여러 걸음에 나누어 그린다. 걸음(yield)마다 V 는 판의 시점으로 바뀌어 있다. lite: 글씨 없는 전도(全圖) */
-  function* baseSteps(c, lite) {
-    const M = G.M, R = M.raw; c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+  /* 바탕 한 판을 여러 걸음에 나누어 그린다. v: 판의 시점, lite: 산길 표시 없는 전도(全圖). 글씨는 baseLabels 가 따로 얹는다 */
+  function* steps(c, v, M, terr, lite) {
+    V = v; const R = M.raw; c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     const pj = R.proj, D2R = Math.PI / 180;
     const LL = (lon, lat) => toS((lon - pj.lon0) * pj.kx * Math.cos(lat * D2R) - pj.x0, (pj.lat1 - lat) * R.ky);
     const k = clamp(V.s, 0.45, 3);
@@ -80,7 +70,6 @@
     // 2) 경위선: 교토 자오선이 중도, 동서로 1도씩
     c.save(); c.lineWidth = 0.7; c.strokeStyle = 'rgba(70,60,45,.32)';
     const [la0, la1] = R.grat.lat, [lo0, lo1] = R.grat.lon, latA = R.bbox[1] - 0.3, latB = R.bbox[3] + 0.3;
-    c.font = `500 ${clamp(11 * Math.sqrt(V.s), 10, 15)}px ${MINCHO}`; c.fillStyle = 'rgba(70,55,40,.72)'; c.textAlign = 'center'; c.textBaseline = 'top';
     for (let d = Math.ceil(lo0 - pj.lon0); d <= Math.floor(lo1 - pj.lon0); d++) {
       const lon = pj.lon0 + d; c.beginPath();
       for (let lat = latA; lat <= latB + 1e-6; lat += 0.25) { const [x, y] = LL(lon, lat); lat === latA ? c.moveTo(x, y) : c.lineTo(x, y); }
@@ -98,15 +87,15 @@
       for (let a = 0; a < 16; a++) { const t = a * Math.PI / 8; c.strokeStyle = a % 4 === 0 ? 'rgba(170,50,35,.30)' : 'rgba(170,50,35,.16)'; c.beginPath(); c.moveTo(sx, sy); c.lineTo(sx + Math.sin(t) * L, sy - Math.cos(t) * L); c.stroke(); }
     }
     c.restore();
-    yield; const land = ringsOf(M.land_, true, 60 + 26 * k);
+    yield; const land = ringsOf(M.land_, true, 60 + 26 * k); yield;
     // 4) 해안을 따라 번지는 쪽빛
     c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
-    for (const [w, a] of [[26, 0.07], [15, 0.10], [7, 0.15], [3, 0.2]]) { c.strokeStyle = `rgba(70,118,140,${a})`; c.lineWidth = w * k; c.stroke(land); }
-    c.restore(); yield;
+    for (const [w, a] of [[26, 0.07], [15, 0.10], [7, 0.15], [3, 0.2]]) { c.strokeStyle = `rgba(70,118,140,${a})`; c.lineWidth = w * k; c.stroke(land); yield; }
+    c.restore();
     // 5) 땅
     c.save(); c.clip(land);
     c.fillStyle = pat; c.save(); c.translate(V.ox % 256, V.oy % 256); c.fillRect(-256, -256, V.w + 512, V.h + 512); c.restore();
-    c.globalAlpha = 0.5; c.imageSmoothingEnabled = true; c.drawImage(TEX.terr, V.ox, V.oy, M.gw * M.cs * V.s, M.gh * M.cs * V.s); c.globalAlpha = 1;
+    c.globalAlpha = 0.5; c.imageSmoothingEnabled = true; c.drawImage(terr, V.ox, V.oy, M.gw * M.cs * V.s, M.gh * M.cs * V.s); c.globalAlpha = 1;
     // 산: 등고선. 높이마다 닫힌 고리를 겹쳐 칠해(층별 채색) 높을수록 짙고, 고리마다 먹선을 긋는다
     const CT = inoContours(M);
     if (CT) {
@@ -155,8 +144,34 @@
       c.strokeStyle = 'rgba(45,40,32,.85)'; c.lineWidth = clamp(V.s * 0.9, 1.2, 2.6); c.beginPath(); c.arc(sx, sy, rr, 0, 6.283); c.stroke();
       c.beginPath(); for (let q = 0; q < 24; q++) { const a = q * Math.PI / 12; c.moveTo(sx + Math.cos(a) * rr, sy + Math.sin(a) * rr); c.lineTo(sx + Math.cos(a) * (rr + 4), sy + Math.sin(a) * (rr + 4)); } c.stroke();
     }
-    if (lite) return;
-    yield; const rel = V.s / V.minS; drawRoadKinds(c, rel); yield; drawCities(c, rel); yield;
+    // 산길·고개: 길 위에 덧그린다
+    const rel = V.s / V.minS;
+    if (!lite && rel >= 3.5) {
+      const seg = L => { const p = new Path2D(); for (let i = 0; i < L.length; i += 4) { const x1 = L[i] * V.s + V.ox, y1 = L[i + 1] * V.s + V.oy, x2 = L[i + 2] * V.s + V.ox, y2 = L[i + 3] * V.s + V.oy; if (Math.max(x1, x2) < -9 || Math.min(x1, x2) > V.w + 9 || Math.max(y1, y2) < -9 || Math.min(y1, y2) > V.h + 9) continue; p.moveTo(x1, y1); p.lineTo(x2, y2); } return p; };
+      yield; c.save(); c.globalAlpha = 0.85 * clamp((rel - 3.5) / 2, 0, 1); c.lineCap = 'butt';
+      c.strokeStyle = '#8a5a2a'; c.lineWidth = 1.6; c.setLineDash([2, 3]); c.stroke(seg(M.hill));
+      c.strokeStyle = '#8f2a1a'; c.lineWidth = 2.4; c.setLineDash([4, 2.5]); c.stroke(seg(M.pass)); c.restore();
+    }
+  }
+  return { steps };
+  }
+  /* 이노 화풍 바탕 (build/ino.js 에서 갈라져 나온 회전 사령부용): 판을 나누어 그리고 화면 둘레만 추린다 */
+  /* ---------------- 이노 다다타카 「대일본연해여지전도」 화풍 ----------------
+     종이(와시) 바탕, 해안을 따라 번지는 쪽빛, 녹청으로 칠한 산, 붉은 측량선(가도),
+     바다의 방위반과 16방위선, 교토를 중도(中度)로 삼은 경위선, 천측점 별표, 표제 상자 */
+  const MINCHO = "'Shippori Mincho', 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', 'Noto Serif CJK JP', 'MS Mincho', serif";
+  const inoHash = i => { let h = (i * 2654435761) >>> 0; h ^= h >>> 15; return (h & 1023) / 1023; };
+  const ZODIAC = '子丑寅卯辰巳午未申酉戌亥';
+  const KNUM = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+  const knum = n => n <= 10 ? KNUM[n] : n < 20 ? '十' + KNUM[n - 10] : KNUM[Math.floor(n / 10)] + '十' + KNUM[n % 10];
+  function vText(c, txt, x, y, fs, gap) { // 세로쓰기
+    const chs = [...txt]; const h = chs.length * fs * (gap || 1.08); let yy = y - h / 2 + fs / 2;
+    for (const ch of chs) { c.fillText(ch, x, yy); yy += fs * (gap || 1.08); }
+  }
+  // 바탕의 글씨와 표: 화면 쪽에서 얹는다 (웹 글꼴이 워커에는 없다)
+  function baseLabels(c) {
+    const M = G.M, R = M.raw, pj = R.proj, LL = (lon, lat) => toS((lon - pj.lon0) * pj.kx * Math.cos(lat * Math.PI / 180) - pj.x0, (pj.lat1 - lat) * R.ky), rel = V.s / V.minS;
+    c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0); drawRoadKinds(c, rel); drawCities(c, rel);
     // 9c) 이름난 산: 꼭대기 ▲와 한자 이름
     if (R.peaks && V.s > (M.cs > 5 ? 0.55 : 0.9)) {
       const fs = clamp(10.5 * Math.sqrt(V.s), 10, 15); c.font = `600 ${fs}px ${MINCHO}`; c.textAlign = 'left'; c.textBaseline = 'middle';
@@ -176,7 +191,6 @@
         c.closePath(); c.stroke();
       }
     }
-    yield;
     // 11) 옛 지방 이름 (세로쓰기)
     if (V.s > 0.35) {
       const fs = clamp(15 * Math.sqrt(V.s) * (M.cs > 5 ? 1 : 0.8), 12, 30); c.font = `700 ${fs}px ${MINCHO}`; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -227,46 +241,97 @@
   }
 
   /* ---------------- 바탕 판 ----------------
-     화면보다 넓게 그려 둔 판을 CSS 변환으로 밀고 늘린다. 끌거나 확대하는 동안에는 다시 그리지 않고,
-     새 판은 뒤에서 프레임마다 조금씩 그려 다 되면 바꿔 끼운다. 아래에 전도 한 장을 깔아 빈 곳이 보이지 않게 한다 */
-  const BASE = { el: null, full: null, front: null, back: null, job: null, s: 0, tS: 0, dirty: true };
+     화면보다 넓게 그려 둔 판을 CSS 변환으로 밀고 늘린다. 끌거나 확대하는 동안 화면 쪽은 바탕을 칠하지 않는다.
+     새 판은 워커가 CPU 로 칠해 그림 한 장으로 보내 오고, 화면 쪽은 받아 글씨만 얹어 바꿔 끼운다.
+     아래에 전도 한 장을 깔아 빈 곳이 보이지 않게 한다. 워커를 못 쓰면 프레임마다 조금씩 직접 칠한다 */
+  const BASE = { full: null, front: null, back: null, job: null, got: null, s: 0, tS: 0, dirty: true, map: null, n: 0 };
   const PXMAX = 14e6;
-  function mkPlate() { const cv = document.createElement('canvas'); $('cvBase').appendChild(cv); return { cv, c: cv.getContext('2d'), v: null }; }
-  function sizePlate(P, v) { const w = Math.round(v.w * v.dpr), h = Math.round(v.h * v.dpr); if (P.cv.width !== w || P.cv.height !== h) { P.cv.width = w; P.cv.height = h; P.cv.style.width = v.w + 'px'; P.cv.style.height = v.h + 'px'; } P.v = v; }
-  function placePlate(P) { if (!P || !P.v) return; const k = V.s / P.v.s; P.cv.style.transform = Math.abs(k - 1) < 1e-6 ? `translate(${Math.round((V.ox - P.v.ox) * V.dpr) / V.dpr}px,${Math.round((V.oy - P.v.oy) * V.dpr) / V.dpr}px)` : `translate(${V.ox - P.v.ox * k}px,${V.oy - P.v.oy * k}px) scale(${k})`; }
+  function mkPlate(z) { const cv = document.createElement('canvas'); cv.style.zIndex = z; $('cvBase').appendChild(cv); return { cv, c: cv.getContext('2d'), v: null }; }
+  function sizePlate(P, v) { const w = Math.round(v.w * v.dpr), h = Math.round(v.h * v.dpr); if (P.cv.width !== w || P.cv.height !== h) { P.cv.width = w; P.cv.height = h; } P.cv.style.width = v.w + 'px'; P.cv.style.height = v.h + 'px'; P.v = v; P.c.setTransform(1, 0, 0, 1, 0, 0); }
+  function placePlate(P) { P.cv.style.visibility = P.v ? '' : 'hidden'; if (!P.v) return; const k = V.s / P.v.s; setTf(P.cv, Math.abs(k - 1) < 1e-6 ? `translate(${Math.round((V.ox - P.v.ox) * V.dpr) / V.dpr}px,${Math.round((V.oy - P.v.oy) * V.dpr) / V.dpr}px)` : `translate(${V.ox - P.v.ox * k}px,${V.oy - P.v.oy * k}px) scale(${k})`); }
   // 판이 화면을 얼마나 넉넉히 덮는가 (화면 px, 음수면 빈 곳이 있다)
   function spare(P) { if (!P || !P.v) return -1e9; const k = V.s / P.v.s, x = V.ox - P.v.ox * k, y = V.oy - P.v.oy * k; return Math.min(-x, -y, x + P.v.w * k - V.w, y + P.v.h * k - V.h); }
   function margin() { let m = 0.32; while (m > 0.14 && V.w * V.h * V.dpr * V.dpr * (1 + 2 * m) ** 2 > PXMAX) m -= 0.02; return m; }
   function withView(v, fn) { const o = { ...V }; Object.assign(V, v); try { return fn(); } finally { Object.assign(V, o); } }
-  function runJob(J, ms, max = 1e9) { // ms 안에서 많아야 max 걸음 나아간다 (칠하는 값은 걸음 수에 달렸다). 끝나면 true
-    return withView(J.v, () => { const t = performance.now(); let n = 0; do { n++; if (J.it.next().done) return true; } while (n < max && performance.now() - t < ms); return false; });
+
+  /* 워커: 칠하는 함수(INKER)를 소스째 싣는다. 걸음 사이마다 새 부탁을 확인해 낡은 판은 버린다 */
+  function inkerLoop() {
+    const mk = (w, h) => new OffscreenCanvas(w, h), I = INKER(mk), Q = []; let M = null, terr = null, cv = null, busy = false; const ch = new MessageChannel(), rest = () => new Promise(r => { ch.port1.onmessage = r; ch.port2.postMessage(0); });
+    async function run() {
+      if (busy) return; busy = true;
+      while (Q.length) {
+        const J = Q[0], w = Math.round(J.v.w * J.v.dpr), h = Math.round(J.v.h * J.v.dpr);
+        // CPU 로 칠한다: GPU 는 화면을 미는 일만 하게 둔다
+        if (!cv || cv.width !== w || cv.height !== h) cv = mk(w, h); const c = cv.getContext('2d', { willReadFrequently: true }); if (c.reset) c.reset(); else { cv = mk(w, h); }
+        const it = I.steps(cv.getContext('2d', { willReadFrequently: true }), J.v, M, terr, J.lite); let ok = false;
+        while (Q[0] === J) { if (it.next().done) { ok = true; break; } await rest(); }
+        if (ok) { Q.shift(); const b = cv.transferToImageBitmap(); postMessage({ n: J.n, b }, [b]); }
+      }
+      busy = false;
+    }
+    onmessage = e => {
+      const d = e.data; if (d.M) { M = d.M; terr = mk(d.terr.width, d.terr.height); terr.getContext('2d').putImageData(d.terr, 0, 0); Q.length = 0; return; }
+      if (d.lite) { for (let i = Q.length; i--;) if (Q[i].lite) Q.splice(i, 1); Q.push(d); } else { for (let i = Q.length; i--;) if (!Q[i].lite) Q.splice(i, 1); if (d.v) Q.unshift(d); } run().catch(x => postMessage({ err: String(x && x.message || x) }));
+    };
   }
+  function inkWorker() {
+    if (BASE.w !== undefined) return BASE.w; BASE.w = null;
+    try {
+      if (typeof OffscreenCanvas === 'undefined' || !new OffscreenCanvas(1, 1).getContext('2d')) return null;
+      const w = new Worker(URL.createObjectURL(new Blob([`'use strict';${INKER};(${inkerLoop})();`], { type: 'text/javascript' })));
+      const fail = () => { w.terminate(); BASE.w = null; BASE.map = null; BASE.job = null; BASE.dirty = true; }; // 직접 칠하기로 넘어간다
+      w.onmessage = e => { const { n, b, err } = e.data; if (err) { fail(); return; } if (BASE.fj && BASE.fj.n === n) { BASE.fj = null; const P = BASE.full; sizePlate(P, BASE.fv); P.c.drawImage(b, 0, 0); b.close(); } else if (BASE.job && BASE.job.n === n) BASE.job.b = b; else b.close(); };
+      w.onerror = e => { e.preventDefault(); fail(); };
+      BASE.w = w;
+    } catch (e) { BASE.w = null; }
+    return BASE.w;
+  }
+  function inkMap() { // 칠하는 데 쓰는 자료만 추린다
+    const M = G.M, R = M.raw, K = roadKinds(); let ct = R.contours; if (typeof ct === 'string') ct = MAPDATA[ct] && MAPDATA[ct].contours;
+    return { land_: M.land_, lakes_: M.lakes_, neutral_: M.neutral_, rivers_: M.rivers_, roads_: M.roads_, rails_: M.rails_, cs: M.cs, gw: M.gw, gh: M.gh, hill: K.hill, pass: K.pass, raw: { proj: R.proj, grat: R.grat, bbox: R.bbox, ky: R.ky, compass: R.compass, contours: ct, clevels: R.clevels, marsh: R.marsh, fortRings: R.fortRings } };
+  }
+  const mkCv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  let INK = null; // 워커가 없을 때 직접 칠하는 쪽
   function newJob() {
     const m = margin(), mx = Math.round(V.w * m), my = Math.round(V.h * m), w = V.w + 2 * mx, h = V.h + 2 * my, vx = clamp(BASE.vx || 0, -1, 1), vy = clamp(BASE.vy || 0, -1, 1);
     // 끌고 있는 쪽으로 판을 조금 치우쳐 놓는다
     const v = { s: V.s, minS: V.minS, ox: V.ox + mx + Math.round(vx * mx * 0.45), oy: V.oy + my + Math.round(vy * my * 0.45), w, h, dpr: Math.min(V.dpr, Math.sqrt(PXMAX / (w * h))) };
-    const P = BASE.back; sizePlate(P, v); P.c.setTransform(1, 0, 0, 1, 0, 0); BASE.stale = false; BASE.job = { v, it: baseSteps(P.c, false) }; P.c.reset && P.c.reset();
+    BASE.stale = false; BASE.job = { v, n: ++BASE.n, t: performance.now() };
+    // 배율이 바뀌었으면 거친 판(고해상도 화면에서 화소 1/4)을 먼저 받아 끼우고 이어서 정밀한 판을 받는다
+    if (BASE.w && v.dpr > 1.2 && (!BASE.front.v || BASE.front.v.s !== v.s)) { BASE.job.draft = true; v.dpr = Math.max(1, v.dpr / 2); } if (BASE.w) BASE.w.postMessage({ n: BASE.n, v });
+    else { sizePlate(BASE.back, v); BASE.back.c.reset && BASE.back.c.reset(); BASE.job.it = INK.steps(BASE.back.c, v, BASE.M, TEX.terr, false); }
   }
-  // 글꼴이 늦게 닿으면 바탕의 글씨를 뒤에서 다시 그린다
+  function dropJob() { const J = BASE.job; if (!J) return; if (J.b) J.b.close(); BASE.job = null; if (BASE.w) BASE.w.postMessage({}); }
+  // 글꼴이 늦게 닿으면 바탕의 글씨를 뒤에서 다시 얹는다
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { BASE.stale = true; });
-  function resetBase() { BASE.dirty = true; BASE.job = null; }
+  function resetBase() { BASE.dirty = true; }
   function baseTick(ts) {
-    if (!BASE.back) { BASE.back = mkPlate(); BASE.full = mkPlate(); BASE.front = mkPlate(); BASE.back.cv.style.zIndex = 0; BASE.full.cv.style.zIndex = 1; BASE.front.cv.style.zIndex = 2; }
+    if (!BASE.back) { BASE.back = mkPlate(0); BASE.full = mkPlate(1); BASE.front = mkPlate(2); }
     if (BASE.dirty) {
-      BASE.dirty = false; BASE.job = null; BASE.front.v = null;
-      const M = G.M, px = 400, w = Math.ceil(M.W * V.minS + 2 * px), h = Math.ceil(M.H * V.minS + 2 * px), v = { s: V.minS, minS: V.minS, ox: px, oy: px, w, h, dpr: Math.min(1, Math.sqrt(4e6 / (w * h))) };
-      sizePlate(BASE.full, v); BASE.full.c.reset && BASE.full.c.reset(); const J = { v, it: baseSteps(BASE.full.c, true) }; runJob(J, 1e9);
+      BASE.dirty = false; dropJob(); const M = G.M, W = inkWorker();
+      if (BASE.map !== M) { BASE.map = M; BASE.front.v = BASE.back.v = BASE.full.v = null; BASE.M = inkMap(); if (W) W.postMessage({ M: BASE.M, terr: TEX.terr.getContext('2d').getImageData(0, 0, TEX.terr.width, TEX.terr.height) }); else INK = INKER(mkCv); }
+      const px = 400, w = Math.ceil(M.W * V.minS + 2 * px), h = Math.ceil(M.H * V.minS + 2 * px), v = BASE.fv = { s: V.minS, minS: V.minS, ox: px, oy: px, w, h, dpr: Math.min(1, Math.sqrt(4e6 / (w * h))) };
+      if (W) { BASE.fj = { n: ++BASE.n }; W.postMessage({ n: BASE.n, v, lite: true }); } else { sizePlate(BASE.full, v); for (const _ of INK.steps(BASE.full.c, v, BASE.M, TEX.terr, true)); }
+      BASE.stale = true;
     }
     if (BASE.s !== V.s) { BASE.s = V.s; BASE.tS = ts; }
     const dt = Math.max(1, ts - (BASE.t || ts)); if (BASE.t) { const q = Math.min(1, dt / 120); BASE.vx = (BASE.vx || 0) * (1 - q) + q * (V.ox - BASE.lx) / dt; BASE.vy = (BASE.vy || 0) * (1 - q) + q * (V.oy - BASE.ly) / dt; } BASE.t = ts; BASE.lx = V.ox; BASE.ly = V.oy;
-    const F = BASE.front, calmZ = ts - BASE.tS > 110, sp = spare(F), first = !F.v;
-    if (BASE.job && calmZ && BASE.job.v.s !== V.s) BASE.job = null;
+    const F = BASE.front, calmZ = ts - BASE.tS > 90, sp = spare(F), first = !F.v, J = BASE.job;
+    if (J && calmZ && J.v.s !== V.s) dropJob();
     if (!BASE.job) {
       const k = F.v ? V.s / F.v.s : 0, room = Math.min(V.w, V.h) * margin() * 0.5;
-      if (first || (BASE.stale && calmZ) || (calmZ && F.v.s !== V.s) || (F.v.s === V.s && sp < room && spareGain(F, room)) || k > 2.2 || (k < 0.62 && k > 0)) newJob();
+      // 확대하는 가운데는 워커가 있을 때만, 배율이 꽤 벌어졌을 때 중간 판을 부탁한다
+      if (first || (calmZ && (BASE.stale || F.rough || F.v.s !== V.s)) || (F.v.s === V.s && sp < room && spareGain(F, room)) || (BASE.w && !calmZ && ts - (BASE.tJ || 0) > 260 && (k > 1.8 || k < 0.6))) newJob();
+    } else if (J.it) { // 직접 칠하기: 확대하는 동안은 쉰다
+      if (calmZ || first) { const t = performance.now(), ms = first ? 1e9 : 4; let n = 0; do { if (J.it.next().done) { J.it = null; J.ink = true; break; } } while (++n < (first ? 1e9 : 2) && performance.now() - t < ms); }
+    } else if (J.b) { // 받은 그림을 뒤판에 깔고, 다음 프레임에 글씨를 얹어 바꿔 끼운다
+      sizePlate(BASE.back, J.v); BASE.back.c.drawImage(J.b, 0, 0, BASE.back.cv.width, BASE.back.cv.height); J.b.close(); J.b = null; J.ink = true;
+    } else if (J.ink) {
+      const P = BASE.back; withView(J.v, () => baseLabels(P.c)); BASE.job = null; P.rough = J.draft; BASE.back = F; BASE.front = P; F.cv.style.zIndex = 0; P.cv.style.zIndex = 2; (BASE.ms = BASE.ms || []).push([J.draft ? '거친' : '정밀', Math.round(performance.now() - J.t), Math.round(ts - BASE.tS)]);
     }
-    if (BASE.job && runJob(BASE.job, first ? 1e9 : sp < 0 ? 9 : 4, first ? 1e9 : sp < 0 ? 4 : 2)) { BASE.job = null; const B = BASE.back; BASE.back = BASE.front; BASE.front = B; BASE.back.cv.style.zIndex = 0; B.cv.style.zIndex = 2; }
-    placePlate(BASE.full); placePlate(BASE.front); if (BASE.back.v) placePlate(BASE.back);
+    if (BASE.job) BASE.tJ = ts;
+    placePlate(BASE.full); placePlate(BASE.front); placePlate(BASE.back);
   }
   // 다시 그리면 정말 넉넉해지는가 (가운데로 옮길 만큼 움직였을 때만)
   function spareGain(P, room) { return Math.hypot(V.ox + (P.v.w - V.w) / 2 - P.v.ox, V.oy + (P.v.h - V.h) / 2 - P.v.oy) > room * 0.5; }
+  UI.base = BASE;

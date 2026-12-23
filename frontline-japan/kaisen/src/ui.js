@@ -49,7 +49,7 @@
     V.oy = clamp(V.oy, Math.min(V.h - mh, 0) - py, Math.max(V.h - mh, 0) + py);
   }
   function zoomAt(sx, sy, f) { const [wx, wy] = toW(sx, sy); V.s *= f; clampView(); V.ox = sx - wx * V.s; V.oy = sy - wy * V.s; clampView(); }
-  function centerOn(x, y, s) { if (s) V.s = s; clampView(); const offX = V.w > 980 ? (300 - 350) / 2 : 0; V.ox = V.w / 2 + offX - x * V.s; V.oy = V.h / 2 + 20 - y * V.s; clampView(); }
+  function centerOn(x, y, s) { UI.zt = null; if (s) V.s = s; clampView(); const offX = V.w > 980 ? (300 - 350) / 2 : 0; V.ox = V.w / 2 + offX - x * V.s; V.oy = V.h / 2 + 20 - y * V.s; clampView(); }
   const REL = () => V.s / V.minS;
   // 시나리오별 첫 시점 [경도, 위도, 배율(화면 맞춤 대비)]
   const VIEW = { hn82: [134.95, 34.95, 5], sk00: [136.62, 35.24, 12], bo68: [135.68, 34.88, 12], se77: [130.75, 32.55, 1.35] };
@@ -282,10 +282,10 @@
   // 산길·고개: 확대하면 길 위에 덧그린다 (행군이 느리고 큰 군세가 막히는 곳). 고개 마루에는 峠
   function roadKinds() {
     if (UI.rkC && UI.rkC.G === G) return UI.rkC;
-    const A = G.adj, M = G.M, hill = new Path2D(), pass = new Path2D(), tops = [];
+    const A = G.adj, M = G.M, hill = [], pass = [], tops = [];
     for (let u = 0; u < M.nv; u++) for (let k = A.st[u]; k < A.st[u + 1]; k++) {
       const v = A.to[k]; if (v < u || A.cls[k] > 2 || !A.ter[k]) continue;
-      const P = A.ter[k] === 2 ? pass : hill; P.moveTo(M.vx[u], M.vy[u]); P.lineTo(M.vx[v], M.vy[v]);
+      const P = A.ter[k] === 2 ? pass : hill; P.push(M.vx[u], M.vy[u], M.vx[v], M.vy[v]);
     }
     for (let u = 0; u < M.nv; u++) {
       let n = 0, top = true; for (let k = A.st[u]; k < A.st[u + 1]; k++) { if (A.cls[k] > 2) continue; if (A.ter[k] === 2) n++; if (M.ve[A.to[k]] > M.ve[u]) top = false; }
@@ -294,11 +294,7 @@
     return (UI.rkC = { G, hill, pass, tops });
   }
   function drawRoadKinds(c, rel) {
-    if (rel < 3.5) return; const R = roadKinds(), al = clamp((rel - 3.5) / 2, 0, 1);
-    c.save(); c.setTransform(V.dpr * V.s, 0, 0, V.dpr * V.s, V.dpr * V.ox, V.dpr * V.oy); c.globalAlpha = 0.85 * al; c.lineCap = 'butt';
-    c.strokeStyle = '#8a5a2a'; c.lineWidth = 1.6 / V.s; c.setLineDash([2 / V.s, 3 / V.s]); c.stroke(R.hill);
-    c.strokeStyle = '#8f2a1a'; c.lineWidth = 2.4 / V.s; c.setLineDash([4 / V.s, 2.5 / V.s]); c.stroke(R.pass);
-    c.restore();
+    const R = roadKinds();
     if (rel < 6) return;
     c.save(); c.font = `700 11px 'Shippori Mincho', serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
     for (const [x, y, z] of R.tops) { const [sx, sy] = toS(x, y); if (sx < -20 || sy < -20 || sx > V.w + 20 || sy > V.h + 20) continue; halo(c, '峠', sx, sy - 9, '#8f2a1a', 3); if (rel >= 9) { c.font = `600 9.5px 'IBM Plex Mono', monospace`; halo(c, z + 'm', sx, sy + 9, '#6b3a22', 2.5); c.font = `700 11px 'Shippori Mincho', serif`; } }
@@ -309,7 +305,7 @@
     if (!UI.supOv) { if (UI.supP) UI.supP.cv.style.display = 'none'; return; } const now = performance.now(), key = [G.t, supSide(), UI.sel, G.supR && G.supR[supSide()] && G.supR[supSide()].t].join(), L = UI.supP || (UI.supP = { cv: document.createElement('canvas') });
     if (L.zs !== V.s) { L.zs = V.s; L.zt = now; }
     const v = L.v, k = v ? V.s / v.s : 0, x = v ? V.ox - v.ox * k : 0, y = v ? V.oy - v.oy * k : 0, bare = !v || x > 0 || y > 0 || x + v.w * k < V.w || y + v.h * k < V.h;
-    if (!v || L.G !== G || L.key !== key || L.vw !== V.w || L.vh !== V.h || (k === 1 ? bare : now - L.zt > 110 || k > 2 || k < 0.5)) {
+    if (!v || L.G !== G || L.key !== key || L.vw !== V.w || L.vh !== V.h || (k === 1 ? bare : now - L.zt > 110)) {
       const m = margin() * 0.7, mx = Math.round(V.w * m), my = Math.round(V.h * m), nv = { s: V.s, ox: V.ox + mx, oy: V.oy + my, w: V.w + 2 * mx, h: V.h + 2 * my }; L.v = nv; L.G = G; L.key = key; L.vw = V.w; L.vh = V.h;
       const W = Math.round(nv.w * V.dpr), H = Math.round(nv.h * V.dpr); if (L.cv.width !== W || L.cv.height !== H) { L.cv.width = W; L.cv.height = H; }
       const q = L.cv.getContext('2d'); q.setTransform(V.dpr, 0, 0, V.dpr, 0, 0); q.clearRect(0, 0, nv.w, nv.h); withView(nv, () => paintSupply(q, rel)); L.cv.style.width = nv.w + 'px'; L.cv.style.height = nv.h + 'px';
@@ -813,6 +809,8 @@
       UI.frac = UI.speed >= 12 ? 1 : clamp(UI.acc, 0, 1);
     } else UI.frac = 1;
     if (G) {
+      // 바퀴 확대는 목표 배율까지 매끄럽게 다가간다
+      if (UI.zt) { const z = UI.zt, f = z.s / V.s, done = Math.abs(Math.log(f)) < 0.004; zoomAt(z.x, z.y, done ? f : Math.pow(f, 1 - Math.exp(-dt / 0.05))); if (done || pinch) UI.zt = null; }
       baseTick(ts);
       // 손대지 않을 때는 위층을 초당 30장쯤만 그린다
       const mv = V.s + V.ox * 7 + V.oy * 13 !== UI.vk; UI.vk = V.s + V.ox * 7 + V.oy * 13; if (mv || UI.box || ts - (UI.topT || 0) > 30) { UI.topT = ts; drawTop(); }
@@ -1365,7 +1363,7 @@
   const ptrs = new Map(); let drag = null, pinch = null, lastMove = 0;
   cvT.addEventListener('contextmenu', e => e.preventDefault());
   cvT.addEventListener('pointerdown', e => {
-    if (!G) return; cvT.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!G) return; UI.zt = null; cvT.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (ptrs.size === 1) drag = { x0: e.clientX, y0: e.clientY, ox: V.ox, oy: V.oy, moved: false, btn: e.button, box: e.button === 0 && ((e.shiftKey && e.pointerType === 'mouse') || UI.boxMode), add: e.shiftKey || e.ctrlKey || e.metaKey };
     else if (ptrs.size === 2) { const [p, q] = [...ptrs.values()]; pinch = { d: hyp(p.x - q.x, p.y - q.y), s: V.s }; drag = null; }
     $('tip').hidden = true;
@@ -1394,7 +1392,7 @@
     if (!ptrs.size) drag = null;
   };
   cvT.addEventListener('pointerup', endPtr); cvT.addEventListener('pointercancel', endPtr);
-  cvT.addEventListener('wheel', e => { if (!G) return; e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016))); }, { passive: false });
+  cvT.addEventListener('wheel', e => { if (!G) return; e.preventDefault(); UI.zt = { x: e.clientX, y: e.clientY, s: clamp((UI.zt ? UI.zt.s : V.s) * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016)), V.minS, 48) }; }, { passive: false });
   cvT.addEventListener('pointerleave', () => { $('tip').hidden = true; });
   function boxSelect(d) {
     const B = UI.box || { x0: d.x0, y0: d.y0, x1: d.x0, y1: d.y0 }, x0 = Math.min(B.x0, B.x1), x1 = Math.max(B.x0, B.x1), y0 = Math.min(B.y0, B.y1), y1 = Math.max(B.y0, B.y1);

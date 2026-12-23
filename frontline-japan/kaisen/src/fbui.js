@@ -734,7 +734,7 @@ const TACUI = (() => {
       if (!u) { S.sel.clear(); S.selForm = null; renderInfo(true); renderOob(); }
     }
   }
-  function onWheel(e) { if (!S) return; e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }
+  function onWheel(e) { if (!S) return; e.preventDefault(); S.zt = { x: e.clientX, y: e.clientY, s: clamp((S.zt ? S.zt.s : S.V.s) * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), S.V.min, S.V.max) }; }
   function onKey(e) {
     if (!S || !$('tEnd').hidden || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
     if (!$('tPick').hidden) { if (e.key === 'Escape') closePick(); return; }
@@ -1035,6 +1035,7 @@ const TACUI = (() => {
       S.acc += dt * S.speed; let n = 0;
       while (S.acc >= 1 && n < 12) { S.acc -= 1; n++; stepOnce(); if (S.Bt.over) { S.acc = 0; break; } }
     }
+    if (S.zt) { const z = S.zt, f = z.s / S.V.s, done = Math.abs(Math.log(f)) < 0.004 || S.ptr; zoomAt(z.x, z.y, S.ptr ? 1 : done ? f : Math.pow(f, 1 - Math.exp(-dt / 0.05))); if (done) S.zt = null; }
     // 손대지 않고 멈춰 있을 때는 초당 30장쯤만 그린다
     { const vk = S.V.s + S.V.ox * 7 + S.V.oy * 13, mv = vk !== S.vk || S.drag || S.box || S.draft; S.vk = vk; if (mv || now - (S.drT || 0) > (S.paused || S.Bt.phase === 'deploy' ? 30 : 15)) { S.drT = now; draw(now); } }
     if (now - S.hudT > 250) { S.hudT = now; renderClock(); renderBal(); }
