@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 실제 전장 자료 (kaisen/src/fields.js) 만들기
-  python3 build_fields.py <자료 폴더> <출력 fields.js>
+  python3 build_fields.py <자료 폴더> <출력 fields.js> [이름,이름…]   (이름을 주면 그 전장만 다시 만들어 끼운다)
 자료 폴더: NxxEyyy.hgt.gz  — SRTM 1초 표고 (AWS elevation-tiles-prod/skadi)
           water.pkl       — Overture Maps base/water (ⓒ OpenStreetMap 기여자, ODbL)
 표고는 60m 격자(9.6km 네모)로 줄여, 이웃 예측 오차를 라이스 부호로 묶는다. 꺾은선은 가운데에서 잰 m/10 (동, 북).
@@ -13,7 +13,7 @@ from shapely import wkb
 from shapely.geometry import LineString, MultiLineString, box, Polygon, Point
 from shapely.ops import linemerge, unary_union
 from fields_spec import F
-DL, OUT = sys.argv[1:3]; N = 160; D = 60.0; HALF = N * D / 2
+DL, OUT = sys.argv[1:3]; ONLY = sys.argv[3].split(',') if len(sys.argv) > 3 else None; N = 160; D = 60.0; HALF = N * D / 2
 B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 tiles = {}
 def tile(y, x):
@@ -83,6 +83,7 @@ def shore(pts):
     return Polygon(q).buffer(0).buffer(-40).buffer(80).buffer(-40)
 RES = []
 for id, s in F.items():
+    if ONLY and id not in ONLY: continue
     z, kx, ky = dem(s['c']); c = s['c']; L = lambda p: ((p[0] - c[0]) * kx, (p[1] - c[1]) * ky)
     BX = box(-HALF, -HALF, HALF, HALF); bl = box(c[0] - HALF / kx, c[1] - HALF / ky, c[0] + HALF / kx, c[1] + HALF / ky)
     from shapely.ops import transform
@@ -92,6 +93,7 @@ for id, s in F.items():
     rm = np.zeros((N, N), bool)
     for rv in s.get('riv', []):
         gs = [tl(wkb.loads(r['geometry'])).intersection(BX) for r in near if r['n'] == rv[0] and r['class'] in ('river', 'stream', 'canal', 'drain')]
+        if rv[0] in s.get('cut', {}): gs = [g.intersection(box((s['cut'][rv[0]] - c[0]) * kx, -HALF, HALF, HALF)) for g in gs]
         ls = [l for g in gs for l in (g.geoms if hasattr(g, 'geoms') else [g]) if l.geom_type == 'LineString' and l.length > 1]
         if not ls: miss.append(rv[0]); continue
         m = linemerge(MultiLineString(ls)) if len(ls) > 1 else ls[0]; m = list(m.geoms) if hasattr(m, 'geoms') else [m]
@@ -104,6 +106,10 @@ for id, s in F.items():
             l = l.simplify(9); o['riv'].append([rv[1], 1 if len(rv) > 2 else 0, ints(l), rv[0]])
             if rv[1] >= 14:
                 for t in np.arange(0, l.length, 25): p = l.interpolate(t); rm[min(N - 1, max(0, int((HALF - p.y) / D))), min(N - 1, max(0, int((p.x + HALF) / D)))] = 1
+    for name, wd, pts, *dp in s.get('rivp', []):
+        l = LineString([L(p) for p in pts]).intersection(BX); q = [l.interpolate(t) for t in np.arange(0, l.length, 60)]
+        l = LineString([(p.x + 26 * math.sin(i * .5) + 14 * math.sin(i * 1.3), p.y) for i, p in enumerate(q)]).simplify(9); o['riv'].append([wd, 1 if dp else 0, ints(l), name])
+        for t in np.arange(0, l.length, 25): p = l.interpolate(t); rm[min(N - 1, max(0, int((HALF - p.y) / D))), min(N - 1, max(0, int((p.x + HALF) / D)))] = 1
     pol = []
     for r in near:
         if (r['n'] and r['n'] in s.get('lakes', []) and r['class'] not in ('river', 'stream', 'canal')) or (s.get('sea') and (r['subtype'] == 'ocean' or r['class'] in ('bay', 'ocean', 'sea'))):
@@ -136,5 +142,8 @@ for id, s in F.items():
     for f in s.get('ford', []): x, y = L(f[1:3]); o['ford'].append([f[0], round(x / 10), round(y / 10)])
     q = np.maximum(0, np.rint(z)).astype(int); o['e'] = rice(q); RES.append(o)
     print(f"{id:12s} 표고 {q.min()}~{q.max()} {len(o['e'])/1024:.1f}KB 강 {len(o['riv'])} 물 {len(o['wat'])} | {' '.join(hs)}" + (f' !! {miss}' if miss else ''))
-js = '/* 실제 전장 자료: build/build_fields.py 가 만든다. 표고 SRTM(NASA), 물길 ⓒ OpenStreetMap 기여자(ODbL, Overture Maps) */\nconst RFIELDS = [\n' + ',\n'.join(json.dumps(o, ensure_ascii=False, separators=(',', ':')) for o in RES) + '\n];\n'
+LN = {o['id']: json.dumps(o, ensure_ascii=False, separators=(',', ':')) for o in RES}
+if ONLY: # 있던 줄은 그대로 두고, 다시 만든 전장만 바꿔 끼운다
+    old = {json.loads(l.rstrip(','))['id']: l.rstrip(',') for l in open(OUT, encoding='utf-8').read().split('\n') if l.startswith('{"id"')}; old.update(LN); LN = {k: old[k] for k in F if k in old}
+js = '/* 실제 전장 자료: build/build_fields.py 가 만든다. 표고 SRTM(NASA), 물길 ⓒ OpenStreetMap 기여자(ODbL, Overture Maps) */\nconst RFIELDS = [\n' + ',\n'.join(LN.values()) + '\n];\n'
 open(OUT, 'w', encoding='utf-8').write(js); print(len(js.encode()) // 1024, 'KB')

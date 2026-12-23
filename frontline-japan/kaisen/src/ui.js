@@ -30,9 +30,10 @@
     x.putImageData(im, 0, 0);
     return { terr: c, pal: PAL };
   }
-  function getMap(id) {
-    if (!MAPS[id]) { const M = SIM.prepMap(MAPDATA[id]); M.raw = Object.assign({}, M.raw, { fortRings: [] }); MAPS[id] = M; }
-    return MAPS[id];
+  function getMap(sc) {
+    const k = SIM.mapKey(sc);
+    if (!MAPS[k]) { const M = SIM.mapFor(MAPDATA[sc.map], sc); M.raw = Object.assign({}, M.raw, { fortRings: [] }); MAPS[k] = M; }
+    return MAPS[k];
   }
 
   /* ---------------- 화면 크기와 시점 ---------------- */
@@ -52,7 +53,8 @@
   function centerOn(x, y, s) { UI.zt = null; if (s) V.s = s; clampView(); const offX = V.w > 980 ? (300 - 350) / 2 : 0; V.ox = V.w / 2 + offX - x * V.s; V.oy = V.h / 2 + 20 - y * V.s; clampView(); }
   const REL = () => V.s / V.minS;
   // 시나리오별 첫 시점 [경도, 위도, 배율(화면 맞춤 대비)]
-  const VIEW = { hn82: [134.95, 34.95, 5], sk00: [136.62, 35.24, 12], bo68: [135.68, 34.88, 12], se77: [130.75, 32.55, 1.35] };
+  const VIEW = { ok60: [136.93, 35.09, 40], kn61: [138.14, 36.58, 44], mk72: [137.62, 34.86, 14], ns75: [137.36, 34.98, 17], sz83: [136.12, 35.50, 26], nk84: [136.86, 35.20, 21], od90: [138.95, 35.60, 9], os15: [135.60, 34.75, 21],
+    hn82: [134.95, 34.95, 5], sk00: [136.62, 35.24, 12], bo68: [135.68, 34.88, 12], se77: [130.75, 32.55, 1.35] };
 
   /* ---------------- 도우미 ---------------- */
   const sideOf = s => (G.sc.sides[s] || { nm: '중립', kj: '中立', c: '#7a6e5a', ink: '#f4ecd8' });
@@ -1147,7 +1149,7 @@
     } else if (p) {
       title = p.nm; const own = ownView(p.side), defs = SIM.defenders(G, p), dm = defs.reduce((t, b) => t + menOf(b), 0), vis = own || visibleXY(p.x, p.y);
       h += `<div class="blk"><div class="gh"><div class="mon" style="background:${col(p.side)};color:#fff">${KIND[p.kind][0]}</div><div><b>${esc(p.nm)} <span style="font-weight:600;color:var(--mute)">${esc(p.kj)}</span></b><small>${esc(sideOf(p.side).nm)} · ${KIND[p.kind]}</small></div></div></div>`;
-      h += `<div class="blk"><dl class="kv"><dt>성벽</dt><dd>${p.walls ? `<span class="stars">${stars(p.walls)}</span>` : '없음'}</dd><dt>승점</dt><dd>${p.vp}</dd>${p.kind === 'castle' && own ? `<dt>성안 병량</dt><dd>${Math.max(0, p.food).toFixed(0)} / ${p.food0}일</dd>` : ''}<dt>수비</dt><dd>${dm ? (vis ? (own ? fmtMen(dm) : roughMen(dm)) : '알 수 없음') : '없음'}</dd>${p.kind === 'castle' || p.kind === 'fort' ? `<dt>수용 한계</dt><dd>${fmtMen(SIM.roomOf(p))}${own && dm > 0 ? ` <small class="sub2">(${Math.round(100 * dm / SIM.roomOf(p))}% 참${dm > SIM.roomOf(p) * 1.05 ? ' — <span style="color:var(--bad)">너무 많아 병이 돕니다</span>' : ''})</small>` : ''}</dd>` : ''}</dl>`;
+      h += `<div class="blk"><dl class="kv"><dt>성벽</dt><dd>${p.walls ? `<span class="stars">${stars(p.walls)}</span>` : '없음'}${p.steep ? ` · ${p.steep >= 1 ? '벼랑과 물에 둘러싸인 험한 자리' : '오르기 어려운 자리'}` : ''}</dd><dt>승점</dt><dd>${p.vp}</dd>${p.kind === 'castle' && own ? `<dt>성안 병량</dt><dd>${Math.max(0, p.food).toFixed(0)} / ${p.food0}일</dd>` : ''}<dt>수비</dt><dd>${dm ? (vis ? (own ? fmtMen(dm) : roughMen(dm)) : '알 수 없음') : '없음'}</dd>${p.kind === 'castle' || p.kind === 'fort' ? `<dt>수용 한계</dt><dd>${fmtMen(SIM.roomOf(p))}${own && dm > 0 ? ` <small class="sub2">(${Math.round(100 * dm / SIM.roomOf(p))}% 참${dm > SIM.roomOf(p) * 1.05 ? ' — <span style="color:var(--bad)">너무 많아 병이 돕니다</span>' : ''})</small>` : ''}</dd>` : ''}</dl>`;
       if (p.sg) h += `<div class="note" style="border-color:#7b3a30">${esc(sideOf(p.sg.side).nm)}에 포위된 지 ${Math.floor((G.t - p.sg.t0) / 24)}일. ${ringTxt(p, own)}<br>성벽 무너짐 ${Math.round(p.sg.breach * 100)}%${p.sg.tsuke ? ` · 付城 ${Math.round(p.sg.tsuke * 100)}%` : ''}${own ? ` · 병량 ${Math.max(0, p.food).toFixed(0)}일` : ''}. 성벽이 다 무너지거나 병량이 떨어지거나 수비의 기세가 꺾이면 성문을 엽니다. 대포 없이는 성벽이 몇 달에 걸쳐 무너지므로, 보통은 付城(T)을 둘러 쌓아 굶기고 조략(P)으로 성주를 달랩니다. 성 쪽은 구원군(後詰)이 포위를 풀어 줄 때까지 버팁니다.</div>`;
       { const g = (own || vis) && SIM.castleGrip(G, p, 3 - p.side); if (g && g.q >= 0.004) h += `<div class="sub" style="margin-top:8px"><b>누르는 둘레 ${g.r.toFixed(1)}km</b> · 이 안을 지나는 ${own ? '적' : '아군'} 수송을 1km마다 ${(g.q * 100).toFixed(1)}%씩 덜어 냅니다. ${own ? '수비대가 많을수록 넓고 셉니다.' : '에워싸거나 곁에 군세를 두면 풀립니다.'}</div>`; }
       h += `<div class="sub" style="margin-top:8px">날씨 ${wxLine(p.x, p.y)}</div>`;
@@ -1260,7 +1262,7 @@
     openModal(`<div class="sub2">${esc(sc.dateNote || '')} · ${esc(sc.op)}</div><h1>${esc(sc.name)}</h1><p>${esc(sc.desc)}</p>
       ${me ? `<h2>${esc(sideOf(me).nm)}의 목표</h2><p>${esc(sc.goal[me])}</p>` : `<h2>관전</h2><p>두 진영 모두 AI가 지휘합니다. 시간을 빠르게 돌려 전역의 흐름을 지켜보십시오. 군세를 누르면 상태를 볼 수 있습니다.</p>`}
       <p class="sub2">${esc(sc.intro)}</p>
-      <h2>다루는 법</h2><ul class="sub2" style="margin:0;padding-left:18px"><li>군세 깃발을 누르고 지도에서 <b>우클릭</b>하면 그곳으로 갑니다. 적 깃발을 고르면 쫓아가 칩니다.</li><li>적과 3km 안에서 맞닥뜨리면 회전이 벌어집니다. 낮에만 싸우고, 밤에는 진을 거둡니다. 지형·진지·고갯길은 지키는 쪽을 돕습니다.</li><li>적 성에 닿으면 포위합니다. 성벽이 날마다 무너지고, 다 무너지거나 병량이 떨어지면 항복합니다. [강습]으로 성벽을 오를 수도 있지만 성벽이 남아 있을수록 피해가 큽니다. 지키는 군세가 없는 성·마을은 곁을 지나가기만 해도 넘어옵니다.</li><li>아군 거점에서 멀어지면 보급이 끊겨 병량이 줄고, 굶주리면 병력과 사기가 빠집니다.</li><li>회전에서 지면 전의가 꺾입니다. 전의가 0이 되면 전쟁을 이어갈 수 없습니다.</li></ul>
+      <h2>다루는 법</h2><ul class="sub2" style="margin:0;padding-left:18px"><li>군세 깃발을 누르고 지도에서 <b>우클릭</b>하면 그곳으로 갑니다. 적 깃발을 고르면 쫓아가 칩니다.</li><li>적과 ${sc.contact || 3}km 안에서 맞닥뜨리면 회전이 벌어집니다. 낮에만 싸우고, 밤에는 진을 거둡니다. 지형·진지·고갯길은 지키는 쪽을 돕습니다.</li><li>적 성에 닿으면 포위합니다. 성벽이 날마다 무너지고, 다 무너지거나 병량이 떨어지면 항복합니다. [강습]으로 성벽을 오를 수도 있지만 성벽이 남아 있을수록 피해가 큽니다. 지키는 군세가 없는 성·마을은 곁을 지나가기만 해도 넘어옵니다.</li><li>아군 거점에서 멀어지면 보급이 끊겨 병량이 줄고, 굶주리면 병력과 사기가 빠집니다.</li><li>회전에서 지면 전의가 꺾입니다. 전의가 0이 되면 전쟁을 이어갈 수 없습니다.</li></ul>
       <div class="row"><button class="btn" data-m="menu">돌아가기</button><button class="btn pri" data-m="go">시작</button></div>`,
       m => { closeModal(); if (m === 'menu') showStart(); else { setPaused(false); } });
   }
@@ -1322,11 +1324,11 @@
   $('bMenu').addEventListener('click', () => { if (G) setPaused(true); showStart(); });
 
   /* ---------------- 시작 ---------------- */
-  const SEAL = { sk00: '慶長<br>五年', bo68: '慶應<br>四年', se77: '明治<br>十年', rt09: '安政<br>九年' };
+  const SEAL = { ok60: '永祿<br>三年', kn61: '永祿<br>四年', mk72: '元龜<br>三年', ns75: '天正<br>三年', hn82: '天正<br>十年', sz83: '天正<br>十一', nk84: '天正<br>十二', od90: '天正<br>十八', os15: '慶長<br>二十', sk00: '慶長<br>五年', bo68: '慶應<br>四年', se77: '明治<br>十年', rt09: '安政<br>九年' };
   function showStart() {
     const el = $('start'); el.hidden = false;
     renderDiffs();
-    $('scs').innerHTML = SCEN.map(sc => `<div class="sc"><div class="seal">${SEAL[sc.id] || sc.year}</div><div class="yr">${esc(sc.yearTxt || sc.year)} · ${sc.houses ? '메이고쿠 열도' : sc.map === 'kyushu' ? '규슈' : '혼슈·시코쿠·규슈'}</div><h2>${esc(sc.name.replace(/^\d+\s*/, ''))}</h2><div class="op">${esc(sc.op)}</div>
+    $('scs').innerHTML = SCEN.map(sc => `<div class="sc"><div class="seal">${SEAL[sc.id] || sc.year}</div><div class="yr">${esc(sc.yearTxt || sc.year)} · ${sc.houses ? '메이고쿠 열도' : sc.era === 'sen' ? `기한 ${sc.days}일` : sc.map === 'kyushu' ? '규슈' : '혼슈·시코쿠·규슈'}</div><h2>${esc(sc.name.replace(/^\d+\s*/, ''))}</h2><div class="op">${esc(sc.op)}</div>
       <p style="display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;overflow:hidden">${esc(sc.desc)}</p>
       <div class="sides">${[1, 2].map(s => `<button data-sc="${sc.id}" data-s="${s}" style="background:${sc.sides[s].c}">${esc(sc.sides[s].nm)}<small>${esc(sc.sides[s].kj)}</small></button>`).join('')}</div>
       <button class="watch" data-sc="${sc.id}" data-s="0">관전 · AI 대 AI</button></div>`).join('');
@@ -1361,7 +1363,7 @@
   }
   function start(sc, player) {
     $('start').hidden = true; closeModal(); hideBanner();
-    const M = getMap(sc.map);
+    const M = getMap(sc);
     TEX = buildTex(M);
     G = SIM.newGame(sc, MAPS, { seed: (Date.now() & 0xffffff) || 7, player, diff: player ? UI.diff : 1 });
     UI.sel = 0; UI.multi = new Set(); UI.box = null; UI.boxMode = false; UI.selP = -1; UI.selB = 0; UI.mode = null; UI.preview = null; UI.toasts = []; UI.logI = G.log.length; UI.doneI = 0; UI.endShown = false; UI.pendingReport = null; UI.rightKey = ''; renderToasts();

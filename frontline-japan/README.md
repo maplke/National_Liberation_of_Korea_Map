@@ -64,10 +64,16 @@ node build/headless.js index.html se77 777   # 한 시나리오, 시드 지정
 
 ## 두 갈래
 
-`kaisen/` 은 엔진·AI·시나리오·지도를 함께 쓰는 두 갈래로 나뉜다. 엔진을 고치면 세 파일을 모두 다시 조립한다.
+`kaisen/` 은 엔진·AI·시나리오·지도를 함께 쓰는 두 갈래로 나뉜다. 엔진을 고치면 네 파일을 모두 다시 조립한다.
 
-- 직접 플레이용: `kaisen/index.html` (역사 시나리오), `kaisen/ryoto.html` (`assemble.py … ryoto`)
+- 직접 플레이용: `kaisen/index.html` (보신·세이난 전쟁), `kaisen/sengoku.html` (`assemble.py … sengoku`, 1560~1615년 시나리오 10편), `kaisen/ryoto.html` (`assemble.py … ryoto`)
 - 시뮬레이션용: `kaisen/simulator.html` (`assemble.py … sim`). `src/simcore.js` 가 AI 대 AI 전쟁·회전을 돌려 통계와 전기를 만들고, `src/sim.js`·`src/sim_shell.html` 이 화면을 맡는다
+
+### 센고쿠 시나리오
+
+- `src/scen_*.js` 한 파일이 시나리오 하나다. `xr: true` 면 싸움터 둘레의 샛길(`src/xroads.js`)을 지도에 더한다. 샛길은 `build/build_xroads.py <SRTM 폴더> <중간 파일> kaisen/src/xroads.js` 로 다시 만든다 (표고에서 가장 덜 힘든 길)
+- `contact`·`join` 은 회전이 붙는 거리와 가세 거리(km), 거점의 `steep` 은 험한 자리(0~1.6), AI 자리의 `firm` 은 그 자리를 떠나지 않음을 뜻한다
+- 실제 전장은 `src/fields.js`, 그날의 포진은 `src/posts.js`. 전장의 `w` 가 `s` 면 센고쿠, `j` 면 막말·메이지, `r` 이면 열도전 묶음에도 들어간다
 
 ### 능력치와 성향에 따른 AI 차등
 

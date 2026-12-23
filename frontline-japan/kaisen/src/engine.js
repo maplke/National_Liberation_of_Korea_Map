@@ -29,6 +29,12 @@ const SIM = (() => {
     sen: { gun: 0.2, bow: 0.07, spear: 0.58, cav: 0.15 },
     senG: { gun: 0.3, bow: 0.06, spear: 0.5, cav: 0.14 },
     senC: { gun: 0.16, bow: 0.06, spear: 0.55, cav: 0.21, can: 0.02 },
+    // 대포 없이 기마가 많은 편제 (1570~90년대의 본대)
+    senB: { gun: 0.17, bow: 0.07, spear: 0.55, cav: 0.21 },
+    // 철포가 드물던 에이로쿠 무렵, 그 무렵의 가이·에치고, 철포를 모은 오다
+    sen0: { gun: 0.07, bow: 0.18, spear: 0.62, cav: 0.13 },
+    senK: { gun: 0.06, bow: 0.16, spear: 0.52, cav: 0.26 },
+    senO: { gun: 0.34, bow: 0.05, spear: 0.51, cav: 0.1 },
     senS: { gun: 0.24, bow: 0.06, spear: 0.6, cav: 0.08, can: 0.02 },
     rifle: { rifle: 0.82, art: 0.08, cav: 0.03, old: 0.07 },
     mixed: { rifle: 0.4, old: 0.5, art: 0.05, sword: 0.05 },
@@ -90,6 +96,19 @@ const SIM = (() => {
     };
     return M;
   }
+  /* 시나리오가 xr: true 이면 싸움터 둘레의 샛길 (xroads.js) 을 덧붙인 지도를 쓴다. 다른 시나리오의 가도망은 그대로다 */
+  const mapKey = sc => sc.map + (sc.xr ? '+' : '');
+  function extRaw(raw) {
+    const X = typeof XROADS !== 'undefined' && XROADS[raw.id]; if (!X) return raw;
+    const pj = raw.proj, gv = raw.graph.v.slice(), ge = raw.graph.e.slice(), P = (lon, lat) => [Math.round(((lon - pj.lon0) * pj.kx * Math.cos(lat * D2R) - pj.x0) * 10), Math.round((pj.lat1 - lat) * raw.ky * 10)];
+    const n0 = gv.length / 3, ix = X.n.map(([lo, la, z]) => {
+      const [x, y] = P(lo, la); if (z >= 0) { gv.push(x, y, z); return gv.length / 3 - 1; }
+      let b = 0, bd = Infinity; for (let i = 0; i < n0; i++) { const d = hyp(gv[i * 3] - x, gv[i * 3 + 1] - y); if (d < bd) { bd = d; b = i; } } return b;
+    });
+    for (const [a, b, c] of X.e) ge.push(ix[a], ix[b], c);
+    return Object.assign({}, raw, { graph: Object.assign({}, raw.graph, { v: gv, e: ge }), roads: raw.roads.concat(X.r.map(r => { const o = [r[0]]; for (let i = 1; i < r.length; i += 2) o.push(...P(r[i], r[i + 1])); return o; })) });
+  }
+  const mapFor = (raw, sc) => prepMap(sc && sc.xr ? extRaw(raw) : raw);
   // 시나리오 뱃길을 더해 인접 목록(CSR)을 만든다
   function buildAdj(G) {
     const M = G.M, n = M.nv, E = M.edges.slice(), wl = [];
@@ -289,7 +308,7 @@ const SIM = (() => {
     { id: 3, nm: '매우 어려움', kj: '天下人', tac: true, adapt: true, K: 1.2, period: 1, pw: 1.12, desc: '어려움에 더해 적의 전투력 +12%.' },
   ];
   function newGame(sc, maps, opt = {}) {
-    const M = maps[sc.map];
+    const M = maps[mapKey(sc)] || (maps[mapKey(sc)] = mapFor(maps[sc.map].raw, sc));
     const G = { sc, M, t: 0, rng: rng(opt.seed || 12345), seed: opt.seed || 12345, armies: [], A: new Map(), places: [], PL: {}, battles: [], done: [], log: [], over: null, nid: 1,
       player: opt.player || 0, sides: {}, flags: {}, era: sc.era, ut: ERA[sc.era], sup: { 1: null, 2: null }, works: [], vis: null, evDone: new Set(), toasts: [] };
     G.dif = DIFF[opt.diff == null ? 1 : opt.diff] || DIFF[1];
@@ -326,7 +345,7 @@ const SIM = (() => {
     const off = v >= 0 ? hyp(M.vx[v] - x, M.vy[v] - y) : 99;
     if (off > 6 && typeof process !== 'undefined' && process.env.PLWARN) console.warn('place far from road', key, off.toFixed(1));
     if (v >= 0) { x = M.vx[v]; y = M.vy[v]; }
-    const p = { id: G.places.length, key, nm: o.nm || key, kj: o.kj || (c && c.kj) || '', kind, side, side0: side, walls: walls || 0, vp: vp || 0, food: food == null ? (kind === 'castle' ? 60 : 0) : food, food0: 0, x, y, v, sg: null, cap: o.cap || 0, room: o.room || 0, hold: 0, note: o.note || '', big: !!o.big, site: o.site || null };
+    const p = { id: G.places.length, key, nm: o.nm || key, kj: o.kj || (c && c.kj) || '', kind, side, side0: side, walls: walls || 0, vp: vp || 0, food: food == null ? (kind === 'castle' ? 60 : 0) : food, food0: 0, x, y, v, sg: null, cap: o.cap || 0, room: o.room || 0, hold: 0, note: o.note || '', big: !!o.big, site: o.site || null, steep: o.steep || 0 };
     p.food0 = p.food || 30; p.food = p.food0;
     G.places.push(p); G.PL[key] = p; if (o.nm) G.PL[o.nm] = p;
     return p;
@@ -740,7 +759,7 @@ const SIM = (() => {
       if (a.bat >= 0 && b.bat >= 0) continue;
       if ((G.t < a.dis || G.t < b.dis) && a.tgtA !== b.id && b.tgtA !== a.id) continue;
       if (G.t < (a.wdT || 0) || G.t < (b.wdT || 0)) continue; // 막 물러난 군세는 곧바로 다시 붙잡히지 않는다
-      const d = hyp(a.x - b.x, a.y - b.y); if (d > CONTACT) continue;
+      const d = hyp(a.x - b.x, a.y - b.y); if (d > (G.sc.contact || CONTACT)) continue;
       if (slip(G, a, b) || slip(G, b, a)) continue; // 에움의 틈으로 드나드는 군세
       if (a.bat >= 0) { joinBattle(G, G.battles.find(B => B.id === a.bat), b); continue; }
       if (b.bat >= 0) { joinBattle(G, G.battles.find(B => B.id === b.bat), a); continue; }
@@ -752,7 +771,7 @@ const SIM = (() => {
     }
     // 이어지는 회전에 가까운 군세가 합류
     for (const B of G.battles) {
-      for (const a of L) if (a.bat < 0 && G.t >= a.dis && G.t >= (a.wdT || 0) && hyp(a.x - B.x, a.y - B.y) < JOIN && !a.passive && !(a.waver)) {
+      for (const a of L) if (a.bat < 0 && G.t >= a.dis && G.t >= (a.wdT || 0) && hyp(a.x - B.x, a.y - B.y) < (G.sc.join || JOIN) && !a.passive && !(a.waver)) {
         const foe = G.armies.find(b => b.bat === B.id && hostile(G, a, b)); if (foe) joinBattle(G, B, a);
       }
     }
@@ -796,7 +815,7 @@ const SIM = (() => {
     if (!G.player) return; const L = [];
     for (const a of G.armies) {
       if (a.dead || a.side !== G.player || a.bat >= 0 || a.inPl >= 0 || a.passive) continue;
-      const d = hyp(a.x - B.x, a.y - B.y); if (d > 30 || d < JOIN) continue;
+      const d = hyp(a.x - B.x, a.y - B.y); if (d > 30 || d < (G.sc.join || JOIN)) continue;
       const r = dij(G, srcOf(G, a), { side: a.side, men: menOf(a), stop: B.v, max: 24 }); const h = r.dist[B.v];
       if (isFinite(h)) L.push(`${a.ldr} (${dirTxt(B.x - a.x, B.y - a.y)}쪽 ${Math.round(d)}km, 약 ${Math.max(1, Math.round(h))}시간)`);
     }
@@ -832,14 +851,15 @@ const SIM = (() => {
       const s = i + 1, ent = E[i];
       let d = 1 + entFx(ent).def;
       if (B.def === s) d *= B.tb;
-      if (B.assault >= 0 && B.def === s) { const p = G.places[B.assault]; d *= 1 + p.walls * 0.55 * (1 - (p.sg ? p.sg.breach : 0)); }
+      if (B.assault >= 0 && B.def === s) { const p = G.places[B.assault]; d *= 1 + (p.walls * 0.55 + (p.steep || 0) * 1.2) * (1 - (p.sg ? p.sg.breach : 0)); }
       D[i] = d;
     }
     // 강습: 성벽 위에서 쏘는 수비가 강하고, 성문 앞에 설 수 있는 공격군은 한정된다
     let aMul = [1, 1];
     if (B.assault >= 0) {
       const p = G.places[B.assault], di = B.def - 1, ai = 1 - di, wb = p.walls * (1 - (p.sg ? p.sg.breach : 0));
-      P[ai] = Math.min(P[ai], P[di] * 3 + 1500); P[di] *= 1 + wb * 0.7; aMul[ai] = 1.3;
+      const st = (p.steep || 0) * (1 - (p.sg ? p.sg.breach : 0)); // 벼랑과 물에 둘러싸인 성은 한꺼번에 오를 수 있는 군사가 적다
+      P[ai] = Math.min(P[ai], P[di] * (3 - 1.3 * st) + 1500 * Math.max(0.1, 1 - 0.8 * st)); P[di] *= 1 + wb * 0.7; aMul[ai] = 1.3;
     }
     const K = 0.0115 * (G.sc.cmb || 1);
     const R = [P[1] / Math.max(1, P[0]), P[0] / Math.max(1, P[1])];
@@ -1107,7 +1127,7 @@ const SIM = (() => {
       // 하루에 무너지는 몫: 에워싼 병력의 비(땅굴·해자 메우기·불화살)와 대포. 성벽이 높을수록 더디다.
       // 대포 없이 성벽을 허무는 것은 몇 달 걸리는 일이다 (대부분의 성은 굶겨서 떨어뜨렸다)
       const ratio = clamp(bm / (dm + 300), 0.3, 5);
-      let day = (0.025 * ratio + sgp / 5000) / (1 + p.walls * 0.8) * (G.sc.sgK || 1);
+      let day = (0.025 * ratio + sgp / 5000) / (1 + p.walls * 0.8 + (p.steep || 0) * 1.5) * (G.sc.sgK || 1);
       if (bes.some(a => a.watch)) day *= 0.85; if (bes.some(a => HAS(a, '攻'))) day *= 1.4; if (defs.some(a => HAS(a, '築'))) day *= 0.75;
       const was = p.sg.breach; p.sg.breach = clamp(p.sg.breach + day / 24, 0, 1);
       if (was < 1 && p.sg.breach >= 1) say(G, `${p.nm}: 성벽과 성문이 무너졌습니다`, { kind: 'siege', x: p.x, y: p.y, side: p.side });
@@ -1634,7 +1654,22 @@ const SIM = (() => {
     }
   }
 
-  return { withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
+  /* 시나리오 파일들이 함께 쓰는 물음 */
+  const H = {
+    near: (G, a, key, r) => { const p = G.PL[key]; return !!(p && a) && hyp(a.x - p.x, a.y - p.y) < r; },
+    byTag: (G, t) => G.armies.find(a => !a.dead && (a.tag === t || (a.gens && a.gens.some(g => g.tag === t)))),
+    powNear: (G, side, key, r) => { const p = G.PL[key]; let s = 0; for (const a of G.armies) if (!a.dead && a.side === side && a.inPl < 0 && hyp(a.x - p.x, a.y - p.y) < r) s += menOf(a); return s; },
+    own: (G, key) => G.PL[key] ? G.PL[key].side : 0,
+    held: (G, side, L) => L.filter(k => G.PL[k] && G.PL[k].side === side).length,
+    garr: (G, L) => { for (const t of L) { const a = H.byTag(G, t); if (a) a.gar = true; } },
+    // 그 군세가 이 싸움에서 졌는가. 졌으면 잃은 몫 (0–1), 아니면 -1
+    beat: (G, B, side, tag) => { if (B.winner !== 3 - side) return -1; const a = [...B.s[side].ids].map(i => G.A.get(i)).find(a => a && (a.tag === tag || (a.gens || []).some(g => g.tag === tag))); return a ? B.s[side].lost / Math.max(1, B.s[side].men0) : -1; },
+    J: (w, a, b) => { const c = String(w).charCodeAt(String(w).length - 1) - 0xAC00; return w + (c >= 0 && c < 11172 && c % 28 !== 0 ? a : b); },
+    // 갇힌 성을 처음부터 에워싸고 있게 한다
+    invest: (G, tag, key) => { const a = H.byTag(G, tag), p = G.PL[key]; if (!a || !p) return; a.x = p.x; a.y = p.y; a.v = p.v; a.path = null; a.st = 'siege'; a.siege = p.id; a.ord = 'siege'; },
+  };
+
+  return { H, withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, mapFor, mapKey, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
     routeSegs, legPts, ROADS, roadOf, colKm, colF, roadFree, edgeSpeed, pathHours, marchInfo, congest, book, LOSS_K, chouChance, persuadeCastle, splitMarch, visR, seesXY, placeVisR, cavFrac, hqOf, msgDelay, sendOrder, pendOf, cancelPend, wxRoad, wxAt, wxCast, wxLv, wxMake, wxPreset, WX_PRE, WC, farmSeason, SUP_OUT, SUP_DAYS, supOut, supEff, supWhy, seasonM, RATION, supTrace, supShare, castleGrip,
     ENT, entStage, entFx, dropEnt, SUP_R, supInfo, forage, entRate, ENT_PASSIVE, workAt, trapInfo, trapped, lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, enterPart, enterFit, roomOf, roomLeft, menIn, fits, siegeNeed, waterOf, slipChance, raidPlan, raidGo, RAID_H, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, wdCost, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
     vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, fixRoles, setRole, genETA, canSendGen, sendGen, GEN_KMH, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };

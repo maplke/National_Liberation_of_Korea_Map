@@ -5,7 +5,7 @@
    같은 조건과 같은 씨앗이면 언제나 같은 결과가 나온다.
    ============================================================ */
 const SIMU = (() => {
-  const MAPS = {}; const mapOf = id => MAPS[id] || (MAPS[id] = SIM.prepMap(MAPDATA[id]));
+  const MAPS = {}; const mapOf = id => MAPS[id] || (MAPS[id] = SIM.prepMap(MAPDATA[id])), mapSc = sc => { const k = SIM.mapKey(sc); return MAPS[k] || (MAPS[k] = SIM.mapFor(MAPDATA[sc.map], sc)); };
   const { clamp, hyp, menOf } = SIM;
   const jong = w => { const s = String(w).replace(/[)\]」』"'\s]+$/, ''), c = s.charCodeAt(s.length - 1); return c >= 0xAC00 && c <= 0xD7A3 ? (c - 0xAC00) % 28 : /[013678]$/.test(s) ? 1 : 0; };
   const jo = (w, a, b) => w + (jong(w) ? a : b);
@@ -21,7 +21,7 @@ const SIMU = (() => {
       sides: { 1: { nm: sc.sides[1].nm, c: sc.sides[1].c }, 2: { nm: sc.sides[2].nm, c: sc.sides[2].c } }, goal: sc.goal,
       armies: sc.armies.map((a, i) => ({ i, side: a.side, nm: a.nm, ldr: a.ldr || a.nm, men: a.men, mix: typeof a.mix === 'string' ? a.mix : '', q: a.q || 1, gar: !!a.gar, st: GEN.of(a.ldr || a.nm, a.sk || 3) })),
       houses: (sc.houses || []).map(h => ({ id: h.id, nm: h.nm, seki: h.seki, note: h.note, men: h.armies.reduce((t, a) => t + a.men, 0), armies: h.armies.map(a => ({ nm: a.nm, ldr: a.ldr, men: a.men, mix: a.mix, q: a.q || 1, st: GEN.of(a.ldr, a.sk || 3) })) })),
-      places: sc.places.map(p => ({ key: p[0], nm: (p[6] && p[6].nm) || p[0], kind: p[1], side: p[2] })).concat(RFIELDS.filter(f => sc.map === 'kyushu' ? f.c[0] < 132.2 : f.c[0] > 132.2 && (sc.era !== 'rt' || f.w !== 'j')).map(f => ({ key: 'f:' + f.id, nm: f.nm, kind: 'real', side: 0 }))),
+      places: sc.places.map(p => ({ key: p[0], nm: (p[6] && p[6].nm) || p[0], kind: p[1], side: p[2] })).concat(RFIELDS.filter(f => sc.map === 'kyushu' ? f.c[0] < 132.2 : f.c[0] > 132.2 && f.w.includes(sc.era === 'rt' ? 'r' : sc.era === 'sen' ? 's' : 'j') || f.w === 'jr' && f.c[0] > 132.2).map(f => ({ key: 'f:' + f.id, nm: f.nm, kind: 'real', side: 0 }))),
       cities: mapOf(sc.map).cities.filter(c => c.size >= 2).map(c => c.nm),
     }));
   }
@@ -87,7 +87,7 @@ const SIMU = (() => {
     return Object.assign({}, sc, { armies, days: job.days || sc.days });
   }
   function war(job, tick) {
-    const sc = setup(job), G = SIM.newGame(sc, { [sc.map]: mapOf(sc.map) }, { seed: job.seed || 1, player: 0, diff: 2 });
+    const sc = setup(job), G = SIM.newGame(sc, { [SIM.mapKey(sc)]: mapSc(sc) }, { seed: job.seed || 1, player: 0, diff: 2 });
     G.aiAdapt = { 1: true, 2: true };
     const R = { seed: job.seed, days: 0, falls: [], loss: [], fl: {}, frames: [], wx: [], sieges: [] }, own = new Map(G.places.map(p => [p.id, p.side])), sg = new Map(), dead = new Set();
     const snap = () => R.frames.push([Math.round(G.t / 24 * 100) / 100, G.armies.filter(a => !a.dead).map(a => [a.id, Math.round(a.x), Math.round(a.y), Math.round(menOf(a)), a.st === 'battle' ? 1 : a.st === 'siege' ? 2 : a.st === 'rout' ? 3 : a.inPl >= 0 ? 4 : 0, a.side])]);
@@ -164,7 +164,7 @@ const SIMU = (() => {
   // job: { id(세계), seed, place, site, hour, wx, month, side:{1:{ldr,st:{t,w,i,per,tr}|null,men,mix,q,mor,ent,trap,aid:{ldr,men,at,dir}}, 2:…}, att, keep }
   let cusN = 0;
   function battle(job) {
-    const base = scOf(job.id), M = mapOf(base.map), sd = job.side;
+    const base = scOf(job.id), M = mapSc(base), sd = job.side;
     const rf = String(job.place).slice(0, 2) === 'f:' ? RFIELDS.find(f => f.id === job.place.slice(2)) : null; if (rf) job = Object.assign({}, job, { place: rf.nm, site: '' }); // 실측 전장을 바로 고름
     const c = M.CITY[job.place] || M.cities[0], bp = (base.places || []).find(p => p[0] === job.place), at = rf ? rf.c : bp && bp[6] && bp[6].at, [x0, y0] = at ? M.P(at[0], at[1]) : [c.x, c.y];
     const v = M.nearV(x0, y0, 40), x = v >= 0 && !rf ? M.vx[v] : x0, y = v >= 0 && !rf ? M.vy[v] : y0;

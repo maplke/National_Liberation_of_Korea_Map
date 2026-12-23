@@ -37,13 +37,13 @@ const AI = (() => {
   const baseStr = (G, L) => L.reduce((t, a) => t + strength(G, a), 0);
   /* 강습에 드는 힘 (수비대의 몇 배): 실제로 붙여 본 값. 성벽 0–5단, 성벽이 무너질수록 준다 */
   const ASK = [2.2, 3, 3.9, 4.9, 6.9, 9.5];
-  const assaultNeed = p => { const w = clamp(p.walls || 0, 0, 5), i = Math.floor(w), k = ASK[i] + ((ASK[i + 1] || ASK[i]) - ASK[i]) * (w - i); return Math.max(1.6, k * (1 - 0.5 * ((p.sg && p.sg.breach) || 0))); };
+  const assaultNeed = p => { const w = clamp(p.walls || 0, 0, 5), i = Math.floor(w), k = ASK[i] + ((ASK[i + 1] || ASK[i]) - ASK[i]) * (w - i); const br = (p.sg && p.sg.breach) || 0; return Math.max(1.6, k * (1 - 0.5 * br) * (1 + (2.5 + 3 * (p.steep || 0)) * (p.steep || 0) * (1 - br))); };
   // 이 병력으로 에워싸면 며칠이면 떨어지는가 (강습 · 무너진 성벽 · 굶주림 가운데 가장 빠른 길)
   function siegeDays(G, p, men, str) {
     const D = defenders(G, p); if (!D.length) return 1;
     const ds = Math.max(1, foeSum(G, D)), dm = Math.max(1, D.reduce((t, a) => t + menOf(a), 0)), br = (p.sg && p.sg.breach) || 0;
     const w = clamp(p.walls || 0, 0, 5), i = Math.floor(w), k = ASK[i] + ((ASK[i + 1] || ASK[i]) - ASK[i]) * (w - i);
-    const rate = 0.025 * clamp(men / (dm + 300), 0.3, 5) / (1 + w * 0.8) * (G.sc.sgK || 1);
+    const rate = 0.025 * clamp(men / (dm + 300), 0.3, 5) / (1 + w * 0.8 + (p.steep || 0) * 1.5) * (G.sc.sgK || 1);
     const brk = clamp((1 - str / (ds * k)) / 0.5, 0, 1), d1 = Math.max(0, brk - br) / Math.max(1e-4, rate);
     const ring = clamp(men / SIM.siegeNeed(p, dm) + 0.5 /* 付城이 다 서면 */ - ((p.sg && (p.sg.wo || 0) + (p.sg.rl || 0)) || 0), 0.1, 1), line = p.sg ? p.sg.line || 0 : 0.6, eat = Math.max(0.02, 1 - (1 - ring) * (line > 0 ? 2.2 * line : 0.45)) * dm / Math.max(1500, p.cap || 3000), d2 = Math.max(0, p.food) / Math.max(1e-4, eat);
     return 2 + Math.min(d1, d2);
@@ -312,7 +312,7 @@ const AI = (() => {
   }
   // 성안에 머물거나 한 자리를 지키라는 각본인데, 그 둘레에 적이 없으면 풀어 준다
   function releasable(G, a, ps) {
-    if (!ps.go || ps.follow || ps.attack || ps.lockOK || !(ps.stay || ps.enter)) return false;
+    if (!ps.go || ps.firm || ps.follow || ps.attack || ps.lockOK || !(ps.stay || ps.enter)) return false;
     const p = G.PL[ps.go]; if (!p) return false;
     return enemyNear(G, a.side, p.x, p.y, 35) < strength(G, a) * 0.25 && enemyNear(G, a.side, a.x, a.y, 30) < strength(G, a) * 0.25;
   }
@@ -361,6 +361,7 @@ const AI = (() => {
     if (!tacOK(G, a) || a.tac) return 0;
     const ps = a.tag && post[a.tag];
     const z = (G._fz && G._fz[a.side]) || 0;
+    if (ps && ps.firm) return 0; // 각본이 굳게 묶은 군세는 곁의 싸움에 끌려가지 않는다
     if (ps) { if (ps.follow || ps.attack) return a.inPl < 0 ? 5 * (chief(G, a) === a ? 1 : 0.6) : 0; return ps.hold ? 4 : 6 + 6 * z; }
     if (a.st === 'siege') return 5;
     return 12 * mind(a).reach;
@@ -506,7 +507,7 @@ const AI = (() => {
         if (ps.enter && p.side === a.side && a.inPl < 0) enterPlace(G, a, p);
         else if (ps.stay && a.inPl < 0 && a.st === 'idle' && a.ord !== 'entrench' && (p.side === a.side || p.kind !== 'castle' || !defenders(G, p).length)) a.ord = 'entrench';
         else if (p.side !== a.side && p.kind === 'castle' && defenders(G, p).length && a.st !== 'siege') { a.st = 'siege'; a.siege = p.id; a.ord = 'siege'; }
-        else if (a.st === 'siege' && a.siege >= 0) { const q = G.places[a.siege], pd = seeAs(a, () => foeSum(G, defenders(G, q))) * assaultNeed(q), pa = baseStr(G, G.armies.filter(b => !b.dead && b.side === a.side && b.siege === q.id)); if (pa > pd * 1.12 * ((ps.assaultK || 4) / 4) && G.rng() < 0.35) assault(G, a); }
+        else if (a.st === 'siege' && a.siege >= 0) { const q = G.places[a.siege], pd = seeAs(a, () => foeSum(G, defenders(G, q))) * assaultNeed(q), pa = baseStr(G, G.armies.filter(b => !b.dead && b.side === a.side && b.siege === q.id)); if (pa > pd * 1.12 * Math.max((ps.assaultK || 4) / 4, q.steep >= 0.5 ? 1 : 0) && G.rng() < 0.35) assault(G, a); }
         return;
       }
       // 막 물러났는데 가야 할 자리에 더 센 적이 있으면 다시 부딪히지 않고 기다린다
