@@ -435,8 +435,11 @@
       if (!show && p.id !== selP && !p.sg) continue;
       const fill = col(p.side), zk = clamp(0.8 + rel * 0.05, 0.85, 1.25);
       if (p.sg) { // 포위
-        const besC = col(p.sg.side); c.strokeStyle = besC; c.lineWidth = 2.4; c.setLineDash([5, 4]); c.lineDashOffset = now / 90;
-        c.beginPath(); c.arc(sx, sy - 2, (big ? 19 : 16) * zk, 0, 6.283); c.stroke(); c.setLineDash([]);
+        // 고리가 이어진 만큼이 에움이고, 끊긴 데가 병량이 드나드는 틈이다
+        const besC = col(p.sg.side), rr = (big ? 19 : 16) * zk, rg = p.sg.ring || 0; c.strokeStyle = besC;
+        c.globalAlpha = 0.35; c.lineWidth = 1.6; c.setLineDash([2, 4]); c.beginPath(); c.arc(sx, sy - 2, rr, 0, 6.283); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
+        c.lineWidth = 3; c.beginPath(); c.arc(sx, sy - 2, rr, Math.PI / 2, Math.PI / 2 + 6.283 * rg); c.stroke();
+        if (p.sg.tsuke > 0.05) { c.lineWidth = 1.6; c.setLineDash([3, 2]); c.beginPath(); c.arc(sx, sy - 2, rr + 3.5, Math.PI / 2, Math.PI / 2 + 6.283 * Math.min(1, p.sg.tsuke)); c.stroke(); c.setLineDash([]); }
       }
       if (p.id === selP) { c.strokeStyle = '#d3a34a'; c.lineWidth = 2.5; c.beginPath(); c.arc(sx, sy - 2, (big ? 22 : 18) * zk, 0, 6.283); c.stroke(); }
       if (castle) castleGlyph(c, sx, sy, (big ? 10 : p.walls >= 3 ? 8.5 : 7) * zk, fill);
@@ -460,7 +463,7 @@
         if (kjOn) { c.font = `600 ${fs - 1}px ${MINCHO}`; halo(c, p.kj, lx + nw + 4, sy - 3, '#8a3324', 2.5); }
         // 수비 병력
         if (dm > 0 && (ownView(p.side) || visibleXY(p.x, p.y))) { c.font = `600 10.5px 'IBM Plex Mono', monospace`; halo(c, (ownView(p.side) ? fmtMen(dm) : roughMen(dm)), lx, sy + 10, '#4b4032', 2.5); }
-        if (p.sg) { c.font = `600 10.5px 'IBM Plex Sans KR', sans-serif`; halo(c, `포위 ${Math.floor((G.t - p.sg.t0) / 24)}일` + (p.sg.breach > 0.05 ? ` · 성벽 ${Math.round(p.sg.breach * 100)}%` : '') + (p.sg.tsuke > 0.05 ? ` · 付城 ${Math.round(p.sg.tsuke * 100)}%` : ''), lx, sy + (dm > 0 ? 22 : 10), '#8a2a1a', 2.5); }
+        if (p.sg) { c.font = `600 10.5px 'IBM Plex Sans KR', sans-serif`; halo(c, `포위 ${Math.floor((G.t - p.sg.t0) / 24)}일 · 에움 ${Math.round((p.sg.ring || 0) * 100)}%` + (p.sg.breach > 0.05 ? ` · 성벽 ${Math.round(p.sg.breach * 100)}%` : '') + (p.sg.tsuke > 0.05 ? ` · 付城 ${Math.round(p.sg.tsuke * 100)}%` : ''), lx, sy + (dm > 0 ? 22 : 10), '#8a2a1a', 2.5); }
       }
       UI.hits.push({ t: 'place', id: p.id, x: sx, y: sy - 2, r: castle ? 13 : 10 });
     }
@@ -601,7 +604,7 @@
     const r = SIM.dij(G, SIM.srcOf(G, a), { side: a.side, stop: T.v, men: SIM.menOf(a) });
     if (!isFinite(r.dist[T.v])) { UI.preview = { v: T.v, pts: [], label: '' }; return; }
     const pts = SIM.trace(r.prev, T.v); const hrs = r.dist[T.v] * 2.4 / Math.max(0.5, SIM.speedOf(G, a));
-    const lab = T.army && T.army.side !== a.side ? '공격 · ' : T.place && T.place.side !== a.side && T.place.kind === 'castle' ? '포위 · ' : T.place && T.place.side === a.side && T.place.kind === 'castle' ? '입성 · ' : '';
+    const lab = T.army && T.army.side !== a.side ? '공격 · ' : T.place && T.place.side !== a.side && T.place.kind === 'castle' ? '포위 · ' : T.place && T.place.side === a.side && T.place.kind === 'castle' ? (a.inPl !== T.place.id && !SIM.fits(G, a, T.place) ? `입성 · ${fmtMen(Math.max(0, SIM.roomLeft(G, T.place, a)))}명만 들 수 있음 · ` : '입성 · ') + (T.place.sg ? `포위 틈으로 들 가망 ${Math.round(100 * SIM.slipChance(G, a, T.place))}% · ` : '') : '';
     UI.preview = { v: T.v, pts, label: lab + etaTxt(hrs, a.fm) };
   }
   const CMDS = [
@@ -613,10 +616,12 @@
     { k: 'ent', nm: '진지 구축', key: 'E', ok: a => a.bat < 0 && a.inPl < 0 && a.st !== 'rout' && a.st !== 'siege', on: a => a.ord === 'entrench', run: a => { SIM.stop(G, a); a.ord = 'entrench'; const h = Math.ceil((1 - a.ent) / SIM.entRate(a, null)); return `진지를 쌓습니다 — 목책 → 토루·해자 → 진성 (다 쌓기까지 낮으로 약 ${h}시간)`; } },
     { k: 'enter', nm: '입성', key: 'I', ok: a => a.inPl < 0 && a.bat < 0 && a.st !== 'rout', run: a => {
       const ps = G.places.filter(p => p.side === a.side && (p.kind === 'castle' || p.kind === 'fort'));
-      const here = ps.find(p => hyp(p.x - a.x, p.y - a.y) < 3.5); if (here) { SIM.enterPlace(G, a, here); return `${here.nm}에 들어갑니다`; }
+      const here = ps.find(p => hyp(p.x - a.x, p.y - a.y) < 3.5); if (here) { const r = SIM.enterPart(G, a, here); return r.out ? `${here.nm}에 ${fmtMen(menOf(a))}명이 들어갑니다. 성이 차서 나머지 ${fmtMen(menOf(r.out))}명은 ${r.out.ldr}이(가) 이끌고 성 밖에 남습니다` : r.ok ? `${here.nm}에 들어갑니다` : `${here.nm}이(가) 가득 차 더 들 수 없습니다 (한계 ${fmtMen(SIM.roomOf(here))}명)`; }
       const r = SIM.dij(G, SIM.srcOf(G, a), { side: a.side, max: 240 }); let best = null, bd = Infinity; for (const p of ps) if (r.dist[p.v] < bd) { bd = r.dist[p.v]; best = p; }
       if (best && SIM.order(G, a, best.v, { ord: 'enter' })) return `가장 가까운 ${best.nm}(으)로 들어갑니다`; return '들어갈 아군 성이 없습니다'; } },
-    { k: 'leave', nm: '출성', key: 'O', ok: a => a.inPl >= 0 && a.bat < 0, run: a => { SIM.leavePlace(G, a); return '성을 나섭니다'; } },
+    { k: 'leave', nm: '출성', key: 'O', ok: a => a.inPl >= 0 && a.bat < 0, run: a => { const p = G.places[a.inPl]; SIM.leavePlace(G, a); return p.sg ? `성을 나섭니다 — 포위군과 맞붙습니다. 곧바로 먼 곳을 고르면 틈으로 빠져나가 봅니다 (가망 ${Math.round(100 * SIM.slipChance(G, a, p))}%)` : '성을 나섭니다'; } },
+    { k: 'raid', nm: '야습', key: 'N', ok: a => a.inPl >= 0 && a.bat < 0 && !!G.places[a.inPl].sg && menOf(a) >= 300, on: a => !!a.raid, run: (a, on) => { const p = G.places[a.inPl]; if (!on) { a.raid = false; return '야습을 그만둡니다'; } const R = SIM.raidPlan(G, p, [a]); if (!R) return '칠 만한 포위군이 없습니다'; if (a.mor < 25) return '기세가 꺾여 성문을 나설 수 없습니다'; a.raid = true; return `${G.t < (p.raidT || 0) ? '앞선 야습의 뒤라 하루 쉬고, 다음 밤' : '오늘 밤 축시(새벽 2시)'}에 약 ${fmtMen(R.n)}명이 ${R.tgt.ldr}의 진을 칩니다 — 가망 ${Math.round(100 * R.c)}%`; } },
+    { k: 'watch', nm: '야간 경계', key: 'W', ok: a => a.st === 'siege' && a.siege >= 0 && a.bat < 0, on: a => !!a.watch, run: (a, on) => { a.watch = on; return on ? '밤마다 파수를 세워 야습에 대비합니다 (야습 가망 −18% · 피로가 풀리지 않고 성벽 허무는 일이 더딤)' : '야간 경계를 풉니다'; } },
     { k: 'assault', nm: '강습', key: 'A', ok: a => a.siege >= 0 && a.st === 'siege' && a.bat < 0, run: a => SIM.assault(G, a) ? `${G.places[a.siege] ? G.places[a.siege].nm : '성'}의 성벽에 오릅니다` : '' },
     { k: 'tsuke', nm: '付城', key: 'T', ok: a => a.st === 'siege' && a.siege >= 0 && a.bat < 0, on: a => !!a.tsuke, run: (a, on) => { a.tsuke = on; return on ? '성 둘레에 付城과 목책을 쌓아 굶깁니다 — 몰래 드는 병량과 구원군을 막습니다 (날마다 조금씩)' : '付城 쌓기를 그만둡니다'; } },
     { k: 'chou', nm: '조략', key: 'P', ok: a => a.st === 'siege' && a.siege >= 0 && a.bat < 0 && !!G.places[a.siege].sg, run: a => { const p = G.places[a.siege], c = SIM.chouChance(G, a, p), r = SIM.persuadeCastle(G, a, p); return `${r.msg} (가망 ${Math.round(c * 100)}%)`; } },
@@ -847,6 +852,13 @@
 
   /* ---------------- 왼쪽 목록 ---------------- */
   document.querySelectorAll('#pL .tabs button').forEach(b => b.addEventListener('click', () => { UI.tab = b.dataset.tab; document.querySelectorAll('#pL .tabs button').forEach(x => x.classList.toggle('on', x === b)); UI.leftDirty = true; renderLeft(); }));
+  // 에움과 병량길의 형편
+  function ringTxt(p, own) {
+    const s = p.sg, r = Math.round((s.ring || 0) * 100), mine = !G.player || s.side === G.player, why = [];
+    if (s.ring < 0.99) { if (s.wo > 0.02) why.push(`${SIM.waterOf(G, p).nm} 물길이 열려 있음 (둘레의 포구를 빼앗으면 닫힘)`); if (s.rl > 0.02) why.push('바깥의 구원군을 막느라 손이 모자람'); if (s.ring < 0.99 - (s.wo || 0) - (s.rl || 0)) why.push(mine ? `에워싼 병력이 모자람 (빈틈없이 두르려면 약 ${fmtMen(Math.round(s.need / 100) * 100)}명, 付城을 쌓으면 덜 듦)` : '에워싼 병력이 모자람'); }
+    const f = own || !G.player ? (p.food <= 0 ? '성안 병량이 바닥났습니다.' : s.net >= -0.01 ? '틈으로 드는 병량으로 버팁니다.' : `지금대로면 성안 병량은 약 ${Math.max(1, Math.round(p.food / -s.net))}일 갑니다.`) : s.fed ? '성은 틈으로 병량을 넉넉히 받고 있습니다.' : s.ring >= 0.9 ? '병량길이 끊겼습니다.' : '병량이 조금씩 새어 들어갑니다.';
+    return `<b>에움 ${r}%</b>. ${f}${why.length ? ' 틈: ' + esc(why.join(' · ')) + '.' : ''}`;
+  }
   function armyRow(a) {
     const m = menOf(a), sel = inSel(a), S = sideOf(a.side);
     let st = a.inPl >= 0 ? `${G.places[a.inPl].nm} 주둔` : a.bat >= 0 ? (battleOf(a.bat) || {}).nm || '회전 중' : a.st === 'siege' && a.siege >= 0 ? `${G.places[a.siege].nm} 포위` : a.st === 'rout' ? '패주' : a.path ? `행군 → ${where(G.M.vx[a.dest >= 0 ? a.dest : a.v], G.M.vy[a.dest >= 0 ? a.dest : a.v]).replace(' 부근', '')}` : (a.ord === 'entrench' ? '진지 구축 · ' : '대기 · ') + where(a.x, a.y);
@@ -963,7 +975,7 @@
     const I = supOf(a), d1 = n => (n >= 0 ? '+' : '−') + Math.abs(n).toFixed(1);
     let st, rows = '';
     if (I.kind === 'store') st = `<span style="color:var(--ok)">성안 창고</span>`;
-    else if (I.kind === 'sieged') st = `<span style="color:var(--bad)">포위되어 끊김</span>`;
+    else if (I.kind === 'sieged') st = `<span style="color:var(--${I.fed ? 'warn' : 'bad'})">${I.fed ? '포위됨 · 틈으로 들어옴' : (G.places[a.inPl].sg || {}).ring < 0.9 ? '포위됨 · 조금씩 들어옴' : '포위되어 끊김'}</span>`;
     else if (I.kind === 'line') st = I.fed ? `<span style="color:var(--ok)">보급선 안${I.share < 0.999 ? ' (일부만 닿음)' : ''}</span>` : `<span style="color:var(--warn)">보급선 안 · 수송 모자람</span>`;
     else if (I.kind === 'cut') st = `<span style="color:var(--bad)">적에게 끊김</span>`;
     else st = `<span style="color:var(--warn)">보급선 밖 (거점에서 멂)</span>`;
@@ -979,6 +991,7 @@
       rows += `<dt>하루 병량</dt><dd>쓰는 것 −${I.use.toFixed(1)} · 수송 +${(T.got / Math.max(1, men)).toFixed(2)}${I.share < 0.999 ? ` · 현지 조달 +${(I.forage * (1 - I.share)).toFixed(2)}` : ''} = <b style="color:${I.net < 0 ? 'var(--bad)' : 'var(--ok)'}">${d1(I.net)}</b> <small class="sub2">(15일치까지)</small></dd>`;
       if (I.net < 0) rows += `<dt>버팀</dt><dd>${a.food <= 0 ? '<span style="color:var(--bad)">굶주림</span>' : `약 ${Math.floor(I.days)}일 뒤 병량이 바닥남`} <small class="sub2">— 군세를 나누어 다른 거점에 기대게 하거나, 큰 가도·항구 쪽으로 옮기십시오</small></dd>`;
     }
+    if (I.kind === 'sieged') { const p = G.places[a.inPl]; rows += `<dt>병량길</dt><dd>${ringTxt(p, true)}</dd>`; if (cmdOK(a) || !G.player) { const R = SIM.raidPlan(G, p, [a]); if (R) rows += `<dt>야습</dt><dd>${a.raid ? '<b>오늘 밤 나섭니다</b> · ' : ''}약 ${fmtMen(R.n)}명, 가망 ${Math.round(100 * R.c)}% <small class="sub2">(${esc(R.tgt.ldr)}의 진을 노림${p.sg.alert > 0.4 ? ' · 앞선 야습으로 경계가 높음' : ''}${R.tgt.watch ? ' · 파수를 세움' : ''})</small></dd>`; } }
     if (I.kind === 'store') rows += `<dt>하루 병량</dt><dd>쓰는 것 −${I.use.toFixed(1)} · 창고 +5 <small class="sub2">(15일치까지 채움)</small></dd>`;
     if (I.kind === 'cut' || I.kind === 'far') {
       rows += `<dt>하루 병량</dt><dd>쓰는 것 −${I.use.toFixed(1)} · 현지 조달 +${I.forage.toFixed(2)} = <b style="color:${I.net < 0 ? 'var(--bad)' : 'var(--ok)'}">${d1(I.net)}</b></dd>`;
@@ -1104,7 +1117,7 @@
       if (own || !G.player) h += jinBlock(a, cmdOK(a) && a.bat < 0);
       if (own || !G.player) {
         const mc = a.mor >= 60 ? 'var(--ok)' : a.mor >= 35 ? 'var(--warn)' : 'var(--bad)';
-        h += `<div class="blk"><h3>군세</h3>${meter('병력', m, Math.max(m, a.men0), fmtMen(m), '#c9b48a')}${meter('사기', a.mor, 100, Math.round(a.mor), mc)}${meter('피로', a.fat, 100, Math.round(a.fat), a.fat > 60 ? 'var(--bad)' : '#9d8f74')}${meter('병량', a.food, 15, a.food <= 0 ? '없음' : a.food.toFixed(0) + '일', a.food <= 2 ? 'var(--bad)' : '#9fb07a')}`;
+        h += `<div class="blk"><h3>군세</h3>${meter('병력', m, Math.max(m, a.men0), fmtMen(m), '#c9b48a')}${meter('사기', a.mor, 100, Math.round(a.mor), mc)}${meter('피로', a.fat, 100, Math.round(a.fat), a.fat > 60 ? 'var(--bad)' : '#9d8f74')}${a.inPl >= 0 && G.places[a.inPl].sg ? (p => meter('병량', Math.max(0, p.food), p.food0, p.food <= 0 ? '없음' : p.food.toFixed(0) + '일', p.food <= 5 ? 'var(--bad)' : '#9fb07a'))(G.places[a.inPl]) : meter('병량', a.food, 15, a.food <= 0 ? '없음' : a.food.toFixed(0) + '일', a.food <= 2 ? 'var(--bad)' : '#9fb07a')}`;
         h += `<dl class="kv" style="margin-top:8px"><dt>질</dt><dd>${quality(a.q)}</dd>${marchRow(a)}${a.path ? `<dt>목적지</dt><dd>${esc(where(G.M.vx[a.dest], G.M.vy[a.dest]).replace(' 부근', ''))} · ${etaTxt(pathHours(a), a.fm)}</dd>` : ''}</dl>`;
         h += supBlock(a) + entBlock(a);
         if (a.routN || a.strag > 50) h += `<div class="note" style="margin-top:8px;border-color:#7b3a30">${a.routN ? `최근 패주 ${a.routN}번${a.routN >= 2 ? ' — 한 번 더 무너지면 군세가 흩어집니다' : ''}. ` : ''}${a.strag > 50 ? `흩어진 병사 약 ${fmtMen(a.strag)}명이 보급을 받으며 쉬면 조금씩 돌아옵니다.` : ''}</div>`;
@@ -1134,8 +1147,8 @@
     } else if (p) {
       title = p.nm; const own = ownView(p.side), defs = SIM.defenders(G, p), dm = defs.reduce((t, b) => t + menOf(b), 0), vis = own || visibleXY(p.x, p.y);
       h += `<div class="blk"><div class="gh"><div class="mon" style="background:${col(p.side)};color:#fff">${KIND[p.kind][0]}</div><div><b>${esc(p.nm)} <span style="font-weight:600;color:var(--mute)">${esc(p.kj)}</span></b><small>${esc(sideOf(p.side).nm)} · ${KIND[p.kind]}</small></div></div></div>`;
-      h += `<div class="blk"><dl class="kv"><dt>성벽</dt><dd>${p.walls ? `<span class="stars">${stars(p.walls)}</span>` : '없음'}</dd><dt>승점</dt><dd>${p.vp}</dd>${p.kind === 'castle' && own ? `<dt>성안 병량</dt><dd>${Math.max(0, p.food).toFixed(0)} / ${p.food0}일</dd>` : ''}<dt>수비</dt><dd>${dm ? (vis ? (own ? fmtMen(dm) : roughMen(dm)) : '알 수 없음') : '없음'}</dd></dl>`;
-      if (p.sg) h += `<div class="note" style="border-color:#7b3a30">${esc(sideOf(p.sg.side).nm)}에 포위된 지 ${Math.floor((G.t - p.sg.t0) / 24)}일. 성벽 무너짐 ${Math.round(p.sg.breach * 100)}%${p.sg.tsuke ? ` · 付城 ${Math.round(p.sg.tsuke * 100)}%` : ''}${own ? ` · 병량 ${Math.max(0, p.food).toFixed(0)}일` : ''}. 성벽이 다 무너지거나 병량이 떨어지거나 수비의 기세가 꺾이면 성문을 엽니다. 대포 없이는 성벽이 몇 달에 걸쳐 무너지므로, 보통은 付城(T)을 둘러 쌓아 굶기고 조략(P)으로 성주를 달랩니다. 성 쪽은 구원군(後詰)이 포위를 풀어 줄 때까지 버팁니다.</div>`;
+      h += `<div class="blk"><dl class="kv"><dt>성벽</dt><dd>${p.walls ? `<span class="stars">${stars(p.walls)}</span>` : '없음'}</dd><dt>승점</dt><dd>${p.vp}</dd>${p.kind === 'castle' && own ? `<dt>성안 병량</dt><dd>${Math.max(0, p.food).toFixed(0)} / ${p.food0}일</dd>` : ''}<dt>수비</dt><dd>${dm ? (vis ? (own ? fmtMen(dm) : roughMen(dm)) : '알 수 없음') : '없음'}</dd>${p.kind === 'castle' || p.kind === 'fort' ? `<dt>수용 한계</dt><dd>${fmtMen(SIM.roomOf(p))}${own && dm > 0 ? ` <small class="sub2">(${Math.round(100 * dm / SIM.roomOf(p))}% 참${dm > SIM.roomOf(p) * 1.05 ? ' — <span style="color:var(--bad)">너무 많아 병이 돕니다</span>' : ''})</small>` : ''}</dd>` : ''}</dl>`;
+      if (p.sg) h += `<div class="note" style="border-color:#7b3a30">${esc(sideOf(p.sg.side).nm)}에 포위된 지 ${Math.floor((G.t - p.sg.t0) / 24)}일. ${ringTxt(p, own)}<br>성벽 무너짐 ${Math.round(p.sg.breach * 100)}%${p.sg.tsuke ? ` · 付城 ${Math.round(p.sg.tsuke * 100)}%` : ''}${own ? ` · 병량 ${Math.max(0, p.food).toFixed(0)}일` : ''}. 성벽이 다 무너지거나 병량이 떨어지거나 수비의 기세가 꺾이면 성문을 엽니다. 대포 없이는 성벽이 몇 달에 걸쳐 무너지므로, 보통은 付城(T)을 둘러 쌓아 굶기고 조략(P)으로 성주를 달랩니다. 성 쪽은 구원군(後詰)이 포위를 풀어 줄 때까지 버팁니다.</div>`;
       { const g = (own || vis) && SIM.castleGrip(G, p, 3 - p.side); if (g && g.q >= 0.004) h += `<div class="sub" style="margin-top:8px"><b>누르는 둘레 ${g.r.toFixed(1)}km</b> · 이 안을 지나는 ${own ? '적' : '아군'} 수송을 1km마다 ${(g.q * 100).toFixed(1)}%씩 덜어 냅니다. ${own ? '수비대가 많을수록 넓고 셉니다.' : '에워싸거나 곁에 군세를 두면 풀립니다.'}</div>`; }
       h += `<div class="sub" style="margin-top:8px">날씨 ${wxLine(p.x, p.y)}</div>`;
       if (p.note) h += `<div class="sub" style="margin-top:8px">${esc(p.note)}</div>`;
@@ -1261,6 +1274,7 @@
       <tr><td>S</td><td>정지</td><td>E</td><td>진지 구축 (목책 → 토루 → 진성, 방어 +50%까지)</td></tr>
       <tr><td>Z · Backspace</td><td colspan="3">명령 취소 — 시간이 흐르기 전이면 방금 내린 명령을 되돌리고 (성에서 나온 것·들어간 것까지), 흐른 뒤면 지금 하던 행군·공격·포위·진지 구축을 거두고 그 자리에 멈춥니다</td></tr>
       <tr><td>I / O</td><td>입성 · 출성</td><td>A</td><td>강습</td></tr>
+      <tr><td>N</td><td>야습 (포위된 성에서 밤에 나가 침)</td><td>W</td><td>야간 경계 (에워싼 군세가 파수를 세움)</td></tr>
       <tr><td>T</td><td>付城 (포위한 성 둘레에 맞은편 성을 쌓아 굶김)</td><td>P</td><td>조략 (성주에게 사자를 보냄, 이틀에 한 번)</td></tr>
       <tr><td>K</td><td colspan="3">척후 — 기마를 넓게 내보내 시야 +14km (행군 −8%)</td></tr>
       <tr><td>X / J</td><td>편성 (병력·장수 나누기) · 합류</td><td>R</td><td>회전에서 퇴각</td></tr>
@@ -1269,6 +1283,9 @@
       <tr><td>Ctrl+A</td><td>성 밖의 내 군세 모두 고르기</td><td>같은 곳 다시 클릭</td><td>겹친 깃발·성 차례로 고르기</td></tr></table>
       <h2>회전</h2><p class="sub2">맞닥뜨린 첫 시간에는 진을 펼칩니다. 처음 두 시간은 철포와 포의 사격이, 그 뒤로는 창·검·기마의 돌격이 승패를 가릅니다. 사기가 무너진 군세는 패주하고, 상대에 기마가 많을수록 추격으로 크게 잃습니다. 패주한 군세에서는 병사들이 흩어져 달아나며(일부만 며칠에 걸쳐 돌아옵니다), 열이틀 안에 세 번 패주하면 군세가 흩어져 사라집니다. 회전 중에 다른 곳을 고르면 그쪽으로 물러납니다. 싸우다 물러나면 후위가 남아 싸우므로 적의 기마와 우세에 따라 4~7%를 잃고(그 일부는 뒤처졌다 돌아옴), 사흘 안에 거듭 싸우다 물러날수록 커져 세 번째에는 무너집니다. 회전은 시간 제한 없이 한쪽이 물러나기로 하거나, 무너지거나, 항복할 때까지 이어집니다 (밤에는 칼을 거두고 이튿날 다시 붙습니다). 회전이 벌어지면 <b>회전을 피함</b>으로 진을 펼치기 전에 물러날 수 있습니다. 싸우지 않았으므로 잃는 병력은 1% 안팎이고 대부분 뒤처졌다가 돌아옵니다. 거듭 피해도 군세가 무너지지 않으며, 대신 사기와 체력이 조금씩 깎입니다. 다만 12km 안의 적에게 사방을 에워싸였거나(150° 넘게 트인 쪽이 없음) 적을 피해 빠져나갈 길이 없으면 <b>포위됨</b>: 회전을 피하거나 물러날 수 없고, 무너지면 군세 전체가 항복합니다.</p>
       <h2>성과 거점</h2><p class="sub2">지키는 군세가 없는 성·마을은 아군이 곁을 지나가기만 해도 넘어옵니다. 아군이 휩쓴 땅에서 구원이 먼 작은 빈 성·마을은 스스로 귀순하기도 합니다 (도읍과 큰 성은 직접 들어가야 합니다). 수비가 있는 성은 에워싸면 성벽이 조금씩 무너지지만, 대포 없이는 몇 달이 걸립니다. 그래서 보통은 <b>付城</b>(T)을 둘러 쌓아 몰래 드는 병량을 끊고 굶기며 (付城이 높을수록 성 안 병량이 빨리 줄고, 쌓은 군세는 진지에 든 것처럼 구원군을 막습니다), <b>조략</b>(P)으로 성주에게 사자를 보냅니다. 조략의 가망은 내 장수의 지략, 성주의 의리, 성 안 병량, 무너진 성벽, 그 진영의 전의에 달렸고, 큰 군세가 든 성이나 도읍은 쉽게 내놓지 않습니다. 성을 내놓은 수비병은 무기를 들고 아군 성으로 물러갑니다 (일부는 흩어짐). 병량이 바닥나거나 성벽이 다 무너지거나 수비의 기세가 꺾이면 성문을 엽니다. 포위된 쪽은 <b>구원군(後詰)</b>을 보내 포위군을 쳐야 합니다 (AI도 병량이 줄수록 서둘러 구원하러 옵니다).</p>
+      <h2>에움과 병량길</h2><p class="sub2">포위에는 <b>에움</b>(0~100%)이 있습니다. 성이 크고 성안 군사가 많을수록 빈틈없이 두르는 데 많은 병력이 듭니다. 에움이 모자라면 그 틈으로 <b>성에 병량이 계속 들어갑니다</b>. 성 바깥까지 성 쪽의 수송이 닿으면 많이 들어와 포위가 헛일이 되고, 적지 한가운데 떨어진 성은 둘레 마을에서 조금 얻을 뿐입니다. 付城을 쌓으면 적은 병력으로도 틈이 메워집니다. 바다·호수에 닿은 성은 물 쪽이 열려 있어 같은 물길의 가까운 포구(40km 안)를 빼앗아야 닫히고, 구원군이 바깥 18km 안에 오면 등 뒤를 막느라 틈이 납니다. 작은 군세는 밤에 이 틈으로 <b>성에 들거나 빠져나갈</b> 수 있습니다 (병력이 적고 지략이 높을수록 잘 됨. 들키면 회전). 지도에서는 성 둘레 고리가 이어진 만큼이 에움입니다.</p>
+      <h2>야습</h2><p class="sub2">포위된 성의 군세는 <b>야습</b>(N)을 명할 수 있습니다. 새벽 2시에 날랜 군사(군세의 35%, 3천 명까지)가 성문을 나서 포위군에서 가장 허술한 진을 칩니다. 이루어지면 허물던 성벽을 되막고, 付城의 목책을 헐고, 짐바리를 불태우고, 포위군의 사기를 크게 꺾습니다. 막히면 나간 군사의 2~3할을 잃습니다. 가망은 이끄는 장수의 무용·지략·성향, 적장의 지략, 付城과 진지, 날씨(안개·비가 돕습니다), 앞서 친 횟수에 달렸습니다. 거듭 치면 경계가 올라 가망이 줄고, 며칠 지나면 풀립니다. 에워싼 쪽은 <b>야간 경계</b>(W)로 막을 수 있지만 군사가 쉬지 못합니다. 적의 성주도 스스로 헤아려 야습을 나옵니다. 성을 나서 제대로 회전을 벌이려면 출성(O)한 뒤 포위군을 공격합니다.</p>
+      <h2>성에 들 수 있는 병력</h2><p class="sub2">성마다 수용 한계가 있습니다 (성벽 1단 2,200 · 2단 4,500 · 3단 8,000 · 4단 14,000 · 5단 26,000명쯤, 큰 성은 더 많음). 한계를 넘는 군세가 입성하면 <b>들 수 있는 만큼만 들고</b> 나머지는 다른 장수가 이끌고 성 밖에 머뭅니다. 성안에 사람이 많을수록 포위되었을 때 병량이 빨리 줄고, 한계를 넘긴 성에는 병이 돕니다.</p>
       <h2>진지</h2><p class="sub2">멈춰 선 군세는 저절로 <b>목책</b>(柵)까지 두르고, <b>진지 구축</b>(E)을 명하면 <b>토루·해자</b>(壘), 끝내 <b>진성</b>(城)까지 쌓습니다 (낮으로 약 20시간, 축성 특기 1.6배, 밤에는 더딤). 진지는 방어를 최대 +50%, 적 기마 돌격을 최대 −30%, 아군 총·활의 엄호를 최대 +10% 바꾸고, 토루 이상이면 사기 손실이 20% 줄어듭니다. 맞붙어 싸우면 조금씩 허물어집니다. 군세가 떠나도 쌓은 진지는 그 자리에 남아(지도의 흙담 표시) 다시 들어가거나 적이 빼앗아 쓸 수 있고, 비워 두면 보름쯤 뒤 허물어집니다. 회전을 직접 지휘하면 진지는 전장의 목책·토루·해자로 그려지고, 그 안의 부대는 근접·사격 피해를 덜 받으며 기마는 넘어 돌격하지 못합니다.</p>
       <h2>지나친 성</h2><p class="sub2">적이 지키는 성을 그냥 지나칠 수는 있습니다. 다만 수비대가 둘레 4~10km를 눌러 <b>뒤따르는 수송대를 습격</b>하고, 곁을 지나는 군세도 조금씩 잃습니다. 성을 에워싸거나 곁에 군세를 남겨 수비대를 묶어 두면 풀립니다. 적도 같은 셈을 해서, 병량이 버티지 못하면 성부터 치거나 감시할 군세를 떼어 놓습니다. 보급선 보기(U)의 붉은 둘레가 그 범위입니다.</p>
       <h2>보급망</h2><p class="sub2">병사 한 명은 하루 쌀 5합을 먹습니다. 포위되지 않은 아군 거점마다 <b>하루에 내보낼 수 있는 병량</b>이 있습니다 (성 2~6.8만 명분 · 항구 1.5~5.5만 · 마을 0.8~3.2만 · 보루 0.3만, 석고·크기에 따라. 막 빼앗은 곳은 사흘 동안 거두지 못하고, 성 안에 든 군세가 먼저 먹습니다). 병량은 <b>수송대</b>(짐말·수레·배)가 가도를 따라 나르는데, 수송대는 하루 큰 가도 28km · 산길 15km · 고갯길 10km · 뱃길 90km를 가고, 하루 갈 때마다 실은 것의 16%를 스스로 먹고 흘립니다. 그래서 거점에서 수송 4.5일 넘게 걸리는 곳에는 병량이 닿지 않습니다. 길마다 <b>하루 통행량</b>도 있어 (큰 가도 6만 · 가도 산길 4만 · 가도 고개 2.2만 · 샛길 2.4만 · 산길 1.1만 · 고갯길 0.5만 · 나루 3만 · 뱃길 15만 명분), 같은 길과 같은 거점을 쓰는 군세들은 그 몫을 나눕니다. 수송대는 <b>한 길에 다 싣지 않습니다</b>: 길이 붐빌수록 옆길과 물길로 나누어 싣고, 꽉 찬 길은 빼고 다른 길과 다른 거점을 다시 찾아 먹을 몫부터 고르게 나누고, 남으면 비축(15일치까지)을 채웁니다. <b>수운</b>: 요도가와·기소가와·도네가와 같은 강, 비와호, 이세만·세토 안바다 같은 바닷길로도 병량이 갑니다. 배는 짐바리보다 덜 먹고 덜 흘려 멀리 닿습니다. 강배는 내려갈 때 하루 40km, 거슬러 오를 때 14km를 가고, 가운데 나루 하나라도 적에게 넘어가면 그 강이 끊깁니다. 바닷배는 하루 55km를 가고 적 포구 앞은 멀리 돌아가며, 포구마다 하루에 싣고 부릴 수 있는 양이 있습니다 (항구가 가장 많음). 큰물이면 강배가 거의 멎고, 북쪽 바다는 겨울(음력 10~1월)에 몹시 더딥니다. 수운은 병량만 나르고 군세는 타지 못합니다. 적 군세 둘레 3.5km와 적의 성·마을은 수송대가 지나가지 못합니다. 모자라는 몫은 현지 조달로 메우는데 (작은 군세·정무가 높은 장수일수록 잘 거둠, 가을걷이 뒤에 많고 봄에 적음), 병량이 바닥나면 날마다 병사가 흩어지고 사기가 꺾입니다. 장마·눈에는 수송이 느려지고 거점 산출도 줍니다.</p>
@@ -1428,7 +1445,7 @@
     cvT.style.cursor = 'pointer'; let html = '';
     if (h.t === 'army' && h.ids.length > 1) { const L = h.ids.map(id => G.A.get(id)); const own = ownView(L[0].side); html = L.map(a => `<b>${esc(a.nm)}</b> ${own ? fmtMen(menOf(a)) : roughMen(menOf(a))}`).join('<br>') + `<br><span style="color:var(--mute)">${own ? '누르면 모두 고르기' : '누르면 확대'}</span>`; }
     else if (h.t === 'army') { const a = G.A.get(h.id); const own = ownView(a.side); html = `<b>${esc(a.nm)}</b> · ${esc(a.ldr)}<br>${own ? fmtMen(menOf(a)) : roughMen(menOf(a))} · ${ST[a.st] || ''}${own ? ` · 사기 ${Math.round(a.mor)}` : ''}${own && lockedA(a) ? '<br><span style="color:var(--warn)">대기 명령</span>' : ''}`; }
-    else if (h.t === 'place') { const p = G.places[h.id]; html = `<b>${esc(p.nm)}</b> ${esc(p.kj)} · ${esc(sideOf(p.side).nm)}<br>${KIND[p.kind]}${p.walls ? ' · 성벽 ' + p.walls : ''} · 승점 ${p.vp}${p.sg ? '<br><span style="color:var(--bad)">포위됨</span>' : ''}`; }
+    else if (h.t === 'place') { const p = G.places[h.id]; html = `<b>${esc(p.nm)}</b> ${esc(p.kj)} · ${esc(sideOf(p.side).nm)}<br>${KIND[p.kind]}${p.walls ? ' · 성벽 ' + p.walls : ''} · 승점 ${p.vp}${p.sg ? `<br><span style="color:var(--bad)">포위됨 · 에움 ${Math.round((p.sg.ring || 0) * 100)}%</span>` : ''}`; }
     else if (h.t === 'work') { const w = G.works.find(w => w.id === h.id); if (!w) return; const st = SIM.entStage(w.lvl); html = `<b>버려진 ${SIM.ENT[st].kj} ${SIM.ENT[st].nm}</b> · ${esc(sideOf(w.side).nm)}이(가) 쌓음<br>들어가 머무는 군세는 곧바로 진지 ${Math.round(w.lvl * 95)}%로 버팁니다 (적군도 쓸 수 있음).<br>비워 두면 하루에 조금씩 허물어집니다.`; }
     else { const B = battleOf(h.id); html = `<b>${esc(B.nm)}</b> · ${B.hrs}시간째<br>${[1, 2].map(s => `${esc(sideOf(s).nm)} ${G.player && s !== G.player ? roughMen(SIM.inBattle(G, B, s).reduce((t, a) => t + menOf(a), 0)) : fmtMen(SIM.inBattle(G, B, s).reduce((t, a) => t + menOf(a), 0))}`).join(' · ')}`; }
     tip.innerHTML = html; tip.hidden = false; tip.style.left = Math.min(V.w - 290, sx + 14) + 'px'; tip.style.top = (sy + 14) + 'px';

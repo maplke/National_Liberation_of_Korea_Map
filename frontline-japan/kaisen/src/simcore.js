@@ -110,6 +110,7 @@ const SIMU = (() => {
       if (tick && G.t % 240 === 0) tick(G.t / 24 / sc.days);
     }
     if (job.keep) snap();
+    R.raids = G.raids || [];
     const w = G.over ? G.over.side || 0 : 0;
     R.days = Math.round(G.t / 24 * 10) / 10; R.w = w; R.kind = G.over ? G.over.kind || '' : ''; R.why = G.over ? G.over.why : '';
     R.men0 = men0.map(Math.round); R.end = [1, 2].map(s => Math.round(SIM.sideMen(G, s))); R.lost = [1, 2].map(s => Math.round(G.sides[s].lost)); R.will = [1, 2].map(s => Math.round(G.sides[s].will)); R.lossD = [1, 2].map(s => rd(G.sides[s].lossD));
@@ -147,6 +148,7 @@ const SIMU = (() => {
       for (const f of big) add(f.t, f.vp >= 5 ? 3 : 2, /귀순|성문을 열|응해/.test(f.why) ? `${f.nm} 성주가 성문을 열었다. 성은 ${nm(f.to)}의 것이 되었다.` : /강습/.test(f.why) ? `${jo(f.nm, '이', '가')} 강습으로 떨어졌다. ${jo(nm(f.to), '이', '가')} 성에 들었다.` : /빈 성/.test(f.why) ? `${jo(nm(f.to), '이', '가')} 비어 있던 ${f.nm}에 들었다.` : `${jo(f.nm, '이', '가')} ${nm(f.to)}의 손에 들어갔다.`, f.to, 'fall');
       if (sm.length) add(sm[0].t, 1, `${jo(nm(sm[0].to), '이', '가')} ${jo([...new Set(sm.map(f => f.nm))].join(', '), '을', '를')} 차지했다.`, sm[0].to, 'fall'); }
     const sgS = new Set(); for (const s of R.sieges) if (!sgS.has(s.nm)) { sgS.add(s.nm); add(s.t, s.vp >= 5 ? 2 : 1, `${jo(s.nm, '이', '가')} 에워싸였다.`, 3 - s.side, 'siege'); }
+    for (const r of R.raids || []) add(r.t, r.ok === 2 ? 2 : 1, `밤에 ${r.ldr}의 군사 ${r10(r.n)}명이 ${jo(r.nm, '을', '를')} 나서 ${r.foe}의 진을 쳤다. ` + (r.ok === 2 ? `포위군 ${r10(r.hit)}명이 쓰러지고 짐바리가 흩어졌다.` : r.ok ? '포위군이 깨어 있어 곧 물러났다.' : `포위군에게 막혀 ${r10(r.own)}명을 잃었다.`), r.side, 'siege');
     for (const d of R.loss) add(d.t, d.men0 >= 4000 ? 3 : 1, `${d.ldr}의 ${jo(d.nm, '이', '가')} 사라졌다. 처음 병력은 ${r10(d.men0)}이었다.`, d.side, 'loss');
     for (const x of R.wx) if (/큰비|눈이/.test(x.msg)) add(x.t, 0, /눈/.test(x.msg) ? '눈이 내렸다. 높은 고개가 막혔다.' : '큰비가 이어졌다. 강물이 불어 나루가 막혔다.', 0, 'wx');
     E.sort((a, b) => a.t - b.t);

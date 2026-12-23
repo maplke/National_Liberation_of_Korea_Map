@@ -12,7 +12,7 @@
 
   SCEN.push({
     id: 'se77', map: 'kyushu', era: 'mei', name: '1877 세이난 전쟁', op: '구마모토성 포위에서 시로야마까지',
-    year: 1877, start: [1877, 2, 15, 6], days: 230, minDay: 25, cmb: 1, sgK: 1, grit: { 2: 0.55 },
+    year: 1877, start: [1877, 2, 15, 6], days: 230, minDay: 25, cmb: 1, sgK: 0.7, grit: { 2: 0.55 },
     sides: { 1: { nm: '정부군', kj: '官軍', c: '#2c4d78', ink: '#eef2f8' }, 2: { nm: '사쓰마군', kj: '薩軍', c: '#8b2e2a', ink: '#fbf1e6' } },
     dateNote: '양력. 메이지 10년',
     nengo: [[1877, 1, 1, '메이지 10년']],

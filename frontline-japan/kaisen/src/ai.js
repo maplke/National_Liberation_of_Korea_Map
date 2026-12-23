@@ -5,7 +5,8 @@
    시나리오는 ai[side](G) 로 목표와 군세별 지시(post)를 준다
    ============================================================ */
 const AI = (() => {
-  const { hyp, clamp, menOf, dij, strength, order, assault, defenders, withdraw, inBattle, enterPlace, retreatTo, attackArmy } = SIM;
+  const { hyp, clamp, menOf, dij, strength, order, assault, defenders, withdraw, inBattle, retreatTo, attackArmy } = SIM;
+  const enterPlace = SIM.enterFit; // 성이 차면 적이 가까울 때만 나누어 들고, 아니면 성 밖에 머문다
   const PERIOD = 3;
   /* ---------- 판단하는 장수 ----------
      적의 세는 지금 판단하는 장수(EYE)의 눈으로 본다. 온 편의 일은 총대장이, 제 군세의 일은 그 군세의 장수가 정한다 */
@@ -44,7 +45,7 @@ const AI = (() => {
     const w = clamp(p.walls || 0, 0, 5), i = Math.floor(w), k = ASK[i] + ((ASK[i + 1] || ASK[i]) - ASK[i]) * (w - i);
     const rate = 0.025 * clamp(men / (dm + 300), 0.3, 5) / (1 + w * 0.8) * (G.sc.sgK || 1);
     const brk = clamp((1 - str / (ds * k)) / 0.5, 0, 1), d1 = Math.max(0, brk - br) / Math.max(1e-4, rate);
-    const eat = clamp(men / (dm * 2.5 + 1500) + 0.4, 0.2, 1) * dm / Math.max(1500, p.cap || 3000), d2 = Math.max(0, p.food) / Math.max(1e-4, eat);
+    const ring = clamp(men / SIM.siegeNeed(p, dm) + 0.5 /* 付城이 다 서면 */ - ((p.sg && (p.sg.wo || 0) + (p.sg.rl || 0)) || 0), 0.1, 1), line = p.sg ? p.sg.line || 0 : 0.6, eat = Math.max(0.02, 1 - (1 - ring) * (line > 0 ? 2.2 * line : 0.45)) * dm / Math.max(1500, p.cap || 3000), d2 = Math.max(0, p.food) / Math.max(1e-4, eat);
     return 2 + Math.min(d1, d2);
   }
   // 이 군세를 따라다니는 군세들 (각본의 follow): 셈할 때 한 몸으로 본다
@@ -64,7 +65,7 @@ const AI = (() => {
     if (T && T.home != null) { const p = G.places[T.home]; if (p && p.side === a.side) { a.path = null; if (hyp(p.x - a.x, p.y - a.y) < 3) enterPlace(G, a, p); else order(G, a, p.v, { force: true, ord: 'enter' }); if (p.sg || p) p.sortT = G.t + 72; } }
     a.wdGo = a.st === 'march' ? G.t + 30 : 0; } // 물러나는 걸음은 하루 남짓 그대로 간다 (한 시간 만에 멈춰 도로 붙잡히지 않게)
   // 바로 곁의 아군 성 (포위되어 있어도 성문은 열어 준다)
-  function shelter(G, a) { return G.places.find(p => p.side === a.side && p.kind === 'castle' && hyp(p.x - a.x, p.y - a.y) < 3) || null; }
+  function shelter(G, a) { return G.places.find(p => p.side === a.side && p.kind === 'castle' && hyp(p.x - a.x, p.y - a.y) < 3 && SIM.roomLeft(G, p, a) >= menOf(a) * 0.5) || null; }
   function battles(G, side) {
     const h = SIM.hourOf(G), M = mine(G, side);
     for (const B of G.battles) {
@@ -167,7 +168,8 @@ const AI = (() => {
         if (!ripe && (eta > Math.min(left, 60) || (fd < 1 + 4 * m.adm && eta > fd + 6))) { (p.noSg = p.noSg || {})[side] = G.t + 24 * 15; a.tsuke = false; a.goal = null; free.push(a); continue; }
 
         // 오래 걸릴 포위는 付城을 쌓아 굶기고, 이틀마다 사자를 보낸다 (조략)
-        if (!a.tsuke && p.walls >= 2 && !ripe) a.tsuke = true;
+        if (!a.tsuke && !ripe && (p.walls >= 2 || (p.sg && p.sg.ring < 0.85))) a.tsuke = true;
+        a.watch = !!(p.sg && p.sg.alert > 0.4 && m.per !== 'rash'); // 한 번 야습을 당하면 며칠은 밤에 파수를 세운다
         if (p.sg && G.t >= (p.chouT || 0) && SIM.chouChance(G, a, p) > 0.12) { SIM.persuadeCastle(G, a, p); if (p.side === side) continue; }
         if (ripe && relief < ps2 * 0.45 && bes.every(b => b.mor >= 50 && b.fat < 60) && SIM.daylight(SIM.hourOf(G) + 2)) { if (G.rng() < 0.6) assault(G, a); }
         continue;
@@ -272,7 +274,7 @@ const AI = (() => {
   }
   function flee(G, a) {
     // 가까운 성으로 가되, 큰 군세가 작은 성에 갇혀 굶지 않게 그릇을 본다
-    const m = menOf(a), dd = p => hyp(p.x - a.x, p.y - a.y) + Math.max(0, m / Math.max(1500, p.cap || 3000) - 1.5) * 12;
+    const m = menOf(a), dd = p => hyp(p.x - a.x, p.y - a.y) + Math.max(0, m / Math.max(1500, p.cap || 3000) - 1.5) * 12 + (SIM.roomLeft(G, p, a) < m * 0.6 ? 25 : 0);
     const p = G.places.filter(p => p.side === a.side && p.kind === 'castle' && !p.sg).sort((p, q) => dd(p) - dd(q))[0];
     if (!p) return; a.aiHold = false; a.fleeT = G.t + 36; a.goal = null; a.rel = null;
     if (hyp(p.x - a.x, p.y - a.y) < 2.5) enterPlace(G, a, p); else if (a.dest !== p.v) safeGo(G, a, p.v, { ord: 'enter' }, 5);
@@ -368,7 +370,7 @@ const AI = (() => {
     for (const a of mine(G, side)) { const h = tacReach(G, a, post); if (h > 0) C.push({ a, h, s: strength(G, a), used: false }); }
     // 쉬움: 사람을 상대하는 AI는 전술을 쓰지 않는다
     if (G.dif && !G.dif.tac && G.player && G.player !== side) return;
-    sorties(G, side);
+    sorties(G, side); nightRaids(G, side);
     if (!C.length) return;
     reinforce(G, side, C);
     pursue(G, side, C);
@@ -455,7 +457,7 @@ const AI = (() => {
         const w = bes.slice().sort((x, y) => strength(G, x) - strength(G, y))[0];
         let all = enemyNear(G, side, p.x, p.y, 12); for (const b of bes) if (hyp(b.x - p.x, b.y - p.y) >= 12) all += strength(G, b);
         // 병량이 떨어져 가면 앉아서 굶기보다 뚫고 나간다
-        const eat = defs.reduce((t, a) => t + menOf(a), 0) / Math.max(1500, p.cap || 3000), hung = p.food / Math.max(0.05, eat) < 5 && defs.some(a => !a.gar);
+        const eat = -(p.sg.net || 0), hung = p.food / Math.max(0.05, eat) < 5 && defs.some(a => !a.gar);
         if (sd > Math.max(foeAround(G, side, w) * defK(G, w), all) * (hung ? 0.55 : 1.7) * m.K) { go = true; T = w; }
       }
       EYE = supreme(G, side);
@@ -466,10 +468,24 @@ const AI = (() => {
       for (const a of out) { SIM.leavePlace(G, a); if (attackArmy(G, a, T)) a.tac = { k: 'sortie', id: T.id, home: p.id, until: G.t + 10 }; else enterPlace(G, a, p); }
     }
   }
+  /* 야습: 포위된 성의 장수가 저녁마다 셈한다. 용맹·저돌한 장수는 작은 틈에도 나가고, 신중한 장수는 좀처럼 나가지 않는다.
+     성벽이 허물어지거나 병량이 줄면 무릅쓴다. 같은 성에서 거듭 치면 포위군의 경계가 올라 가망이 준다 */
+  function nightRaids(G, side) {
+    const h = SIM.hourOf(G); if (h < 17 || h > 23) return; const day = SIM.dayOf(G), M = mine(G, side);
+    for (const p of G.places) {
+      if (p.side !== side || !p.sg || p._rq === day || G.t < (p.raidT || 0) || G.t - p.sg.t0 < 24) continue; p._rq = day;
+      const L = defenders(G, p).filter(a => M.includes(a) && !a.passive && !a.waver && a.bat < 0 && a.mor >= 45 && a.fat < 60 && menOf(a) >= 400); if (!L.length) continue;
+      const w = L.map(a => ({ a, m: mind(a), r: SIM.raidPlan(G, p, [a]) })).filter(x => x.r).sort((x, y) => y.r.c - x.r.c)[0]; if (!w) continue;
+      const press = (p.sg.breach > 0.35 ? 0.05 : 0) + (p.food < p.food0 * 0.5 && !p.sg.fed ? 0.05 : 0) + (p.sg.tsuke > 0.4 ? 0.03 : 0);
+      const thr = 0.47 - ({ rash: 0.11, bold: 0.07, cautious: -0.09 }[w.m.per] || 0) - press;
+      if (w.r.c > thr && G.rng() < 0.45) w.a.raid = true;
+    }
+  }
   function rest(G, a) {
     a.resting = true; a.aiHold = false;
     if (a.inPl >= 0) return;
-    const p = G.places.filter(p => p.side === a.side && p.kind === 'castle' && !p.sg).sort((p, q) => hyp(p.x - a.x, p.y - a.y) - hyp(q.x - a.x, q.y - a.y))[0];
+    const dd = p => hyp(p.x - a.x, p.y - a.y) + (hyp(p.x - a.x, p.y - a.y) > 3 && !SIM.fits(G, a, p) ? 25 : 0); // 자리가 있는 성을 먼저 찾는다
+    const p = G.places.filter(p => p.side === a.side && p.kind === 'castle' && !p.sg).sort((p, q) => dd(p) - dd(q))[0];
     if (p && hyp(p.x - a.x, p.y - a.y) < 3) { enterPlace(G, a, p); return; }
     if (p && hyp(p.x - a.x, p.y - a.y) < 120) order(G, a, p.v, { ord: 'enter' });
   }
