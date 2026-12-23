@@ -23,6 +23,7 @@ from shapely import affinity
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jpdata as D
+import roadnet as RN
 
 DL, OUT = sys.argv[1], sys.argv[2]
 LON0 = 135.7681          # 교토 (中度)
@@ -263,61 +264,6 @@ def field_rings(F, res, tol, min_area):
     return out
 
 
-def road_graph(roads, eg, res, step, merge_r, end_r, links):
-    """가도망: 길을 step km마다 꼭짓점으로 나누고, 다른 길의 꼭짓점과 merge_r 안이면 합친다 (갈림길).
-    길 끝은 end_r 안의 아무 꼭짓점에나 붙인다. links: 나루·해협처럼 따로 잇는 [(x1,y1,x2,y2,cls)].
-    결과: v = [x*10, y*10, 고도m, ...], e = [a, b, 등급, ...] (등급 1 샛길, 2 큰 가도, 3 뱃길)"""
-    V, E, grid = [], {}, {}
-    G = 2.0
-    def key(x, y): return int(x // G), int(y // G)
-    def near(x, y, r, line_id=None):
-        kx, ky = key(x, y); best, bd = None, r
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                for i in grid.get((kx + dx, ky + dy), ()):
-                    if line_id is not None and V[i][3] == line_id: continue
-                    d = math.hypot(V[i][0] - x, V[i][1] - y)
-                    if d < bd: best, bd = i, d
-        return best
-    def add(x, y, lid):
-        r_, c_ = min(eg.shape[0] - 1, max(0, int(y / res))), min(eg.shape[1] - 1, max(0, int(x / res)))
-        V.append([x, y, float(eg[r_, c_]), lid]); grid.setdefault(key(x, y), []).append(len(V) - 1); return len(V) - 1
-    def edge(a, b, c):
-        if a == b: return
-        k = (min(a, b), max(a, b)); E[k] = max(E.get(k, 0), c)
-    order = sorted(range(len(roads)), key=lambda i: {2: 0, 1: 1, 3: 2}[roads[i][0]])
-    for lid in order:
-        c, pts = roads[lid]
-        if len(pts) < 2: continue
-        ls = LineString(pts); L = ls.length; n = max(1, int(round(L / step)))
-        seq = []
-        for j in range(n + 1):
-            p = ls.interpolate(j / n, normalized=True); x, y = p.x, p.y
-            end = j == 0 or j == n
-            i = near(x, y, end_r if end else merge_r, lid)
-            if i is None: i = add(x, y, lid)
-            if not seq or seq[-1] != i: seq.append(i)
-        for a, b in zip(seq[:-1], seq[1:]): edge(a, b, c)
-    for x1, y1, x2, y2, c in links:
-        # 해협 끝은 6 km 안의 가장 가까운 꼭짓점 (격자 칸보다 넓게 찾는다)
-        def far(x, y, r=6.0):
-            d = [(math.hypot(V[i][0] - x, V[i][1] - y), i) for i in range(len(V))]
-            d = min(d) if d else (1e9, None)
-            return d[1] if d[0] <= r else None
-        a = far(x1, y1); b = far(x2, y2)
-        if a is not None and b is not None: edge(a, b, c)
-    # 연결 요소
-    par = list(range(len(V)))
-    def f(i):
-        while par[i] != i: par[i] = par[par[i]]; i = par[i]
-        return i
-    for a, b in E: par[f(a)] = f(b)
-    from collections import Counter
-    comp = Counter(f(i) for i in range(len(V)))
-    v = [int(round(t)) for x, y, el, _ in V for t in (x * 10, y * 10, el)]
-    e = [t for (a, b), c in E.items() for t in (a, b, c)]
-    return {'v': v, 'e': e}, len(V), len(E), sorted(comp.values(), reverse=True)[:6]
-
 class Router:
     """고개와 골짜기를 따라 길을 낸다: 경사가 급할수록, 높을수록 비싸고 물은 아주 비싸다(해협만 건넌다)"""
     def __init__(self, el, m, lk, res, slope_k):
@@ -539,12 +485,11 @@ def build(cfg):
     print('  등고선', len(cont), '고리', nv, '점', flush=True)
     rt_road, rt_rail = Router(eg, em, elk, cfg['cres'], 70), Router(eg, em, elk, cfg['cres'], 28)
     codh = codh_roads(pr, cfg)
-    hand = trim_hand([(c, proj_pts(p)) for c, p in cfg['roads']], codh, cfg.get('codh_r', 3.5))
-    roads = codh + [(c, rt_road.line(p, cfg['cres'] * 0.6)) for c, p in hand]
-    # 지방 가도·脇往還 (경유지 지명 → 좌표): 이미 그은 길과 겹치는 부분은 버린다
-    side = trim_hand([(c, proj_pts(p)) for c, p in cfg.get('roads2', [])], roads, cfg.get('codh_r', 3.5)) if cfg.get('roads2') else []
-    roads += [(c, rt_road.line(p, cfg['cres'] * 0.6)) for c, p in side]
-    print('  가도: CODH', sum(1 for c, _ in codh if c != 3), '나루', sum(1 for c, _ in codh if c == 3), '보조', len(hand), '지방', len(side), flush=True)
+    ways = [(c, proj_pts(p), cfg.get('codh_r', 3.5)) for c, p in cfg['roads']] + [(c, proj_pts(p), cfg.get('codh_r', 3.5) * 0.75) for c, p in cfg.get('roads2', [])]
+    cpos = [tuple(float(v) for v in pr.P(c[2], c[3])) for c in cfg['cities']]
+    if os.environ.get('DUMP'): import pickle; pickle.dump((codh, ways, rt_road, cfg['cres'], cpos, cfg.get('cmove', 2.5)), open(os.environ['DUMP'] + mid + '.pkl', 'wb'))
+    roads, cpos = RN.weave(codh, ways, rt_road, cfg['cres'], chaikin, trim_hand, cpos, cfg.get('cmove', 2.5))
+    print('  가도: CODH', sum(1 for c, _ in codh if c != 3), '나루', sum(1 for c, _ in codh if c == 3), '경유지 길', len(ways), flush=True)
     for c, p in roads:
         if c != 3: stamp_line(p, F_ROAD)
     rails = [rt_rail.line(proj_pts(p), cfg['cres'] * 0.6) for p in cfg.get('rails', [])]
@@ -560,11 +505,11 @@ def build(cfg):
                     grid[rr, cc] |= F_FORT
 
     # 도시
+    road_u = unary_union([LineString(p) for c, p in roads if c != 3])
     cities, kanji, castle, stars = [], {}, [], []
-    for ko, kj, lo, la, size, port, fl_ in cfg['cities']:
-        x, y = (float(v) for v in pr.P(lo, la))
+    for (ko, kj, lo, la, size, port, fl_), (x, y) in zip(cfg['cities'], cpos):
         r, c = cell_of(x, y)
-        if grid[r, c] & F_WATER or reg[r, c]:
+        if (grid[r, c] & F_WATER or reg[r, c]) and road_u.distance(Point(x, y)) > 0.1:   # 길 위에 놓은 마을은 그대로 둔다
             best = None
             for dy in range(-2, 3):
                 for dx in range(-2, 3):
@@ -577,13 +522,14 @@ def build(cfg):
                 r, c = cell_of(x, y)
                 if grid[r, c] & F_WATER: x, y = (cc + 0.5) * cs, (rr + 0.5) * cs; r, c = rr, cc
         if size >= 3 and not grid[r, c] & F_WATER: grid[r, c] = (grid[r, c] & 0xF8) | T_URBAN
-        cities.append([ko, round(x, 1), round(y, 1), size, port]); kanji[ko] = kj
+        cities.append([ko, round(x, 2), round(y, 2), size, port]); kanji[ko] = kj
         if 'c' in fl_: castle.append(ko)
         if 's' in fl_: stars.append([round(x, 1), round(y, 1)])
 
     # 가도망 (회전 엔진용)
     links = [tuple(float(v) for v in pr.P(lo1, la1)) + tuple(float(v) for v in pr.P(lo2, la2)) + (c,) for lo1, la1, lo2, la2, c in cfg.get('links', [])]
-    graph, nv_, ne_, comps = road_graph([(c, p) for c, p in roads], eg, cfg['cres'], cfg.get('gstep', 2.0), cfg.get('gmerge', 0.9), cfg.get('gend', 2.5), links)
+    height = lambda x, y: float(eg[min(eg.shape[0] - 1, max(0, int(y / cfg['cres']))), min(eg.shape[1] - 1, max(0, int(x / cfg['cres'])))])
+    graph, nv_, ne_, comps = RN.to_graph(roads, height, cfg.get('gstep', 2.0), links)
     print('  가도망 꼭짓점', nv_, '변', ne_, '연결 요소', comps, flush=True)
     # 도로 없는 높은 땅은 막는다 (자연스러운 경계: 매끈한 고도장의 등치선, 판정: 칸의 절반 이상이 막힌 곳)
     def frac_cells(mask, landf, res):
@@ -759,7 +705,7 @@ CFGS = [
          cres=0.45, levels=[60, 200, 400, 650, 950, 1300, 1650],
          rres=0.5, A1=120, A2=420, tol=0.15, minIsland=1.5,
          roads=D.ROADS_KY, cities=D.CITIES_KY, provinces=D.PROVINCES_KY, seas=D.SEAS_KY, compass=D.COMPASS_KY,
-         title={'t': '大日本沿海輿地全圖', 's': '九州 · 伊能忠敬 測', 'at': [131.85, 31.25]}, codh_major=CODH_MAJOR_KY, codh_r=2.5, block=(BLOCK_KY, 2.5), gstep=1.2, gmerge=0.6, gend=1.6, forts=[(130.706, 32.806, 4.5)]),
+         title={'t': '大日本沿海輿地全圖', 's': '九州 · 伊能忠敬 測', 'at': [131.85, 31.25]}, codh_major=CODH_MAJOR_KY, codh_r=2.5, block=(BLOCK_KY, 2.5), gstep=1.2, cmove=1.2, forts=[(130.706, 32.806, 4.5)]),
 ]
 
 if __name__ == '__main__':
