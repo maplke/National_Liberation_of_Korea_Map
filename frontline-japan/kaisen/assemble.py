@@ -28,7 +28,8 @@ data = {k: v for k, v in data.items() if k in ('japan', 'kyushu')}
 mapdata = 'const MAPDATA = ' + json.dumps(data, ensure_ascii=False, separators=(',', ':')) + ';'
 
 ino = (SRC / 'base.js').read_text(encoding='utf-8')
-ui = (SRC / 'ui.js').read_text(encoding='utf-8').replace('/*INO*/', ino)
+ui = (SRC / 'ui.js').read_text(encoding='utf-8').replace('/*INO*/', ino).replace('/*REALM*/', (SRC / 'realm.js').read_text(encoding='utf-8'))
+
 SENGOKU = ('scen_okehazama.js', 'scen_kawanakajima.js', 'scen_mikatagahara.js', 'scen_nagashino.js', 'scen_honnoji.js', 'scen_shizugatake.js', 'scen_nagakute.js', 'scen_odawara.js', 'scen_sekigahara.js', 'scen_osaka.js')
 MODERN = ('scen_boshin.js', 'scen_seinan.js')
 SCENS = {'ryoto': ('scen_ryoto.js',), 'sengoku': SENGOKU, 'sim': ('scen_ryoto.js',) + SENGOKU + MODERN, '': MODERN}[WORLD]
@@ -48,13 +49,23 @@ def field_pack():
     return '\n'.join(l for l in L if not l.startswith('{"id"') or set(re.search(r'"w":"(\w+)"', l).group(1)) & set(want))
 
 
+def kuni_pack():
+    """국 경계·석고와 세력. 세력은 그 묶음의 시나리오 것만 넣는다 (열도전에는 실존 가문이 들어가지 않는다)"""
+    ids = set(re.findall(r"^\s+id: '(\w+)'", scen, re.M))
+    L = (SRC / 'powers.js').read_text(encoding='utf-8').split('\n')
+    drop = lambda l: (m := re.match(r"    (\w+): \[", l)) and m.group(1) not in ids and (re.fullmatch(r'[a-z]{2}\d\d', m.group(1)) or WORLD != 'sengoku')
+    out = '\n'.join(l for l in L if not drop(l))
+    assert all(re.search(rf'^    {i}: \[', out, re.M) for i in ids if re.fullmatch(r'[a-z]{2}\d\d', i)), ids
+    return (SRC / 'kuni.js').read_text(encoding='utf-8') + '\n' + out + '\n'
+
+
 fields = field_pack()
 # 사적 포진: 실존 인물의 자리이므로 열도전 묶음에는 넣지 않는다 (지형에서 고른 자리만 쓴다)
 posts = 'const POSTS = {};' if WORLD == 'ryoto' else (SRC / 'posts.js').read_text(encoding='utf-8')
 parts = {
     '/*MAPDATA*/': mapdata,
     '/*ENGINE*/': fields + '\n' + posts + '\n' + (SRC / 'water.js').read_text(encoding='utf-8') + '\n' + (SRC / 'gens.js').read_text(encoding='utf-8') + '\n' + ((SRC / 'xroads.js').read_text(encoding='utf-8') + '\n' if WORLD in ('sengoku', 'sim') else '') + (SRC / 'engine.js').read_text(encoding='utf-8'),
-    '/*AI*/': (SRC / 'ai.js').read_text(encoding='utf-8'),
+    '/*AI*/': ('' if WORLD == 'sim' else kuni_pack()) + (SRC / 'ai.js').read_text(encoding='utf-8'),
     '/*TAC*/': fl_bundle() + '\n' + (SRC / 'fbui.js').read_text(encoding='utf-8'),
     '/*SCEN*/': scen,
     '/*UI*/': ui,

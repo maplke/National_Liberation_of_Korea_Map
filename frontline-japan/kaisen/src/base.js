@@ -171,7 +171,7 @@
   // 바탕의 글씨와 표: 화면 쪽에서 얹는다 (웹 글꼴이 워커에는 없다)
   function baseLabels(c) {
     const M = G.M, R = M.raw, pj = R.proj, LL = (lon, lat) => toS((lon - pj.lon0) * pj.kx * Math.cos(lat * Math.PI / 180) - pj.x0, (pj.lat1 - lat) * R.ky), rel = V.s / V.minS;
-    c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0); drawRoadKinds(c, rel); drawCities(c, rel);
+    c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0); rkInk(c); drawRoadKinds(c, rel); drawCities(c, rel);
     // 9c) 이름난 산: 꼭대기 ▲와 한자 이름
     if (R.peaks && V.s > (M.cs > 5 ? 0.55 : 0.9)) {
       const fs = clamp(10.5 * Math.sqrt(V.s), 10, 15); c.font = `600 ${fs}px ${MINCHO}`; c.textAlign = 'left'; c.textBaseline = 'middle';
@@ -192,7 +192,8 @@
       }
     }
     // 11) 옛 지방 이름 (세로쓰기)
-    if (V.s > 0.35) {
+    if (RK.on && RK.d) rkNames(c);
+    else if (V.s > 0.35) {
       const fs = clamp(15 * Math.sqrt(V.s) * (M.cs > 5 ? 1 : 0.8), 12, 30); c.font = `700 ${fs}px ${MINCHO}`; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillStyle = 'rgba(140,62,40,.42)';
       for (const [nm, x, y] of R.provinces) { const [sx, sy] = toS(x, y); if (sx < -40 || sy < -80 || sx > V.w + 40 || sy > V.h + 80) continue; vText(c, nm, sx, sy, fs, 1.12); }

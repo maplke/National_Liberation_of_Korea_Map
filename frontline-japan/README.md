@@ -69,6 +69,12 @@ node build/headless.js index.html se77 777   # 한 시나리오, 시드 지정
 - 직접 플레이용: `kaisen/index.html` (보신·세이난 전쟁), `kaisen/sengoku.html` (`assemble.py … sengoku`, 1560~1615년 시나리오 10편), `kaisen/ryoto.html` (`assemble.py … ryoto`)
 - 시뮬레이션용: `kaisen/simulator.html` (`assemble.py … sim`). `src/simcore.js` 가 AI 대 AI 전쟁·회전을 돌려 통계와 전기를 만들고, `src/sim.js`·`src/sim_shell.html` 이 화면을 맡는다
 
+### 국과 석고
+- `src/kuni.js`: 71국(무쓰는 넷으로 나눔)의 경계와 1598·1834년 석고. `build/build_kuni.py <자료 폴더> <land.json> <출력>` 이 만든다 (자료와 형식은 그 파일 머리말). 경계는 みるラボ 令制国ポリゴン과 CODH 「幕末期近世村領域データセット」(本田謙一), CC BY-SA 4.0.
+- `src/powers.js`: 시나리오마다 세력과 국별 몫(백분율), 알려진 표고. 국 하나에서 몫의 합은 100을 넘지 않게 적는다. 새 시나리오를 더하면 여기에도 같은 id 로 한 줄을 넣는다 (`assemble.py` 가 빠진 것을 알려 준다).
+- `src/realm.js`: 지도 겹침(G 키), 「국력」 탭, 국·세력 카드. 보여 주기만 하고 엔진은 읽지 않는다. 거점이 넘어가면 승점 비율만큼 석고가 옮겨 간다.
+- 1834년 값은 전국 합계와 2천 석쯤 어긋나는 어림이다. 무쓰 넷의 나눔과 국마다의 몫도 어림이다. 열도전은 설정집의 값만 쓰고 없는 국은 「설정에 없음」으로 둔다.
+
 ### 센고쿠 시나리오
 
 - `src/scen_*.js` 한 파일이 시나리오 하나다. `xr: true` 면 싸움터 둘레의 샛길(`src/xroads.js`)을 지도에 더한다. 샛길은 `build/build_xroads.py <SRTM 폴더> <중간 파일> kaisen/src/xroads.js` 로 다시 만든다 (표고에서 가장 덜 힘든 길)

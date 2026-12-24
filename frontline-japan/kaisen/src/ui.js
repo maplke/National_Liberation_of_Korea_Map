@@ -19,6 +19,7 @@
   function linePath(ctx, r) { ctx.moveTo(r[0] * V.s + V.ox, r[1] * V.s + V.oy); for (let k = 2; k < r.length; k += 2) ctx.lineTo(r[k] * V.s + V.ox, r[k + 1] * V.s + V.oy); }
 
 /*INO*/
+/*REALM*/
 
   /* ---------------- 지형 텍스처 ---------------- */
   const PAL = { sea: '#e7dcc0', open: '#e8dab0', forest: '#d2d39f', marsh: '#cdd5b3', hills: '#dccf9e', mount: '#cdc595', urban: '#dfc59c', desert: '#e8dab0', impass: '#c2b68a' };
@@ -149,6 +150,7 @@
     const rel = REL(), now = performance.now();
     drawWeather(c, now);
     drawGrat(c);
+    rkTop(c);
     drawSupply(c, rel);
     drawWorks(c, rel);
     // 행군로
@@ -822,7 +824,7 @@
       // 손대지 않을 때는 위층을 초당 30장쯤만 그린다
       const mv = V.s + V.ox * 7 + V.oy * 13 !== UI.vk; UI.vk = V.s + V.ox * 7 + V.oy * 13; if (mv || UI.box || ts - (UI.topT || 0) > 30) { UI.topT = ts; drawTop(); }
       if (ts - UI.hudT > 200) { UI.hudT = ts; renderHud(); }
-      if (ts - UI.listT > 450) { UI.listT = ts; if (UI.leftDirty) renderLeft(); if (UI.rightDirty) renderRight(); }
+      if (ts - UI.listT > 450) { UI.listT = ts; rkTick(); if (UI.leftDirty) renderLeft(); if (UI.rightDirty) renderRight(); }
       tickToasts(ts);
     }
     requestAnimationFrame(frame);
@@ -914,7 +916,8 @@
           return `<div class="ar ${p.id === UI.selP ? 'sel' : ''}" data-p="${p.id}"><div class="mon" style="background:${col(p.side)};color:#fff;font-size:12px">${KIND[p.kind][0]}</div><div class="nm"><b>${esc(p.nm)} <span style="font-family:var(--mincho);color:var(--mute);font-weight:500">${esc(p.kj)}</span>${p.sg ? '<span class="badge bad">포위</span>' : ''}</b><small>${KIND[p.kind]}${p.walls ? ' · 성벽 ' + p.walls : ''} · 승점 ${p.vp}${dm && ownView(p.side) ? ' · 수비 ' + fmtMen(dm) : ''}</small></div><div class="cnt"></div></div>`;
         }).join('') + '</div>';
       }
-    } else {
+    } else if (UI.tab === 'realm') h += rkList();
+    else {
       const L = G.log.filter(e => !e.hide).slice(-150).reverse();
       h += '<div class="log">' + (L.length ? L.map(e => `<div class="${e.kind}" ${e.x != null ? `data-x="${e.x}" data-y="${e.y}"` : ''} ${e.bid ? `data-b="${e.bid}"` : ''}><time>${fmtDT(e.t)}</time>${esc(e.msg)}</div>`).join('') : '<div class="sub">아직 기록이 없습니다.</div>') + '</div>';
     }
@@ -923,6 +926,7 @@
     const ta = $('taChk'); if (ta) ta.onchange = () => { UI.tacAsk = ta.checked; };
   }
   $('pLb').addEventListener('click', e => {
+    if (rkClick(e)) return;
     const gb = e.target.closest('[data-grp]'); if (gb) { selectMany(gb.dataset.grp.split(',').map(Number)); return; }
     const gs = e.target.closest('[data-gs]'); if (gs) { UI.gsort = gs.dataset.gs; renderLeft(); return; }
     const gv = e.target.closest('[data-gv]'); if (gv) { openGen(UI.gm.get(+gv.dataset.gv), true); if (window.innerWidth <= 980) $('pL').classList.remove('open'); return; }
@@ -956,7 +960,7 @@
     UI.multi = S; UI.sel = S.has(UI.sel) ? UI.sel : [...S][0] || 0; UI.selP = -1; UI.selB = 0; UI.mode = null;
     UI.rightDirty = UI.leftDirty = true; UI.rightKey = ''; renderRight(); renderLeft();
   }
-  function deselect() { UI.sel = 0; UI.multi = new Set(); UI.selP = -1; UI.selB = 0; UI.mode = null; UI.preview = null; UI.rightDirty = UI.leftDirty = true; renderRight(); }
+  function deselect() { RK.ku = RK.pw = -1; UI.sel = 0; UI.multi = new Set(); UI.selP = -1; UI.selB = 0; UI.mode = null; UI.preview = null; UI.rightDirty = UI.leftDirty = true; renderRight(); }
   function meter(lb, v, max, txt, c) { return `<div class="meter"><span>${lb}</span><span class="bar"><i style="width:${clamp(v / max * 100, 0, 100)}%;background:${c}"></i></span><b>${txt}</b></div>`; }
   // 보급 형편 (고른 군세)
   function supOf(a) { const k = `${a.id}:${G.t}:${a.v}:${a.inPl}:${a.fm}`; if (UI.supK !== k) { UI.supK = k; UI.supV = SIM.supInfo(G, a); } return UI.supV; }
@@ -1098,10 +1102,12 @@
     const pR = $('pR'), hd = $('pRh'), body = $('pRb'), ft = $('pRf');
     if (UI.gv && (UI.gvK !== gvKey() || !genWhere(UI.gv))) UI.gv = null;
     const a = selArmy(), p = UI.selP >= 0 ? G.places[UI.selP] : null, B = UI.selB ? battleOf(UI.selB) : null;
-    if (!a && !p && !B && !UI.gv) { pR.hidden = true; UI.sel = 0; return; }
+    if (a || p || B || UI.gv) RK.ku = RK.pw = -1; const rk = rkCard();
+    if (!a && !p && !B && !UI.gv && !rk) { pR.hidden = true; UI.sel = 0; return; }
     pR.hidden = false; let h = '', title = '', foot = '';
     const cmdGrid = () => `<div class="cmds">${CMDS.map(C => `<button class="cmd ${cmdOn(C) ? 'on' : ''}" data-cmd="${C.k}" ${cmdEnabled(C) ? '' : 'disabled'} title="${C.nm} (${C.key})">${C.nm}<kbd>${C.key}</kbd></button>`).join('')}</div>`;
-    if (UI.gv) { const r = genView(UI.gv); title = r.title; h = r.h; }
+    if (rk) { title = rk.title; h = rk.h; }
+    else if (UI.gv) { const r = genView(UI.gv); title = r.title; h = r.h; }
     else if (a && isGroup()) {
       const L = group(), tot = L.reduce((t, b) => t + menOf(b), 0), ok = L.filter(cmdOK), mor = L.reduce((t, b) => t + b.mor * menOf(b), 0) / Math.max(1, tot);
       title = `군세 ${L.length}개`;
@@ -1176,7 +1182,7 @@
     const key = title + '|' + h + '|' + foot;
     if (key === UI.rightKey) return; UI.rightKey = key;
     const keepSel = UI.gv && $('gTo') ? $('gTo').value : null;
-    hd.textContent = title; body.innerHTML = h; ft.innerHTML = foot; ft.hidden = !foot;
+    if (rk) hd.innerHTML = title; else hd.textContent = title; body.innerHTML = h; ft.innerHTML = foot; ft.hidden = !foot;
     if (keepSel && $('gTo') && [...$('gTo').options].some(o => o.value === keepSel)) $('gTo').value = keepSel;
   }
   $('pRf').addEventListener('click', e => { const c = e.target.closest('[data-cmd]'); if (c && !c.disabled) { runCmd(c.dataset.cmd); UI.rightKey = ''; renderRight(); } });
@@ -1192,6 +1198,7 @@
   }
   $('pRb').addEventListener('change', e => { if (e.target.id === 'gTo') e.stopPropagation(); });
   $('pRb').addEventListener('click', e => {
+    const rl = e.target.closest('[data-rp],[data-rk]'); if (rl) { if (rl.dataset.rp) rkPick('pw', +rl.dataset.rp); else rkPick('ku', +rl.dataset.rk); return; }
     const c = e.target.closest('[data-cmd]'); if (c && !c.disabled) { runCmd(c.dataset.cmd); UI.rightKey = ''; renderRight(); return; }
     if (e.target.closest('[data-back]')) { UI.gv = null; UI.rightKey = ''; UI.leftDirty = true; renderRight(); renderLeft(); return; }
     const gc = e.target.closest('[data-gcmd]'); if (gc) { genAct(gc.dataset.gcmd, gc); return; }
@@ -1315,12 +1322,14 @@
       <h2>장수와 직책</h2><p class="sub2">왼쪽 <b>장수</b> 탭에 아군 장수가 모두 있습니다 (군세별, 또는 통솔·무용·지략·정치 순). 장수를 누르면 능력·성향·의리·특기와 임명·파견을 봅니다. 군세마다 맨 앞 장수가 <b>지휘</b>하고, 부장에게 직책을 하나씩 맡깁니다: <b>翼 우익</b>(전열이 길 때 오른쪽 날개) · <b>騎 기마대</b> · <b>砲 포대</b>는 회전에서 그 부대를 이끌고 그 장수의 성향대로 움직입니다 (맡긴 사람이 없으면 직책 없는 부장이, 그도 없으면 지휘관이 맡음). <b>師 군사</b>는 지휘관보다 지략이 높으면 그 차이의 7할을 군세의 지략에 더하고 (시야·척후·조략·계략·적정 읽기), <b>糧 병참</b>(小荷駄奉行)은 정치를 같은 식으로 거듭니다 (현지 조달·병사 수습). 군사·병참은 본진에 남아 전열을 맡지 않습니다. 직책을 맡은 부장의 특기는 모두, 직책 없는 부장의 특기는 셋까지 군세에 쓰입니다. 곁(2.5km)의 군세와는 <b>편성</b>(X)으로 바로 주고받고, 멀리 있는 군세에는 장수를 <b>보내면</b> 하루 약 60km를 말 달려 갑니다 (가는 동안은 어느 군세에도 없음). 총대장과 자기 가신단을 거느린 다이묘는 본진을 떠나지 않습니다.</p>
       <h2>진형과 계략</h2><p class="sub2">배치 때 편제에서 군마다 진형을 고릅니다: 횡진(기본) · 학익(날개로 감싸기) · 어린(정면 돌파) · 봉시(좁고 깊은 돌격) · 방원(사방 방어) · 안행(사격·측면). 통솔이 높을수록 효과가 큽니다. <b>계략</b>: <b>伏 복병</b>(배치 때 숲·마을 안 부대를 숨김. 들고 일어나 치는 첫 타격이 매우 세다), <b>鼓 고무</b>(본진 둘레 부대의 마음과 기세를 끌어올림, 관망하는 장수를 다잡기도), <b>離 이간</b>(적 군세 하나를 한동안 멈추게 하거나 떠나게 함. 지략 차이와 상대의 의리로 성공률이 정해짐). 적장도 성향과 지략에 따라 진형·복병·계략을 씁니다.</p>
       <h2>적의 작전 (敵情)</h2><p class="sub2">적 총대장은 병력비·병종·진지·성향(신중/대담/저돌)·통솔·무용·지략을 보고 작전을 고릅니다: <b>守 진지 고수</b>(자리를 지키며 지친 적만 되받아침) · <b>押 정면 압박</b> · <b>包 양익 포위</b>(병력이 넉넉할 때) · <b>迂 측면 우회</b>(기마나 지략이 있을 때 한쪽으로 크게 돌아 옆구리를 침) · <b>錐 중앙 돌파</b>(대담·무용이 높은 장수, 총대장 본진을 노림) · <b>誘 유인</b>(지략이 높은 장수: 가운데가 물러나 끌어들인 뒤 날개가 덮침) · <b>遲 지연</b>(크게 밀릴 때 사격하며 물러남). 싸움의 흐름에 따라 <b>返 반격</b>, <b>追 총공격</b>으로 바꾸거나 공세를 거두고 지키기도 합니다. 배치 때 척후가 적의 작전을 보고하며(아군 장수의 지략이 높을수록 잘 읽음), 계략 줄의 <b>敵情</b> 표에 보입니다. 읽지 못했으면 「?」로 남고, 우회대·유인처럼 눈에 띄는 움직임이 드러나면 그때 알려 줍니다.</p>
+      <h2>국과 석고</h2><p class="sub2">왼쪽 <b>국력</b> 탭이나 <b>G</b> 키로 지도를 옛 국(國)으로 나누어 봅니다. 「세력별」은 가장 많이 쥔 세력의 빛깔, 「석고별」은 국의 소출이 많을수록 짙습니다. 국이나 세력을 누르면 몫과 거점이 나옵니다. 거점을 빼앗으면 그 국에서 상대가 쥔 석고가 거점의 승점 비율만큼 넘어옵니다. 살펴보기만 하는 숫자라 싸움의 셈에는 들어가지 않습니다.</p>
       <h2>깃발 표식</h2><p class="sub2"><b>待</b> 아직 명령을 따르지 않음 · <b>?</b> 마음이 흔들리는 장수 · <b>糧</b> 병량이 떨어짐 · <b>急</b> 강행군. 깃발 아래 숫자는 병력입니다 (적은 대략).</p>
       <div class="row"><button class="btn pri" data-m="ok">닫기</button></div>`, () => { closeModal(); setPaused(was); });
   }
   $('bHelp').addEventListener('click', () => G && showHelp());
   $('bWx').addEventListener('click', () => { UI.wxOff = !UI.wxOff; $('bWx').classList.toggle('on', !UI.wxOff); });
   $('bSup').addEventListener('click', () => G && toggleSup());
+  $('bKuni').addEventListener('click', () => G && rkToggle());
   $('bMenu').addEventListener('click', () => { if (G) setPaused(true); showStart(); });
 
   /* ---------------- 시작 ---------------- */
@@ -1369,7 +1378,7 @@
     UI.sel = 0; UI.multi = new Set(); UI.box = null; UI.boxMode = false; UI.selP = -1; UI.selB = 0; UI.mode = null; UI.preview = null; UI.toasts = []; UI.logI = G.log.length; UI.doneI = 0; UI.endShown = false; UI.pendingReport = null; UI.rightKey = ''; renderToasts();
     for (const a of G.armies) { a.px = a.x; a.py = a.y; }
     computeVis();
-    UI.supC = null; supLegend();
+    UI.supC = null; supLegend(); rkInit(); rkLegend();
     $('hName').textContent = sc.name; $('hSide').textContent = player ? `${sideOf(player).nm} 지휘 · ${G.dif.nm} · ${sc.op}` : `관전 · ${sc.op}`;
     resize();
     const vw = VIEW[sc.id]; if (vw) { const [x, y] = M.P(vw[0], vw[1]); centerOn(x, y, V.minS * vw[2]); } else centerOn(M.W / 2, M.H / 2, V.minS);
@@ -1428,7 +1437,7 @@
     if (btn === 2) { if (a && isMine(a)) issueAt(sx, sy); return; }
     if (UI.mode === 'move' && a) { issueAt(sx, sy); return; }
     const hs = pickAll(sx, sy);
-    if (!hs.length) { deselect(); return; }
+    if (!hs.length) { const k = RK.on ? rkAt(sx, sy) : -1; if (k >= 0 && k !== RK.ku) rkPick('ku', k); else { deselect(); if (RK.on) renderLeft(); } return; }
     const add = e && (e.shiftKey || e.ctrlKey || e.metaKey);
     if (add) { const h = hs.find(h => h.t === 'army'); if (h) { if (h.ids.length > 1) selectMany(h.ids, true); else toggleArmy(h.id); } return; }
     // 같은 자리를 다시 누르면 그 아래의 다른 것 (겹친 깃발 → 성 → 회전) 차례로
@@ -1443,7 +1452,10 @@
   }
   function hover(sx, sy) {
     const h = pick(sx, sy), tip = $('tip');
-    if (!h) { tip.hidden = true; cvT.style.cursor = UI.mode === 'move' ? 'crosshair' : 'grab'; return; }
+    if (!h) {
+      cvT.style.cursor = UI.mode === 'move' ? 'crosshair' : 'grab'; const k = RK.on && UI.mode !== 'move' ? rkAt(sx, sy) : -1; if (k < 0) { tip.hidden = true; return; }
+      tip.innerHTML = rkTip(k); tip.hidden = false; tip.style.left = Math.min(V.w - 290, sx + 14) + 'px'; tip.style.top = (sy + 14) + 'px'; return;
+    }
     cvT.style.cursor = 'pointer'; let html = '';
     if (h.t === 'army' && h.ids.length > 1) { const L = h.ids.map(id => G.A.get(id)); const own = ownView(L[0].side); html = L.map(a => `<b>${esc(a.nm)}</b> ${own ? fmtMen(menOf(a)) : roughMen(menOf(a))}`).join('<br>') + `<br><span style="color:var(--mute)">${own ? '누르면 모두 고르기' : '누르면 확대'}</span>`; }
     else if (h.t === 'army') { const a = G.A.get(h.id); const own = ownView(a.side); html = `<b>${esc(a.nm)}</b> · ${esc(a.ldr)}<br>${own ? fmtMen(menOf(a)) : roughMen(menOf(a))} · ${ST[a.st] || ''}${own ? ` · 사기 ${Math.round(a.mor)}` : ''}${own && lockedA(a) ? '<br><span style="color:var(--warn)">대기 명령</span>' : ''}`; }
@@ -1467,7 +1479,7 @@
       const i = L.findIndex(a => a.id === UI.sel); selectArmy(L[(i + 1) % L.length].id, true); return;
     }
     if (e.key === 'Backspace') { e.preventDefault(); runCmd('cancel'); UI.rightKey = ''; renderRight(); return; }
-    if (k === 'u') { toggleSup(); return; }
+    if (k === 'u') { toggleSup(); return; } if (k === 'g') { rkToggle(); return; }
     const C = CMDS.find(c => c.key.toLowerCase() === k); if (C) { runCmd(C.k); UI.rightKey = ''; renderRight(); }
   });
   $('mList').addEventListener('click', () => $('pL').classList.toggle('open'));
