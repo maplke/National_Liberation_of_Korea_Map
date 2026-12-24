@@ -1268,7 +1268,7 @@
   function showHelp() {
     const was = UI.paused; setPaused(true); UI.modalDismiss = true;
     openModal(`<h1>도움말</h1>
-      <h2>지도</h2><p class="sub2">끌어서 옮기고, 휠이나 두 손가락으로 확대합니다. 붉은 선은 대로, 점선은 나루와 뱃길입니다. 군세는 대로만 따라 움직입니다. 높은 산지에는 길이 없습니다.</p>
+      <h2>지도</h2><p class="sub2">끌어서 옮기고, 휠이나 두 손가락으로 확대합니다. 굵은 붉은 선은 큰길, 가는 흙빛 선은 작은 길, 점선은 나루와 뱃길입니다. 군세는 길로만 움직입니다. 높은 산지에는 길이 없습니다.</p>
       <h2>단축키</h2><table>
       <tr><td>스페이스</td><td>멈춤 · 계속</td><td>1–5</td><td>속도 (한 초에 1·3·6·12·24시간)</td></tr>
       <tr><td>M</td><td>이동</td><td>F</td><td>강행군 (빠르지만 피로)</td></tr>

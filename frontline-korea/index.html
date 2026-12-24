@@ -9125,6 +9125,17 @@ const TACUI = (() => {
      - 테두리 상자가 판 밖이면 건너뛴다
      - 이어진 세 점이 모두 판의 같은 쪽 바깥이면 가운데 점을 뺀다 (안쪽 채색은 달라지지 않는다)
      - 0.6px 안에 붙은 점은 뺀다 */
+  // 그릴 때만 쓰는 둥글린 길: 모퉁이를 두 번, 300m 안에서만 깎아 고갯길 표시·군세 자리와 어긋나지 않게 한다. 두 끝은 그대로 두어 갈림목이 어긋나지 않는다
+  const WAYS = new WeakMap();
+  function softWay(r) {
+    let q = WAYS.get(r); if (q) return q; q = r;
+    for (let t = 0; t < 2 && q.length > 4; t++) {
+      const n = q.length, o = [q[0], q[1]];
+      for (let k = 0; k + 3 < n; k += 2) { const x = q[k], y = q[k + 1], u = q[k + 2] - x, v = q[k + 3] - y, f = Math.min(0.25, 0.3 / (Math.hypot(u, v) || 1)); if (k) o.push(x + u * f, y + v * f); if (k + 4 < n) o.push(x + u * (1 - f), y + v * (1 - f)); }
+      o.push(q[n - 2], q[n - 1]); q = o;
+    }
+    q = Float32Array.from(q); WAYS.set(r, q); return q;
+  }
   const BOXES = new WeakMap();
   function boxOf(r) { let b = BOXES.get(r); if (!b) { b = [1e9, 1e9, -1e9, -1e9]; for (let k = 0; k < r.length; k += 2) { const x = r[k], y = r[k + 1]; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; } BOXES.set(r, b); } return b; }
   function putPath(p, r, close, pad = 60) {
@@ -9179,13 +9190,14 @@ const TACUI = (() => {
       for (let i = 0; i < CT.length; i++) { const idx = i % 2 === 1; c.strokeStyle = 'rgba(112,96,62,.13)'; c.lineWidth = 0.6 * clamp(Math.sqrt(V.s), 0.8, 1.5); c.stroke(LP[i]); yield; }
     }
     // 산줄기: 먹선과 톱니는 눈이 아파 쓰지 않는다. 큰 줄기만 넓고 옅은 붓자국을 겹쳐 은은한 음영으로 남긴다
-    if (R.ridges && R.ridges.length) {
+    const rf = clamp((9 - V.s) / 5, 0, 1); // 크게 당기면 등고선 채색만으로 충분하고, 격자에서 뽑은 줄기가 각져 보이므로 거둔다
+    if (rf > 0 && R.ridges && R.ridges.length) {
       yield; c.save(); c.lineJoin = c.lineCap = 'round'; c.setLineDash([]);
       for (const lv of [2, 3]) {
         if (lv === 2 && V.s < 0.9) continue;
         const p = new Path2D(); for (const r of R.ridges) if (r.c === lv) putPath(p, r.p, false); yield;
         const w = (lv === 3 ? 5.5 : 3.6) * clamp(V.s, 0.7, 3.2);
-        for (const f of [1, 0.66, 0.36]) { c.strokeStyle = `rgba(96,104,66,${lv === 3 ? 0.085 : 0.06})`; c.lineWidth = w * f; c.stroke(p); yield; }
+        for (const f of [1, 0.66, 0.36]) { c.strokeStyle = `rgba(96,104,66,${(lv === 3 ? 0.085 : 0.06) * rf})`; c.lineWidth = w * f; c.stroke(p); yield; }
       }
       c.restore();
     }
@@ -9215,13 +9227,17 @@ const TACUI = (() => {
       if (cls === 2 && V.s > 1.1) { c.strokeStyle = 'rgba(215,228,226,.85)'; c.lineWidth = 0.9 * clamp(V.s, 0.7, 1.8); c.beginPath(); for (const r of M.rivers_) if (r.c === 2) putPath(c, r.p, false); c.stroke(); }
     }
     yield;
-    // 8) 측량선 = 대로 (주홍)
-    if (V.s > 0.4) { c.strokeStyle = 'rgba(190,58,40,.75)'; c.lineWidth = 0.9 * clamp(V.s, 0.8, 1.6); c.beginPath(); for (const r of M.roads_) if (r.c === 1) putPath(c, r.p, false); c.stroke(); }
-    c.strokeStyle = 'rgba(184,42,28,.92)'; c.lineWidth = 1.5 * clamp(V.s, 0.7, 1.7); c.beginPath(); for (const r of M.roads_) if (r.c === 2) putPath(c, r.p, false); c.stroke();
-    c.setLineDash([5, 4]); c.strokeStyle = 'rgba(184,42,28,.8)'; c.lineWidth = 1.2 * clamp(V.s, 0.7, 1.7); c.beginPath(); for (const r of M.roads_) if (r.c === 3) putPath(c, r.p, false); c.stroke(); c.setLineDash([]);
+    // 8) 길: 큰길은 밝은 테를 두른 황토빛 붉은 선, 작은 길은 가늘고 옅은 흙빛 선, 뱃길은 점선.
+    //    10리 눈금은 철길처럼 보이고 눈이 어지러워 긋지 않는다
+    {
+      const k2 = clamp(V.s, 0.7, 2.2), way = cls => { const p = new Path2D(); for (const r of M.roads_) if (r.c === cls) putPath(p, softWay(r.p), false); return p; };
+      c.save(); c.lineJoin = c.lineCap = 'round'; c.setLineDash([]);
+      if (V.s > 0.55) { c.strokeStyle = `rgba(140,98,62,${clamp(0.3 + V.s * 0.16, 0.3, 0.66)})`; c.lineWidth = 0.85 * k2; c.stroke(way(1)); yield; }
+      const big = way(2); c.strokeStyle = 'rgba(250,243,222,.72)'; c.lineWidth = 3.1 * k2; c.stroke(big);
+      c.strokeStyle = 'rgba(168,74,48,.82)'; c.lineWidth = 1.45 * k2; c.stroke(big); yield;
+      c.lineCap = 'butt'; c.setLineDash([4, 4]); c.strokeStyle = 'rgba(70,108,128,.75)'; c.lineWidth = 1.1 * k2; c.stroke(way(3)); c.restore();
+    }
     yield;
-    // 10리마다 눈금 (「대동여지도」의 길 표시. 10리 ≈ 4.2km)
-    if (V.s > 1.8) { const t = 4.2 * V.s; c.save(); c.lineCap = 'butt'; c.setLineDash([1.3, t - 1.3]); c.strokeStyle = 'rgba(120,30,20,.9)'; for (const cls of [1, 2]) { c.lineWidth = cls === 2 ? 8 : 6; c.beginPath(); for (const r of M.roads_) if (r.c === cls) putPath(c, r.p, false); c.stroke(); } c.restore(); }
     // 9) 철도 (1945)
     if (M.rails_.length) {
       const rw = clamp(V.s * 1.6, 1.4, 3.2);
@@ -9239,8 +9255,8 @@ const TACUI = (() => {
     if (!lite && rel >= 3.5) {
       const seg = L => { const p = new Path2D(); for (let i = 0; i < L.length; i += 4) { const x1 = L[i] * V.s + V.ox, y1 = L[i + 1] * V.s + V.oy, x2 = L[i + 2] * V.s + V.ox, y2 = L[i + 3] * V.s + V.oy; if (Math.max(x1, x2) < -9 || Math.min(x1, x2) > V.w + 9 || Math.max(y1, y2) < -9 || Math.min(y1, y2) > V.h + 9) continue; p.moveTo(x1, y1); p.lineTo(x2, y2); } return p; };
       yield; c.save(); c.globalAlpha = 0.85 * clamp((rel - 3.5) / 2, 0, 1); c.lineCap = 'butt';
-      c.strokeStyle = '#8a5a2a'; c.lineWidth = 1.6; c.setLineDash([2, 3]); c.stroke(seg(M.hill));
-      c.strokeStyle = '#8f2a1a'; c.lineWidth = 2.4; c.setLineDash([4, 2.5]); c.stroke(seg(M.pass)); c.restore();
+      c.strokeStyle = 'rgba(122,84,44,.55)'; c.lineWidth = 1.3; c.setLineDash([2, 4]); c.stroke(seg(M.hill));
+      c.strokeStyle = 'rgba(120,52,32,.75)'; c.lineWidth = 2; c.setLineDash([4, 3]); c.stroke(seg(M.pass)); c.restore();
     }
   }
   return { steps };
@@ -10675,7 +10691,7 @@ const TACUI = (() => {
   function showHelp() {
     const was = UI.paused; setPaused(true); UI.modalDismiss = true;
     openModal(`<h1>도움말</h1>
-      <h2>지도</h2><p class="sub2">끌어서 옮기고, 휠이나 두 손가락으로 확대합니다. 붉은 선은 대로, 점선은 나루와 뱃길입니다. 군세는 대로만 따라 움직입니다. 높은 산지에는 길이 없습니다.</p>
+      <h2>지도</h2><p class="sub2">끌어서 옮기고, 휠이나 두 손가락으로 확대합니다. 굵은 붉은 선은 큰길, 가는 흙빛 선은 작은 길, 점선은 나루와 뱃길입니다. 군세는 길로만 움직입니다. 높은 산지에는 길이 없습니다.</p>
       <h2>단축키</h2><table>
       <tr><td>스페이스</td><td>멈춤 · 계속</td><td>1–5</td><td>속도 (한 초에 1·3·6·12·24시간)</td></tr>
       <tr><td>M</td><td>이동</td><td>F</td><td>강행군 (빠르지만 피로)</td></tr>
