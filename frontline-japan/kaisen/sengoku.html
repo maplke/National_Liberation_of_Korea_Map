@@ -11700,7 +11700,7 @@ const TACUI = (() => {
   }
   function aimList() {
     const me = G.player || 1; if (!G.sc.aims) return '<div class="sub">정해진 갈래가 없습니다. 승점과 전의로 가립니다.</div>';
-    return [me, 3 - me].map(s => `<div class="grp"><h4>${G.player ? (s === me ? '이기는 길 — 어느 하나만 이루면 됩니다' : '상대가 노리는 것') : esc(sideOf(s).nm)}</h4>${SIM.aimsOf(G, s).map(r => aimCard(r)).join('')}</div>`).join('') + '<div class="sub" style="margin:0 4px">이 밖에 ${(G.sc.minDay || 3) + 1}일째부터는 전의가 0이 된 쪽이 집니다${G.sc.collapseOK ? ' (구막부·열번은 동맹이 갖춰지고 200일이 지나거나 아이즈를 잃은 뒤부터)' : ''}. 이 탭을 열어 두면 지도에 내 목표는 금빛, 상대가 노리는 곳은 붉은 고리로 표시됩니다.</div>';
+    return [me, 3 - me].map(s => `<div class="grp"><h4>${G.player ? (s === me ? '이기는 길 — 어느 하나만 이루면 됩니다' : '상대가 노리는 것') : esc(sideOf(s).nm)}</h4>${SIM.aimsOf(G, s).map(r => aimCard(r)).join('')}</div>`).join('') + `<div class="sub" style="margin:0 4px">이 밖에 ${(G.sc.minDay || 3) + 1}일째부터는 전의가 0이 된 쪽이 집니다${G.sc.collapseOK ? ' (구막부·열번은 동맹이 갖춰지고 200일이 지나거나 아이즈를 잃은 뒤부터)' : ''}. 이 탭을 열어 두면 지도에 내 목표는 금빛, 상대가 노리는 곳은 붉은 고리로 표시됩니다.</div>`;
   }
   // 지도에 두를 고리: 목표 탭을 열었을 때만
   function aimMarks() {
