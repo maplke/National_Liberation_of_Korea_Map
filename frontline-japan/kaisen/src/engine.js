@@ -1642,13 +1642,58 @@ const SIM = (() => {
     if (G.sc.tick) G.sc.tick(G);
     if (h === 0 || G.t % 6 === 0) checkEnd(G);
   }
+  /* ---------------- 목표 ----------------
+     sc.aims[편] = [{ nm, why, need: [조건…], k, hold, from, win, end, out }]
+       need  모두 이루면 (k 를 주면 그 수만큼만) 목표를 갖춘 것으로 본다
+       hold  갖춘 채로 지켜야 하는 날수. from 은 그 날째부터 따진다
+       end   기한이 되었을 때만 따지는 목표,  out  상대의 end 목표를 막아 내면 이기는 쪽
+     조건은 AIM.* 로 만든다. 판정·화면·AI 가 모두 같은 자료를 읽는다 */
+  const AIM = {
+    // 거점을 쥔다. n 을 주면 그 가운데 n 곳
+    own: (L, n, t) => ({ keys: L, e: (G, s) => {
+      const l = L.filter(k => G.PL[k]).map(k => ({ k, nm: G.PL[k].nm, ok: G.PL[k].side === s })), of = Math.min(n || l.length, l.length), c = l.filter(x => x.ok).length;
+      return { t: t || (of < l.length ? `다음 가운데 ${of}곳을 쥔다` : l.length > 1 ? '다음을 모두 쥔다' : '다음을 쥔다'), n: c, of, ok: c >= of, l };
+    } }),
+    flag: (f, t) => ({ e: G => ({ t, ok: !!G.flags[f] }) }),
+    // 그 밖의 물음. hid 는 상대편에게는 형편을 알려 주지 않는 조건
+    test: (t, fn, hid) => ({ e: (G, s) => ({ t, ok: !!fn(G, s), hid: !!hid }) }),
+    num: (t, of, fn) => ({ e: (G, s) => { const n = fn(G, s); return { t, n, of, ok: n >= of }; } }),
+    // 아군이 그 둘레에 men 명 넘게 들어서 있다
+    host: (t, L, r, men) => ({ go: L, e: (G, s) => { let m = 0; for (const k of L) { const p = G.PL[k]; if (!p) continue; let c = 0; for (const a of G.armies) if (!a.dead && a.side === s && a.st !== 'rout' && !a.passive && hyp(a.x - p.x, a.y - p.y) < r) c += menOf(a); if (c > m) m = c; } return { t, n: Math.round(m / 100) * 100, of: men, u: '명', ok: m >= men, hid: true, l: L.filter(k => G.PL[k]).map(k => ({ k, nm: G.PL[k].nm })) }; } }),
+    free: k => ({ e: G => ({ t: `${G.PL[k].nm}성이 포위되어 있지 않다`, ok: !G.PL[k].sg }) }),
+    siege: k => ({ e: (G, s) => ({ t: `${G.PL[k].nm}성을 에워싸고 있다`, ok: G.PL[k].side === s || !!G.PL[k].sg }) }),
+  };
+  function aimState(G, s, i) {
+    const a = G.sc.aims[s][i], S = (G.aim || {})[s + '.' + i] || {};
+    if (a.out) { const F = (G.sc.aims[3 - s] || []).map((b, j) => ({ b, j })).filter(x => x.b.end).map(x => aimState(G, 3 - s, x.j)); return { a, i, side: s, out: F, parts: [], ok: !F.some(x => x.ok), fr: 0, t0: null }; }
+    const parts = a.need.map(q => q.e(G, s)), of = a.k || parts.length, n = parts.filter(q => q.ok).length;
+    const fr = parts.map(q => (q.ok ? 1 : q.of ? clamp(q.n / q.of, 0, 1) : 0)).sort((x, y) => y - x).slice(0, of).reduce((x, y) => x + y, 0) / of;
+    return { a, i, side: s, parts, n, of, fr, ok: n >= of && G.t >= (a.from || 0) * 24, wait: n >= of && G.t < (a.from || 0) * 24, t0: S.t0 != null ? S.t0 : null, left: S.t0 != null ? Math.max(0, (a.hold || 0) - (G.t - S.t0) / 24) : a.hold || 0 };
+  }
+  const aimsOf = (G, s) => (G.sc.aims && G.sc.aims[s] || []).map((a, i) => aimState(G, s, i));
+  function aimTick(G) {
+    if (!G.sc.aims) return null; const M = G.aim || (G.aim = {});
+    for (const s of [1, 2]) for (let i = 0; i < G.sc.aims[s].length; i++) {
+      const a = G.sc.aims[s][i]; if (a.end || a.out) continue;
+      const S = M[s + '.' + i] || (M[s + '.' + i] = { t0: null, say: -1e9 }), r = aimState(G, s, i), nm = G.sc.sides[s].nm;
+      if (r.ok) {
+        if (S.t0 == null) { S.t0 = G.t; if (a.hold && G.t - S.say > 96) { S.say = G.t; S.told = true; say(G, `${nm}이 「${a.nm}」의 조건을 갖추었습니다. ${a.hold}일 동안 지켜 내면 이깁니다.`, { kind: 'aim', big: true, side: s }); } }
+        if (G.t - S.t0 >= (a.hold || 0) * 24) return { side: s, why: a.win, kind: 'decisive', aim: a.nm };
+      } else if (S.t0 != null) { S.t0 = null; if (S.told) { S.told = false; say(G, `${nm}의 「${a.nm}」: 조건이 깨졌습니다. 날수를 처음부터 다시 셉니다.`, { kind: 'aim', side: s }); } }
+    }
+    return null;
+  }
+  function aimEnd(G) {
+    if (!G.sc.aims) return null; const L = [1, 2].flatMap(s => aimsOf(G, s));
+    const w = L.find(r => r.a.end && r.ok) || L.find(r => r.a.out); return w ? { side: w.side, why: w.a.win, kind: 'time', aim: w.a.nm } : null;
+  }
   function checkEnd(G) {
     if (G.over) return;
-    const w = G.sc.win && G.sc.win(G);
+    const w = aimTick(G) || (G.sc.win && G.sc.win(G));
     if (w) { G.over = w; say(G, w.why, { kind: 'end', big: true }); return; }
-    for (const s of [1, 2]) if (G.sides[s].will <= 0 && dayOf(G) >= (G.sc.minDay || 3) && (!G.sc.collapseOK || G.sc.collapseOK(G, s))) { G.over = { side: 3 - s, why: `${G.sc.sides[s].nm} 전의 상실`, kind: 'will' }; say(G, G.over.why, { kind: 'end', big: true }); return; }
+    for (const s of [1, 2]) if (G.sides[s].will <= 0 && dayOf(G) >= (G.sc.minDay || 3) && (!G.sc.collapseOK || G.sc.collapseOK(G, s))) { G.over = { side: 3 - s, why: `${G.sc.sides[s].nm} 전의 상실`, kind: 'will', aim: '상대의 전의를 꺾음' }; say(G, G.over.why, { kind: 'end', big: true }); return; }
     if (G.t >= G.sc.days * 24) {
-      const v1 = vpOf(G, 1), v2 = vpOf(G, 2), tot = Math.max(1, v1 + v2), f = G.sc.timeWin ? G.sc.timeWin(G) : null;
+      const v1 = vpOf(G, 1), v2 = vpOf(G, 2), tot = Math.max(1, v1 + v2), f = aimEnd(G) || (G.sc.timeWin ? G.sc.timeWin(G) : null);
       G.over = f || { side: v1 / tot >= (G.sc.vpNeed || 0.6) ? 1 : 2, why: '기한이 다 되었습니다', kind: 'time' };
       say(G, G.over.why, { kind: 'end', big: true });
     }
@@ -1669,7 +1714,7 @@ const SIM = (() => {
     invest: (G, tag, key) => { const a = H.byTag(G, tag), p = G.PL[key]; if (!a || !p) return; a.x = p.x; a.y = p.y; a.v = p.v; a.path = null; a.st = 'siege'; a.siege = p.id; a.ord = 'siege'; },
   };
 
-  return { H, withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, mapFor, mapKey, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
+  return { H, AIM, aimsOf, withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, mapFor, mapKey, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
     routeSegs, legPts, ROADS, roadOf, colKm, colF, roadFree, edgeSpeed, pathHours, marchInfo, congest, book, LOSS_K, chouChance, persuadeCastle, splitMarch, visR, seesXY, placeVisR, cavFrac, hqOf, msgDelay, sendOrder, pendOf, cancelPend, wxRoad, wxAt, wxCast, wxLv, wxMake, wxPreset, WX_PRE, WC, farmSeason, SUP_OUT, SUP_DAYS, supOut, supEff, supWhy, seasonM, RATION, supTrace, supShare, castleGrip,
     ENT, entStage, entFx, dropEnt, SUP_R, supInfo, forage, entRate, ENT_PASSIVE, workAt, trapInfo, trapped, lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, enterPart, enterFit, roomOf, roomLeft, menIn, fits, siegeNeed, waterOf, slipChance, raidPlan, raidGo, RAID_H, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, wdCost, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
     vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, fixRoles, setRole, genETA, canSendGen, sendGen, GEN_KMH, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };

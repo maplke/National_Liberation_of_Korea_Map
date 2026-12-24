@@ -70,8 +70,8 @@ em.up, em.dn { font-style: normal; font-size: 11.5px; margin-left: 5px; } em.up 
 .panel.right { right: 12px; width: 330px; }
 .ph { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 8px 14px; border-bottom: 1px solid var(--line); gap: 8px; min-height: 46px; }
 .ph h2 { margin: 0; font-family: var(--mincho); font-weight: 800; font-size: 17px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tabs { display: flex; gap: 4px; }
-.tabs button { border: 1px solid var(--line); background: transparent; border-radius: 7px; padding: 4px 10px; font-size: 12.5px; color: var(--mute); }
+.tabs { display: flex; gap: 3px; }
+.tabs button { border: 1px solid var(--line); background: transparent; border-radius: 7px; padding: 4px 7px; font-size: 12.5px; color: var(--mute); white-space: nowrap; }
 .tabs button.on { background: var(--panel2); color: var(--ink); border-color: var(--faint); }
 .pb { overflow-y: auto; padding: 10px 12px 14px; flex: 1; min-height: 0; overscroll-behavior: contain; }
 .pb::-webkit-scrollbar { width: 8px; } .pb::-webkit-scrollbar-thumb { background: #463d30; border-radius: 4px; }
@@ -89,6 +89,18 @@ em.up, em.dn { font-style: normal; font-size: 11.5px; margin-left: 5px; } em.up 
 .mini i { display: block; height: 100%; }
 .badge { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 10px; border: 1px solid var(--line); color: var(--mute); margin-left: 4px; vertical-align: 1px; white-space: nowrap; line-height: 16px; }
 .badge.bad { border-color: #7b3a30; color: var(--bad); } .badge.warn { border-color: #6d5a2a; color: var(--warn); } .badge.ok { border-color: #4b6136; color: var(--ok); } .badge.br { border-color: #7a6230; color: var(--brass); }
+/* 목표 */
+.aimc { padding: 9px 10px 10px; margin: 0 0 7px; border: 1px solid var(--line); border-radius: 9px; background: #262119; } .aimc.ok { border-color: #7a6230; background: #2f281b; }
+.aimc .ah { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; } .aimc .ah b { font-family: var(--mincho); font-size: 14.5px; font-weight: 800; line-height: 1.35; word-break: keep-all; } .aimc .ah .badge { flex: none; margin: 0; }
+.aimc p { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--mute); word-break: keep-all; } .aimc small { display: block; margin-top: 4px; font-size: 11.5px; color: var(--brass); }
+.aimc ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 5px; } .aimc li { position: relative; padding-left: 16px; font-size: 12.5px; line-height: 1.5; word-break: keep-all; } .aimc li::before { content: ''; position: absolute; left: 2px; top: 6px; width: 7px; height: 7px; border: 1.5px solid var(--faint); border-radius: 50%; } .aimc li.ok::before { background: var(--ok); border-color: var(--ok); }
+.aimc li i { font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--mute); } .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; } .chips button { border: 1px solid var(--line); background: none; border-radius: 6px; padding: 2px 7px; font-size: 11.5px; color: var(--mute); cursor: pointer; } .chips button.ok { color: var(--ok); border-color: #4b6136; } .chips button:hover { background: #352e23; }
+.aimc .mini { margin-top: 8px; }
+.card .aims { display: grid; gap: 8px; } .card .aimc { background: none; border-color: #cdbb94; margin: 0; } .card .aimc p { color: #6b5a40; font-size: 12.5px; } .card .aimc small { color: #8a5a1e; } .card .aimc li { font-size: 13px; } .card .aimc li::before { border-color: #a8926a; } .card .aimc .pl { color: #6b5a40; } .card .aimc .badge { border-color: #cdbb94; color: #6b5a40; } .card .aimE tr.w td { font-weight: 700; }
+#aimCd { position: absolute; z-index: 14; left: 50%; transform: translateX(-50%); top: calc(var(--hudh) + env(safe-area-inset-top, 0px) + 10px); display: grid; gap: 5px; justify-items: center; } #aimCd[hidden] { display: none; }
+#aimCd button { border: 1px solid #7a6230; border-left: 5px solid var(--c); background: rgba(32,28,22,.94); color: var(--ink); border-radius: 8px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; max-width: min(420px, calc(100vw - 24px)); word-break: keep-all; }
+.toast.aim { border-left-color: var(--brass); }
+.log .aim { color: #f0d9a4; }
 .log { font-size: 12.5px; line-height: 1.5; }
 .log div { padding: 5px 2px; border-bottom: 1px dashed #3a3227; cursor: default; }
 .log div[data-x] { cursor: pointer; } .log div[data-x]:hover { background: #2a241c; }
@@ -424,7 +436,7 @@ em.up, em.dn { font-style: normal; font-size: 11.5px; margin-left: 5px; } em.up 
     </div>
   </header>
   <aside class="panel left" id="pL">
-    <div class="ph"><div class="tabs"><button data-tab="army" class="on">군세</button><button data-tab="gen">장수</button><button data-tab="place">거점</button><button data-tab="realm">국력</button><button data-tab="log">기록</button></div></div>
+    <div class="ph"><div class="tabs"><button data-tab="army" class="on">군세</button><button data-tab="aim">목표</button><button data-tab="gen">장수</button><button data-tab="place">거점</button><button data-tab="realm">국력</button><button data-tab="log">기록</button></div></div>
     <div class="pb" id="pLb"></div>
   </aside>
   <aside class="panel right" id="pR" hidden>
@@ -434,6 +446,7 @@ em.up, em.dn { font-style: normal; font-size: 11.5px; margin-left: 5px; } em.up 
   </aside>
   <div id="toasts"></div>
   <div id="banner" hidden></div>
+  <div id="aimCd" hidden></div>
   <div id="supLg" hidden></div>
   <div id="kuLg" hidden></div>
   <div id="tip" hidden></div>
@@ -2684,13 +2697,58 @@ const SIM = (() => {
     if (G.sc.tick) G.sc.tick(G);
     if (h === 0 || G.t % 6 === 0) checkEnd(G);
   }
+  /* ---------------- 목표 ----------------
+     sc.aims[편] = [{ nm, why, need: [조건…], k, hold, from, win, end, out }]
+       need  모두 이루면 (k 를 주면 그 수만큼만) 목표를 갖춘 것으로 본다
+       hold  갖춘 채로 지켜야 하는 날수. from 은 그 날째부터 따진다
+       end   기한이 되었을 때만 따지는 목표,  out  상대의 end 목표를 막아 내면 이기는 쪽
+     조건은 AIM.* 로 만든다. 판정·화면·AI 가 모두 같은 자료를 읽는다 */
+  const AIM = {
+    // 거점을 쥔다. n 을 주면 그 가운데 n 곳
+    own: (L, n, t) => ({ keys: L, e: (G, s) => {
+      const l = L.filter(k => G.PL[k]).map(k => ({ k, nm: G.PL[k].nm, ok: G.PL[k].side === s })), of = Math.min(n || l.length, l.length), c = l.filter(x => x.ok).length;
+      return { t: t || (of < l.length ? `다음 가운데 ${of}곳을 쥔다` : l.length > 1 ? '다음을 모두 쥔다' : '다음을 쥔다'), n: c, of, ok: c >= of, l };
+    } }),
+    flag: (f, t) => ({ e: G => ({ t, ok: !!G.flags[f] }) }),
+    // 그 밖의 물음. hid 는 상대편에게는 형편을 알려 주지 않는 조건
+    test: (t, fn, hid) => ({ e: (G, s) => ({ t, ok: !!fn(G, s), hid: !!hid }) }),
+    num: (t, of, fn) => ({ e: (G, s) => { const n = fn(G, s); return { t, n, of, ok: n >= of }; } }),
+    // 아군이 그 둘레에 men 명 넘게 들어서 있다
+    host: (t, L, r, men) => ({ go: L, e: (G, s) => { let m = 0; for (const k of L) { const p = G.PL[k]; if (!p) continue; let c = 0; for (const a of G.armies) if (!a.dead && a.side === s && a.st !== 'rout' && !a.passive && hyp(a.x - p.x, a.y - p.y) < r) c += menOf(a); if (c > m) m = c; } return { t, n: Math.round(m / 100) * 100, of: men, u: '명', ok: m >= men, hid: true, l: L.filter(k => G.PL[k]).map(k => ({ k, nm: G.PL[k].nm })) }; } }),
+    free: k => ({ e: G => ({ t: `${G.PL[k].nm}성이 포위되어 있지 않다`, ok: !G.PL[k].sg }) }),
+    siege: k => ({ e: (G, s) => ({ t: `${G.PL[k].nm}성을 에워싸고 있다`, ok: G.PL[k].side === s || !!G.PL[k].sg }) }),
+  };
+  function aimState(G, s, i) {
+    const a = G.sc.aims[s][i], S = (G.aim || {})[s + '.' + i] || {};
+    if (a.out) { const F = (G.sc.aims[3 - s] || []).map((b, j) => ({ b, j })).filter(x => x.b.end).map(x => aimState(G, 3 - s, x.j)); return { a, i, side: s, out: F, parts: [], ok: !F.some(x => x.ok), fr: 0, t0: null }; }
+    const parts = a.need.map(q => q.e(G, s)), of = a.k || parts.length, n = parts.filter(q => q.ok).length;
+    const fr = parts.map(q => (q.ok ? 1 : q.of ? clamp(q.n / q.of, 0, 1) : 0)).sort((x, y) => y - x).slice(0, of).reduce((x, y) => x + y, 0) / of;
+    return { a, i, side: s, parts, n, of, fr, ok: n >= of && G.t >= (a.from || 0) * 24, wait: n >= of && G.t < (a.from || 0) * 24, t0: S.t0 != null ? S.t0 : null, left: S.t0 != null ? Math.max(0, (a.hold || 0) - (G.t - S.t0) / 24) : a.hold || 0 };
+  }
+  const aimsOf = (G, s) => (G.sc.aims && G.sc.aims[s] || []).map((a, i) => aimState(G, s, i));
+  function aimTick(G) {
+    if (!G.sc.aims) return null; const M = G.aim || (G.aim = {});
+    for (const s of [1, 2]) for (let i = 0; i < G.sc.aims[s].length; i++) {
+      const a = G.sc.aims[s][i]; if (a.end || a.out) continue;
+      const S = M[s + '.' + i] || (M[s + '.' + i] = { t0: null, say: -1e9 }), r = aimState(G, s, i), nm = G.sc.sides[s].nm;
+      if (r.ok) {
+        if (S.t0 == null) { S.t0 = G.t; if (a.hold && G.t - S.say > 96) { S.say = G.t; S.told = true; say(G, `${nm}이 「${a.nm}」의 조건을 갖추었습니다. ${a.hold}일 동안 지켜 내면 이깁니다.`, { kind: 'aim', big: true, side: s }); } }
+        if (G.t - S.t0 >= (a.hold || 0) * 24) return { side: s, why: a.win, kind: 'decisive', aim: a.nm };
+      } else if (S.t0 != null) { S.t0 = null; if (S.told) { S.told = false; say(G, `${nm}의 「${a.nm}」: 조건이 깨졌습니다. 날수를 처음부터 다시 셉니다.`, { kind: 'aim', side: s }); } }
+    }
+    return null;
+  }
+  function aimEnd(G) {
+    if (!G.sc.aims) return null; const L = [1, 2].flatMap(s => aimsOf(G, s));
+    const w = L.find(r => r.a.end && r.ok) || L.find(r => r.a.out); return w ? { side: w.side, why: w.a.win, kind: 'time', aim: w.a.nm } : null;
+  }
   function checkEnd(G) {
     if (G.over) return;
-    const w = G.sc.win && G.sc.win(G);
+    const w = aimTick(G) || (G.sc.win && G.sc.win(G));
     if (w) { G.over = w; say(G, w.why, { kind: 'end', big: true }); return; }
-    for (const s of [1, 2]) if (G.sides[s].will <= 0 && dayOf(G) >= (G.sc.minDay || 3) && (!G.sc.collapseOK || G.sc.collapseOK(G, s))) { G.over = { side: 3 - s, why: `${G.sc.sides[s].nm} 전의 상실`, kind: 'will' }; say(G, G.over.why, { kind: 'end', big: true }); return; }
+    for (const s of [1, 2]) if (G.sides[s].will <= 0 && dayOf(G) >= (G.sc.minDay || 3) && (!G.sc.collapseOK || G.sc.collapseOK(G, s))) { G.over = { side: 3 - s, why: `${G.sc.sides[s].nm} 전의 상실`, kind: 'will', aim: '상대의 전의를 꺾음' }; say(G, G.over.why, { kind: 'end', big: true }); return; }
     if (G.t >= G.sc.days * 24) {
-      const v1 = vpOf(G, 1), v2 = vpOf(G, 2), tot = Math.max(1, v1 + v2), f = G.sc.timeWin ? G.sc.timeWin(G) : null;
+      const v1 = vpOf(G, 1), v2 = vpOf(G, 2), tot = Math.max(1, v1 + v2), f = aimEnd(G) || (G.sc.timeWin ? G.sc.timeWin(G) : null);
       G.over = f || { side: v1 / tot >= (G.sc.vpNeed || 0.6) ? 1 : 2, why: '기한이 다 되었습니다', kind: 'time' };
       say(G, G.over.why, { kind: 'end', big: true });
     }
@@ -2711,7 +2769,7 @@ const SIM = (() => {
     invest: (G, tag, key) => { const a = H.byTag(G, tag), p = G.PL[key]; if (!a || !p) return; a.x = p.x; a.y = p.y; a.v = p.v; a.path = null; a.st = 'siege'; a.siege = p.id; a.ord = 'siege'; },
   };
 
-  return { H, withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, mapFor, mapKey, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
+  return { H, AIM, aimsOf, withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, mapFor, mapKey, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
     routeSegs, legPts, ROADS, roadOf, colKm, colF, roadFree, edgeSpeed, pathHours, marchInfo, congest, book, LOSS_K, chouChance, persuadeCastle, splitMarch, visR, seesXY, placeVisR, cavFrac, hqOf, msgDelay, sendOrder, pendOf, cancelPend, wxRoad, wxAt, wxCast, wxLv, wxMake, wxPreset, WX_PRE, WC, farmSeason, SUP_OUT, SUP_DAYS, supOut, supEff, supWhy, seasonM, RATION, supTrace, supShare, castleGrip,
     ENT, entStage, entFx, dropEnt, SUP_R, supInfo, forage, entRate, ENT_PASSIVE, workAt, trapInfo, trapped, lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, enterPart, enterFit, roomOf, roomLeft, menIn, fits, siegeNeed, waterOf, slipChance, raidPlan, raidGo, RAID_H, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, wdCost, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
     vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, fixRoles, setRole, genETA, canSendGen, sendGen, GEN_KMH, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
@@ -2852,6 +2910,21 @@ const AI = (() => {
     if (G._frK !== k) { G._frK = k; G._frT = G.t; }
     return clamp(((G.t - G._frT) / 24 - 7) / 21, 0, 1);
   }
+  // 승리 조건을 읽고 목표의 무게를 고친다: 거의 이룬 갈래는 마저 이루고, 갖춘 조건은 날수가 찰 때까지 지키며, 상대가 이루어 가는 갈래는 막는다
+  function aimGoals(G, side, goals) {
+    if (!SIM.aimsOf || !G.sc.aims) return;
+    const add = (k, w, hold) => { const p = G.PL[k]; if (!p) return; const g = goals.find(g => g.key === p.key && !!g.hold === hold); if (g) g.w = Math.max(g.w, w); else goals.push({ key: p.key, w, hold, p }); };
+    const late = clamp(G.t / (G.sc.days * 24), 0, 1);
+    for (const s of [1, 2]) for (const r of SIM.aimsOf(G, s)) {
+      if (r.a.out || r.wait && r.a.from * 24 - G.t > 240) continue;
+      const near = r.a.end ? r.fr * late : r.fr; if (near < 0.45 && !r.ok) continue;
+      for (const q of r.parts) for (const x of q.l || []) {
+        const p = G.PL[x.k], cnt = r.t0 != null ? 1 : 0;
+        if (s === side) { if (p.side === side) { if (r.ok || near > 0.7) add(x.k, 4 + 5 * near + 4 * cnt, true); } else if (!q.ok && 'ok' in x) add(x.k, 3 + 7 * near, false); }
+        else if (p.side === side) { if (!q.ok && 'ok' in x) add(x.k, 3 + 6 * near, true); } else if ('ok' in x && (cnt || near > 0.8)) add(x.k, 5 + 5 * cnt, false);
+      }
+    }
+  }
   function plan(G, side) {
     const FZ = G._fz || (G._fz = {}); FZ[side] = adapt(G, side) ? frozen(G, side) : 0;
     const sc = G.sc, S = (sc.ai && sc.ai[side] && sc.ai[side](G)) || {};
@@ -2859,6 +2932,7 @@ const AI = (() => {
     // 이미 가진 거점을 '빼앗을' 까닭은 없다
     const goals = (S.goals || defaultGoals(G, side)).map(g => ({ ...g, p: G.PL[g.key] })).filter(g => g.p && (g.hold || g.p.side !== side));
     const post = S.post || {};
+    aimGoals(G, side, goals);
     const danger = AD ? dangerGoals(G, side, goals) : [];
     if (AD) release(G, side, L, danger, post); else for (const a of L) a.rel = null;
     // 後詰: 포위된 아군 성을 구하러 간다 (병량이 줄수록 서두른다)
@@ -3507,7 +3581,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    1868 보신 전쟁: 도바·후시미에서 아이즈 와카마쓰까지
    ============================================================ */
 (() => {
-  const D = 24;
+  const D = 24, A = SIM.AIM;
   const byTag = (G, t) => G.armies.find(a => !a.dead && (a.tag === t || (a.gens && a.gens.some(g => g.tag === t))));
   const own = (G, k) => G.PL[k] && G.PL[k].side;
   const NORTH = ['sendai', 'yonezawa', 'nagaoka', 'nihonmatsu', 'morioka', 'akita', 'sendai2'];
@@ -3526,8 +3600,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     nengo: [[1868, 1, 1, '게이오 4년'], [1868, 10, 23, '메이지 원년']],
     desc: '게이오 4년 정월 3일 (1868년 1월 27일), 오사카성을 나선 구막부군 1만 5천이 도바 가도와 후시미 가도로 교토를 향합니다. 교토를 지키는 사쓰마·조슈의 신정부군은 그 절반도 되지 않습니다. 그러나 이쪽에는 양식 소총과 대포, 그리고 곧 내걸릴 비단 깃발이 있습니다.',
     goal: {
-      1: '처음 며칠 교토를 지키면 비단 깃발이 오르고 요시노부가 오사카를 떠납니다. 그 뒤 동해도·동산도·북륙도로 동쪽을 치고 에도를 받아내십시오. 여름에는 오우에쓰 열번 동맹이 일어섭니다. 시라카와와 나가오카를 넘어 아이즈 쓰루가성을 떨어뜨리면 이깁니다.',
-      2: '교토를 빼앗으면 형세가 뒤집힙니다. 그러지 못하면 에도와 간토를 지키며 시간을 버십시오. 오우에쓰 열번 동맹이 일어서면 시라카와·나가오카에서 관군을 막고, 아이즈 와카마쓰를 끝까지 지키십시오.' },
+      1: '처음 며칠 교토를 지키면 비단 깃발이 오르고 요시노부가 오사카를 떠납니다. 그 뒤 동해도·동산도·북륙도로 동쪽을 치고 에도를 받아내십시오. 여름에는 오우에쓰 열번 동맹이 일어섭니다. 시라카와와 나가오카를 넘어 아이즈로 가거나, 센다이와 요네자와를 먼저 떼어 내 아이즈를 홀로 남기십시오.',
+      2: '도바와 후시미에서 바라는 것은 교토와 천황입니다. 그러지 못하면 에도와 간토를 지키며 시간을 버십시오. 에도를 잃지 않은 채 열번 동맹이 일어서면 동쪽에 따로 설 수 있습니다. 에도를 잃었다면 시라카와·나가오카에서 관군을 막고, 아이즈와 센다이를 겨울까지 지키십시오.' },
     intro: '게이오 4년 정월 3일 오후, 도바 가도 오에다바시에서 사쓰마 포대가 불을 뿜었습니다. 보신 전쟁이 시작됩니다.',
     sea: [[135.43, 34.66, 139.73, 35.62, 3, 12], [135.43, 34.66, 138.38, 34.99, 3, 12], [139.73, 35.62, 141.0, 38.25, 3, 24], [139.04, 37.92, 139.82, 38.91, 3, 12]],
     places: [
@@ -3635,13 +3709,18 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     },
     // 에도를 내준 뒤에도 오우에쓰 동맹이 싸움을 잇는다: 동맹이 서고 아이즈가 위태로워야 무너진다
     collapseOK: (G, s) => s === 1 || (G.flags.alliance && G.t >= 200 * D) || own(G, '아이즈와카마쓰') === 1,
-    win: G => {
-      if (own(G, '아이즈와카마쓰') === 1 && (own(G, '센다이') === 1 || own(G, '요네자와') === 1 || G.sides[2].will < 30)) return { side: 1, why: '아이즈 쓰루가성이 떨어지고 동맹이 무너졌습니다. 마쓰다이라 가타모리가 성문을 엽니다. 신정부의 승리입니다.', kind: 'decisive' };
-      if (own(G, '교토') === 2 && G.t >= 10 * D && G.t < 60 * D && G.flags.kyotoHeld && G.t - G.flags.kyotoHeld > 7 * D) return { side: 2, why: '구막부군이 교토를 쥐고 조정을 손에 넣었습니다. 사쓰마·조슈는 역적이 되었습니다.', kind: 'decisive' };
-      if (own(G, '교토') === 2 && !G.flags.kyotoHeld) G.flags.kyotoHeld = G.t; else if (own(G, '교토') !== 2) G.flags.kyotoHeld = 0;
-      return null;
+    aims: {
+      1: [
+        { nm: '아이즈를 떨어뜨린다', why: '교토에서 조슈를 몰아낸 아이즈는 신정부가 끝까지 용서하지 않은 상대였습니다. 아이즈가 무너지면 동맹도 묶일 까닭을 잃습니다.', need: [A.own(['아이즈와카마쓰']), { e: (G, s) => { const a = own(G, '센다이') === s, b = own(G, '요네자와') === s, c = G.sides[2].will < 30; return { t: '센다이나 요네자와를 빼앗거나, 동맹의 전의를 30 아래로 꺾는다', ok: a || b || c }; } }], win: '아이즈 쓰루가성이 떨어지고 동맹이 무너졌습니다. 마쓰다이라 가타모리가 성문을 엽니다. 신정부의 승리입니다.' },
+        { nm: '동맹을 하나씩 떼어 낸다', why: '실제로도 요네자와와 센다이가 먼저 항복하고, 홀로 남은 아이즈가 그 뒤를 따랐습니다.', need: [A.own(['에도']), A.own(['센다이', '요네자와', '나가오카', '쓰루오카'], 3), A.siege('아이즈와카마쓰')], hold: 5, win: '센다이와 요네자와와 에치고가 차례로 돌아섰습니다. 구원을 바랄 곳이 없는 아이즈가 흰 깃발을 올립니다.' },
+        { nm: '해를 넘기지 않는다', out: true, win: '기한이 다 되었습니다. 오우의 동맹은 무너졌고, 신정부가 형세를 쥐었습니다.' },
+      ],
+      2: [
+        { nm: '교토를 쥐고 천황을 받든다', why: '비단 깃발은 천황을 모신 쪽에 오릅니다. 도바와 후시미의 싸움은 그 깃발을 누가 드느냐의 싸움이었습니다.', need: [A.own(['교토'])], hold: 7, win: '구막부군이 교토를 쥐고 조정을 손에 넣었습니다. 사쓰마·조슈는 역적이 되었습니다.' },
+        { nm: '동쪽에 따로 선다', why: '열번 동맹은 린노지노미야를 받들고 동쪽에 다른 조정을 세우려 했습니다. 에도와 오우가 이어져 있으면 나라는 둘로 갈라집니다.', from: 150, need: [A.own(['에도', '우쓰노미야', '시라카와', '아이즈와카마쓰', '센다이'])], hold: 14, win: '에도에서 센다이까지 동쪽이 하나로 이어졌습니다. 외국의 공사들이 두 정부를 나란히 대하고, 신정부는 화의를 청합니다.' },
+        { nm: '오우의 겨울까지 버틴다', why: '눈이 내리면 남쪽에서 온 군세는 고개를 넘지 못합니다.', end: true, need: [A.own(['아이즈와카마쓰', '센다이'])], win: '해가 저물도록 아이즈는 굳건합니다. 오우의 겨울이 관군을 막았습니다.' },
+      ],
     },
-    timeWin: G => (own(G, '아이즈와카마쓰') === 2 && own(G, '센다이') === 2) ? { side: 2, why: '해가 저물도록 아이즈는 굳건합니다. 오우의 겨울이 관군을 막았습니다.', kind: 'time' } : { side: 1, why: '기한이 다 되었습니다. 신정부가 형세를 쥐었습니다.', kind: 'time' },
     ai: {
       1: G => {
         const d = G.t / D, goals = [{ key: '교토', w: 14, hold: true }];
@@ -3673,7 +3752,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    1877 세이난 전쟁: 구마모토성 포위에서 시로야마까지 (규슈 지도)
    ============================================================ */
 (() => {
-  const D = 24;
+  const D = 24, A = SIM.AIM;
   const byTag = (G, t) => G.armies.find(a => !a.dead && (a.tag === t || (a.gens && a.gens.some(g => g.tag === t))));
   const own = (G, k) => G.PL[k] && G.PL[k].side;
   const spawn = (G, d) => SIM.addArmy(G, d);
@@ -3687,8 +3766,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     nengo: [[1877, 1, 1, '메이지 10년']],
     desc: '메이지 10년 (1877) 2월 15일, 눈 내리는 가고시마에서 사이고 다카모리를 받든 사쓰마 사족 1만 3천이 북으로 출발합니다. "정부에 묻고자 하는 바가 있다." 첫 목표는 다니 다테키의 구마모토 진대가 지키는 구마모토성. 정부는 하카타와 고쿠라로 여단을 실어 나르고, 바다로 사쓰마군의 등 뒤를 노립니다.',
     goal: {
-      1: '구마모토성은 50일 넘게 버틸 병량이 있습니다. 북쪽에서 다바루자카와 기치지 고개를 뚫고, 배로 히나구·야쓰시로에 상륙한 충배군과 함께 성을 구하십시오. 그 뒤 히토요시, 미야코노조, 미야자키, 노베오카를 거쳐 가고시마까지 사쓰마군을 몰아 사이고의 군을 꺾으면 이깁니다.',
-      2: '정부군 증원이 다 오기 전에 구마모토성을 떨어뜨리십시오. 성이 버티면 다바루자카 같은 고개에서 북쪽 증원을 막고, 사기가 높은 백병으로 적을 무너뜨려야 합니다. 정부의 전의가 꺾이거나 구마모토·후쿠오카를 쥐면 이깁니다.' },
+      1: '구마모토성은 50일 넘게 버틸 병량이 있습니다. 북쪽에서 다바루자카와 기치지 고개를 뚫고, 배로 히나구·야쓰시로에 상륙한 충배군과 함께 성을 구하십시오. 그 뒤 히토요시, 미야코노조, 미야자키를 거쳐 가고시마까지 거두면 사쓰마군은 돌아갈 땅을 잃습니다.',
+      2: '구마모토성 자체가 목적이 아닙니다. 성을 떨어뜨려 규슈와 온 나라의 사족이 따라 일어나게 하는 것이 목적입니다. 성이 버티면 다바루자카 같은 고개에서 북쪽 증원을 막으십시오. 성을 에워싸 두고 나가사키나 지쿠고로 나아가는 길도 있습니다.' },
     intro: '메이지 10년 2월 15일, 50년 만의 큰 눈 속에서 사쓰마군 선봉이 가고시마를 떠납니다.',
     water: { c: 1 }, // 바다는 정부 함대의 것
     sea: [[129.87, 32.75, 130.60, 32.40, 1, 6], [129.87, 32.75, 130.55, 31.59, 1, 8], [130.40, 33.60, 129.87, 32.75, 1, 4], [131.0, 33.85, 131.70, 32.58, 1, 6], [129.87, 32.75, 130.62, 32.51, 1, 6]],
@@ -3747,12 +3826,19 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       if (p.key === '히토요시' && p.side === 1) G.sides[2].adj -= 5;
     },
     onDestroy: (G, a) => { if (a.tag === 'saigo') { G.flags.saigoDead = true; SIM.say(G, '사이고 다카모리가 시로야마에서 쓰러졌습니다. "신스케, 이제 여기서 됐네."', { kind: 'event', big: true }); } },
-    win: G => {
-      if (G.flags.saigoDead && G.t > 20 * D) return { side: 1, why: '사이고가 쓰러지고 사쓰마군이 무너졌습니다. 정부군의 승리입니다.', kind: 'decisive' };
-      if (own(G, '구마모토') === 2 && own(G, '후쿠오카') === 2) return { side: 2, why: '구마모토와 후쿠오카가 사쓰마군의 손에 들어왔습니다. 규슈 사족이 들고일어나 정부가 흔들립니다.', kind: 'decisive' };
-      return null;
+    aims: {
+      1: [
+        { nm: '사이고를 꺾는다', why: '사쓰마의 병사들은 사이고 한 사람을 보고 따라나섰습니다.', from: 20, need: [A.flag('saigoDead', '사이고 다카모리를 쓰러뜨린다')], win: '사이고가 쓰러지고 사쓰마군이 무너졌습니다. 정부군의 승리입니다.' },
+        { nm: '근거지를 모두 거둔다', why: '정부는 구마모토를 구하는 한편 배를 보내 가고시마의 병기창과 관청을 먼저 눌렀습니다. 돌아갈 땅이 없는 군세는 산속으로 흩어집니다.', need: [A.own(['구마모토', '가고시마', '히토요시', '미야코노조', '미야자키', '노베오카'])], hold: 10, win: '가고시마와 미야자키가 정부의 손에 들어왔습니다. 총알도 쌀도 떨어진 사쓰마군이 산속에서 군을 풀었습니다.' },
+        { nm: '구마모토를 지킨 채 기한을 맞는다', out: true, win: '기한이 다 되었습니다. 정부군이 규슈를 쥐었습니다.' },
+      ],
+      2: [
+        { nm: '규슈의 사족을 일으킨다', why: '구마모토의 진대가 무너지면 정부에 불만을 품은 사족들이 곳곳에서 일어설 것이라 보았습니다. 사가와 아키즈키에서는 이미 한 번 일어섰습니다.', need: [A.own(['구마모토']), A.own(['후쿠오카', '구루메', '사가', '오이타', '다케다'], 2)], hold: 4, win: '구마모토가 떨어지고 사가와 지쿠고의 사족들이 칼을 들었습니다. 불길이 규슈를 넘어 도사로 번지자 정부가 사자를 보냅니다.' },
+        { nm: '후쿠오카까지 나아간다', why: '간몬의 물길이 코앞에 오면 정부는 규슈에 군을 내릴 곳을 잃습니다.', need: [A.own(['구마모토', '후쿠오카'])], win: '구마모토와 후쿠오카가 사쓰마군의 손에 들어왔습니다. 규슈 사족이 들고일어나 정부가 흔들립니다.' },
+        { nm: '나가사키의 배를 얻는다', why: '출진을 앞둔 군의에서는 나가사키의 군함을 빼앗아 곧장 도쿄로 가자는 말도 나왔습니다. 받아들여지지 않은 길입니다.', need: [A.own(['나가사키'])], hold: 5, win: '나가사키의 항구와 군함이 사쓰마군의 손에 들어왔습니다. 사이고가 배로 동쪽을 향한다는 소식에 도쿄가 뒤집혔습니다.' },
+        { nm: '꺾이지 않고 버틴다', why: '싸움이 길어지면 정부의 돈과 병사가 먼저 마릅니다.', end: true, need: [{ e: (G, s) => ({ t: '구마모토를 쥐거나, 전의가 상대보다 높다', ok: own(G, '구마모토') === 2 || G.sides[2].will > G.sides[1].will }) }], win: '기한이 다 되도록 사쓰마군은 꺾이지 않았습니다. 정부가 사이고의 물음에 답할 사자를 보냅니다.' },
+      ],
     },
-    timeWin: G => (own(G, '구마모토') === 2 || G.sides[2].will > G.sides[1].will) ? { side: 2, why: '기한이 다 되도록 사쓰마군은 꺾이지 않았습니다.', kind: 'time' } : { side: 1, why: '기한이 다 되었습니다. 정부군이 규슈를 쥐었습니다.', kind: 'time' },
     ai: {
       1: G => {
         const d = G.t / D, goals = [{ key: '구마모토', w: 16, hold: true }, { key: '후쿠오카', w: 8, hold: true }, { key: '고쿠라', w: 4, hold: true }];
@@ -10011,7 +10097,7 @@ const TACUI = (() => {
     c.beginPath(); c.moveTo(sx - r * 0.55, sy - r * 0.95); c.lineTo(sx + r * 0.55, sy - r * 0.95); c.lineTo(sx, sy - r * 1.3); c.closePath(); c.fill();
   }
   function drawPlaces(c, rel, now) {
-    const selP = UI.selP, boxes = [];
+    const selP = UI.selP, boxes = [], AMK = aimMarks();
     const pri = p => (p.id === selP ? 1000 : 0) + (p.sg ? 200 : 0) + (p.big ? 100 : 0) + p.vp * 10 + p.walls;
     const order = G.places.slice().sort((p, q) => pri(q) - pri(p));
     for (const p of order) {
@@ -10027,6 +10113,7 @@ const TACUI = (() => {
         c.lineWidth = 3; c.beginPath(); c.arc(sx, sy - 2, rr, Math.PI / 2, Math.PI / 2 + 6.283 * rg); c.stroke();
         if (p.sg.tsuke > 0.05) { c.lineWidth = 1.6; c.setLineDash([3, 2]); c.beginPath(); c.arc(sx, sy - 2, rr + 3.5, Math.PI / 2, Math.PI / 2 + 6.283 * Math.min(1, p.sg.tsuke)); c.stroke(); c.setLineDash([]); }
       }
+      if (AMK && AMK.has(p.id)) { c.strokeStyle = AMK.get(p.id); c.lineWidth = 2.6; c.setLineDash([5, 3]); c.beginPath(); c.arc(sx, sy - 2, (big ? 19 : 15) * zk, 0, 6.283); c.stroke(); c.setLineDash([]); }
       if (p.id === selP) { c.strokeStyle = '#d3a34a'; c.lineWidth = 2.5; c.beginPath(); c.arc(sx, sy - 2, (big ? 22 : 18) * zk, 0, 6.283); c.stroke(); }
       if (castle) castleGlyph(c, sx, sy, (big ? 10 : p.walls >= 3 ? 8.5 : 7) * zk, fill);
       else if (p.kind === 'pass') {
@@ -10405,7 +10492,7 @@ const TACUI = (() => {
       baseTick(ts);
       // 손대지 않을 때는 위층을 초당 30장쯤만 그린다
       const mv = V.s + V.ox * 7 + V.oy * 13 !== UI.vk; UI.vk = V.s + V.ox * 7 + V.oy * 13; if (mv || UI.box || ts - (UI.topT || 0) > 30) { UI.topT = ts; drawTop(); }
-      if (ts - UI.hudT > 200) { UI.hudT = ts; renderHud(); }
+      if (ts - UI.hudT > 200) { UI.hudT = ts; renderHud(); aimClock(); }
       if (ts - UI.listT > 450) { UI.listT = ts; rkTick(); if (UI.leftDirty) renderLeft(); if (UI.rightDirty) renderRight(); }
       tickToasts(ts);
     }
@@ -10452,6 +10539,41 @@ const TACUI = (() => {
     const mc = a.mor >= 60 ? 'var(--ok)' : a.mor >= 35 ? 'var(--warn)' : 'var(--bad)';
     return `<div class="ar ${sel ? 'sel' : ''}" data-a="${a.id}"><div class="mon" style="background:${S.c};color:${S.ink}">${esc(a.mon || '軍')}</div><div class="nm"><b>${esc(a.nm)}${bdg.join('')}</b><small>${esc(st)}</small>${ownView(a.side) ? `<span class="mini"><i style="width:${clamp(a.mor, 0, 100)}%;background:${mc}"></i></span>` : ''}</div><div class="cnt">${ownView(a.side) ? fmtMen(m) : roughMen(m)}</div></div>`;
   }
+  /* ---------------- 목표 ---------------- */
+  // 한 갈래를 카드로. 상대의 갈래는 겉으로 보이는 것(거점·지난 싸움)만 알려 준다
+  function aimCard(r, brief) {
+    const a = r.a, mine = !G.player || r.side === G.player, live = !brief && !G.over;
+    const st = !live ? (a.end || a.out ? '<span class="badge">기한에 판정</span>' : '')
+      : a.out ? `<span class="badge ${r.ok ? 'ok' : 'bad'}">${r.ok ? '지금은 이루어짐' : '지금은 어긋남'}</span>`
+      : a.end ? `<span class="badge ${r.ok ? 'ok' : ''}">기한에 판정 · ${r.ok ? '갖춤' : `${r.n}/${r.of}`}</span>`
+      : r.t0 != null && a.hold ? `<span class="badge br">${r.left < 1 ? '하루 안에 결판' : `앞으로 ${Math.ceil(r.left)}일`}</span>`
+      : r.wait ? `<span class="badge warn">${a.from + 1}일째부터 셈</span>` : `<span class="badge">${r.n}/${r.of}</span>`;
+    const body = a.out ? `<li>${r.out.length ? `기한 (${G.sc.days}일째)까지 상대의 ${r.out.map(o => `「${esc(o.a.nm)}」`).join(' · ')} 갈래를 막는다` : `기한 (${G.sc.days}일째)까지 상대가 어느 갈래도 이루지 못하게 한다`}</li>`
+      : r.parts.map(q => {
+        const hid = q.hid && !mine, c = hid || !q.of || q.of < 2 && q.l ? '' : ` <i>${q.u ? `${fmtMen(q.n)} / ${fmtMen(q.of)}${q.u}` : `${q.n}/${q.of}`}</i>`;
+        const pl = q.l && !brief ? `<div class="chips">${q.l.map(x => { const p = G.PL[x.k]; return `<button data-p="${p.id}" class="${x.ok ? 'ok' : ''}" title="지도에서 보기">${esc(x.nm)}</button>`; }).join('')}</div>` : q.l ? ` <span class="pl">${q.l.map(x => esc(x.nm)).join(' · ')}</span>` : '';
+        return `<li class="${!brief && q.ok && !hid ? 'ok' : ''}">${esc(q.t)}${brief ? '' : c}${hid && !brief ? ' <i>척후로 살펴야 함</i>' : ''}${pl}</li>`;
+      }).join('');
+    const ex = [a.k && a.k < (a.need || []).length ? (a.k === 1 ? '아래 가운데 하나' : `아래 가운데 ${a.k}가지`) : '', a.from ? `${a.from + 1}일째부터` : '', a.hold ? `갖춘 뒤 ${a.hold}일 유지` : ''].filter(Boolean).join(' · ');
+    return `<div class="aimc${live && r.ok ? ' ok' : ''}"><div class="ah"><b>${esc(a.nm)}</b>${st}</div>${a.why ? `<p>${esc(a.why)}</p>` : ''}${ex ? `<small>${ex}</small>` : ''}<ul>${body}</ul>${live && !a.out && r.parts.length > 1 || live && r.parts.some(q => q.of > 1 && (mine || !q.hid)) ? `<span class="mini"><i style="width:${Math.round(100 * (mine ? r.fr : Math.min(1, r.n / r.of)))}%;background:${col(r.side)};filter:brightness(1.5)"></i></span>` : ''}</div>`;
+  }
+  function aimList() {
+    const me = G.player || 1; if (!G.sc.aims) return '<div class="sub">정해진 갈래가 없습니다. 승점과 전의로 가립니다.</div>';
+    return [me, 3 - me].map(s => `<div class="grp"><h4>${G.player ? (s === me ? '이기는 길 — 어느 하나만 이루면 됩니다' : '상대가 노리는 것') : esc(sideOf(s).nm)}</h4>${SIM.aimsOf(G, s).map(r => aimCard(r)).join('')}</div>`).join('') + '<div class="sub" style="margin:0 4px">이 밖에 ${(G.sc.minDay || 3) + 1}일째부터는 전의가 0이 된 쪽이 집니다${G.sc.collapseOK ? ' (구막부·열번은 동맹이 갖춰지고 200일이 지나거나 아이즈를 잃은 뒤부터)' : ''}. 이 탭을 열어 두면 지도에 내 목표는 금빛, 상대가 노리는 곳은 붉은 고리로 표시됩니다.</div>';
+  }
+  // 지도에 두를 고리: 목표 탭을 열었을 때만
+  function aimMarks() {
+    if (UI.tab !== 'aim' || !G.sc.aims) return UI.aimM = null; if (UI.aimMt === G.t && UI.aimM) return UI.aimM; UI.aimMt = G.t;
+    const M = new Map(), me = G.player || 1; for (const s of [3 - me, me]) for (const r of SIM.aimsOf(G, s)) for (const q of r.parts) for (const x of q.l || []) { const p = G.PL[x.k]; if (!x.ok) M.set(p.id, s === me ? '#e8bd55' : '#d0513f'); }
+    return UI.aimM = M;
+  }
+  // 날수를 세고 있는 갈래를 화면 위에 띄운다
+  function aimClock() {
+    const el = $('aimCd'); if (!el) return; let L = []; if (G.sc.aims && !G.over && !UI.modal) for (const s of [1, 2]) for (const r of SIM.aimsOf(G, s)) if (r.t0 != null && r.a.hold && r.ok) L.push(`<button style="--c:${sideOf(s).c}"><b>${esc(sideOf(s).nm)}</b> 「${esc(r.a.nm)}」 ${r.left < 1 ? '하루 안에 결판' : `앞으로 ${Math.ceil(r.left)}일`}</button>`);
+    const h = L.join(''); if (el._h !== h) { el._h = h; el.innerHTML = h; el.hidden = !h; }
+  }
+  const setTab = k => { UI.tab = k; document.querySelectorAll('#pL .tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === k)); UI.leftDirty = true; renderLeft(); };
+  $('aimCd').addEventListener('click', () => { if (!G) return; setTab('aim'); $('pL').classList.add('open'); });
   function renderLeft() {
     if (UI.pDown) return; UI.leftDirty = false; const el = $('pLb'); let h = '';
     if (UI.tab === 'army') {
@@ -10498,7 +10620,8 @@ const TACUI = (() => {
           return `<div class="ar ${p.id === UI.selP ? 'sel' : ''}" data-p="${p.id}"><div class="mon" style="background:${col(p.side)};color:#fff;font-size:12px">${KIND[p.kind][0]}</div><div class="nm"><b>${esc(p.nm)} <span style="font-family:var(--mincho);color:var(--mute);font-weight:500">${esc(p.kj)}</span>${p.sg ? '<span class="badge bad">포위</span>' : ''}</b><small>${KIND[p.kind]}${p.walls ? ' · 성벽 ' + p.walls : ''} · 승점 ${p.vp}${dm && ownView(p.side) ? ' · 수비 ' + fmtMen(dm) : ''}</small></div><div class="cnt"></div></div>`;
         }).join('') + '</div>';
       }
-    } else if (UI.tab === 'realm') h += rkList();
+    } else if (UI.tab === 'aim') h += aimList();
+    else if (UI.tab === 'realm') h += rkList();
     else {
       const L = G.log.filter(e => !e.hide).slice(-150).reverse();
       h += '<div class="log">' + (L.length ? L.map(e => `<div class="${e.kind}" ${e.x != null ? `data-x="${e.x}" data-y="${e.y}"` : ''} ${e.bid ? `data-b="${e.bid}"` : ''}><time>${fmtDT(e.t)}</time>${esc(e.msg)}</div>`).join('') : '<div class="sub">아직 기록이 없습니다.</div>') + '</div>';
@@ -10841,6 +10964,7 @@ const TACUI = (() => {
     UI.modalDismiss = true;
     openModal(`<div class="sub2">${esc(G.sc.name)} · ${fmtDate(G.t)} · ${Math.floor(G.t / 24) + 1}일째</div><h1>${head}</h1><p>${esc(o.why)}</p>
       <table><tr><th>진영</th><th style="text-align:right">처음</th><th style="text-align:right">손실</th><th style="text-align:right">남은 병력</th><th style="text-align:right">회전 승</th><th style="text-align:right">승점</th><th style="text-align:right">전의</th></tr>${rows}</table>
+      ${G.sc.aims ? `<h2>양쪽의 목표</h2><table class="aimE">${[1, 2].flatMap(s => SIM.aimsOf(G, s).map(r => { const w = o.side === s && o.aim === r.a.nm; return `<tr${w ? ' class="w"' : ''}><td><b style="color:${col(s)}">${esc(sideOf(s).nm)}</b></td><td>${esc(r.a.nm)}</td><td class="n">${w ? '이룸' : r.a.out || r.a.end && o.kind !== 'time' ? '—' : r.ok ? '갖춤' : `${r.n}/${r.of}`}</td></tr>`; })).join('')}</table>` : ''}
       ${big.length ? `<h2>큰 회전</h2><table>${big.map(B => `<tr><td>${fmtDT(B.t0)}</td><td>${esc(B.nm)}</td><td>${B.winner ? esc(sideOf(B.winner).nm) + ' 승' : '무승부'}</td><td class="n">${fmtMen(B.s[1].men0 + B.s[2].men0)}</td></tr>`).join('')}</table>` : ''}
       <div class="row"><button class="btn" data-m="map">지도 계속 보기</button><button class="btn" data-m="menu">다른 시나리오</button><button class="btn pri" data-m="again">다시 하기</button></div>`,
       m => { closeModal(); if (m === 'again') start(G.sc, G.player); else if (m === 'menu') showStart(); });
@@ -10849,7 +10973,7 @@ const TACUI = (() => {
     const sc = G.sc, me = G.player;
     UI.modalDismiss = false;
     openModal(`<div class="sub2">${esc(sc.dateNote || '')} · ${esc(sc.op)}</div><h1>${esc(sc.name)}</h1><p>${esc(sc.desc)}</p>
-      ${me ? `<h2>${esc(sideOf(me).nm)}의 목표</h2><p>${esc(sc.goal[me])}</p>` : `<h2>관전</h2><p>두 진영 모두 AI가 지휘합니다. 시간을 빠르게 돌려 전역의 흐름을 지켜보십시오. 군세를 누르면 상태를 볼 수 있습니다.</p>`}
+      ${me ? `<h2>${esc(sideOf(me).nm)}의 목표</h2><p>${esc(sc.goal[me])}</p>${sc.aims ? `<h2>이기는 길</h2><p class="sub2">어느 하나만 이루면 이깁니다. 진척은 왼쪽 「목표」 탭에서 봅니다.</p><div class="aims">${SIM.aimsOf(G, me).map(r => aimCard(r, true)).join('')}</div><h2>상대가 노리는 것 · ${esc(sideOf(3 - me).nm)}</h2><div class="aims">${SIM.aimsOf(G, 3 - me).map(r => aimCard(r, true)).join('')}</div>` : ''}` : `<h2>관전</h2><p>두 진영 모두 AI가 지휘합니다. 시간을 빠르게 돌려 전역의 흐름을 지켜보십시오. 군세를 누르면 상태를 볼 수 있습니다.</p>`}
       <p class="sub2">${esc(sc.intro)}</p>
       <h2>다루는 법</h2><ul class="sub2" style="margin:0;padding-left:18px"><li>군세 깃발을 누르고 지도에서 <b>우클릭</b>하면 그곳으로 갑니다. 적 깃발을 고르면 쫓아가 칩니다.</li><li>적과 ${sc.contact || 3}km 안에서 맞닥뜨리면 회전이 벌어집니다. 낮에만 싸우고, 밤에는 진을 거둡니다. 지형·진지·고갯길은 지키는 쪽을 돕습니다.</li><li>적 성에 닿으면 포위합니다. 성벽이 날마다 무너지고, 다 무너지거나 병량이 떨어지면 항복합니다. [강습]으로 성벽을 오를 수도 있지만 성벽이 남아 있을수록 피해가 큽니다. 지키는 군세가 없는 성·마을은 곁을 지나가기만 해도 넘어옵니다.</li><li>아군 거점에서 멀어지면 보급이 끊겨 병량이 줄고, 굶주리면 병력과 사기가 빠집니다.</li><li>회전에서 지면 전의가 꺾입니다. 전의가 0이 되면 전쟁을 이어갈 수 없습니다.</li></ul>
       <div class="row"><button class="btn" data-m="menu">돌아가기</button><button class="btn pri" data-m="go">시작</button></div>`,
@@ -10904,6 +11028,7 @@ const TACUI = (() => {
       <h2>장수와 직책</h2><p class="sub2">왼쪽 <b>장수</b> 탭에 아군 장수가 모두 있습니다 (군세별, 또는 통솔·무용·지략·정치 순). 장수를 누르면 능력·성향·의리·특기와 임명·파견을 봅니다. 군세마다 맨 앞 장수가 <b>지휘</b>하고, 부장에게 직책을 하나씩 맡깁니다: <b>翼 우익</b>(전열이 길 때 오른쪽 날개) · <b>騎 기마대</b> · <b>砲 포대</b>는 회전에서 그 부대를 이끌고 그 장수의 성향대로 움직입니다 (맡긴 사람이 없으면 직책 없는 부장이, 그도 없으면 지휘관이 맡음). <b>師 군사</b>는 지휘관보다 지략이 높으면 그 차이의 7할을 군세의 지략에 더하고 (시야·척후·조략·계략·적정 읽기), <b>糧 병참</b>(小荷駄奉行)은 정치를 같은 식으로 거듭니다 (현지 조달·병사 수습). 군사·병참은 본진에 남아 전열을 맡지 않습니다. 직책을 맡은 부장의 특기는 모두, 직책 없는 부장의 특기는 셋까지 군세에 쓰입니다. 곁(2.5km)의 군세와는 <b>편성</b>(X)으로 바로 주고받고, 멀리 있는 군세에는 장수를 <b>보내면</b> 하루 약 60km를 말 달려 갑니다 (가는 동안은 어느 군세에도 없음). 총대장과 자기 가신단을 거느린 다이묘는 본진을 떠나지 않습니다.</p>
       <h2>진형과 계략</h2><p class="sub2">배치 때 편제에서 군마다 진형을 고릅니다: 횡진(기본) · 학익(날개로 감싸기) · 어린(정면 돌파) · 봉시(좁고 깊은 돌격) · 방원(사방 방어) · 안행(사격·측면). 통솔이 높을수록 효과가 큽니다. <b>계략</b>: <b>伏 복병</b>(배치 때 숲·마을 안 부대를 숨김. 들고 일어나 치는 첫 타격이 매우 세다), <b>鼓 고무</b>(본진 둘레 부대의 마음과 기세를 끌어올림, 관망하는 장수를 다잡기도), <b>離 이간</b>(적 군세 하나를 한동안 멈추게 하거나 떠나게 함. 지략 차이와 상대의 의리로 성공률이 정해짐). 적장도 성향과 지략에 따라 진형·복병·계략을 씁니다.</p>
       <h2>적의 작전 (敵情)</h2><p class="sub2">적 총대장은 병력비·병종·진지·성향(신중/대담/저돌)·통솔·무용·지략을 보고 작전을 고릅니다: <b>守 진지 고수</b>(자리를 지키며 지친 적만 되받아침) · <b>押 정면 압박</b> · <b>包 양익 포위</b>(병력이 넉넉할 때) · <b>迂 측면 우회</b>(기마나 지략이 있을 때 한쪽으로 크게 돌아 옆구리를 침) · <b>錐 중앙 돌파</b>(대담·무용이 높은 장수, 총대장 본진을 노림) · <b>誘 유인</b>(지략이 높은 장수: 가운데가 물러나 끌어들인 뒤 날개가 덮침) · <b>遲 지연</b>(크게 밀릴 때 사격하며 물러남). 싸움의 흐름에 따라 <b>返 반격</b>, <b>追 총공격</b>으로 바꾸거나 공세를 거두고 지키기도 합니다. 배치 때 척후가 적의 작전을 보고하며(아군 장수의 지략이 높을수록 잘 읽음), 계략 줄의 <b>敵情</b> 표에 보입니다. 읽지 못했으면 「?」로 남고, 우회대·유인처럼 눈에 띄는 움직임이 드러나면 그때 알려 줍니다.</p>
+      <h2>목표</h2><p class="sub2">시나리오마다 두 진영이 실제로 노린 것을 여러 갈래로 나누어 두었습니다. 왼쪽 <b>목표</b> 탭이나 <b>Q</b> 키로 갈래마다 갖춘 조건을 봅니다. 어느 하나만 이루면 이깁니다. 며칠을 지켜야 하는 갈래는 조건을 갖춘 때부터 날수를 세고, 조건이 깨지면 처음부터 다시 셉니다. 기한에 판정하는 갈래는 마지막 날에만 따집니다. 상대의 갈래도 함께 보이므로 무엇을 막아야 하는지 알 수 있습니다.</p>
       <h2>국과 석고</h2><p class="sub2">왼쪽 <b>국력</b> 탭이나 <b>G</b> 키로 지도를 옛 국(國)으로 나누어 봅니다. 「세력별」은 가장 많이 쥔 세력의 빛깔, 「석고별」은 국의 소출이 많을수록 짙습니다. 국이나 세력을 누르면 몫과 거점이 나옵니다. 거점을 빼앗으면 그 국에서 상대가 쥔 석고가 거점의 승점 비율만큼 넘어옵니다. 살펴보기만 하는 숫자라 싸움의 셈에는 들어가지 않습니다.</p>
       <h2>깃발 표식</h2><p class="sub2"><b>待</b> 아직 명령을 따르지 않음 · <b>?</b> 마음이 흔들리는 장수 · <b>糧</b> 병량이 떨어짐 · <b>急</b> 강행군. 깃발 아래 숫자는 병력입니다 (적은 대략).</p>
       <div class="row"><button class="btn pri" data-m="ok">닫기</button></div>`, () => { closeModal(); setPaused(was); });
@@ -11061,7 +11186,7 @@ const TACUI = (() => {
       const i = L.findIndex(a => a.id === UI.sel); selectArmy(L[(i + 1) % L.length].id, true); return;
     }
     if (e.key === 'Backspace') { e.preventDefault(); runCmd('cancel'); UI.rightKey = ''; renderRight(); return; }
-    if (k === 'u') { toggleSup(); return; } if (k === 'g') { rkToggle(); return; }
+    if (k === 'u') { toggleSup(); return; } if (k === 'q') { setTab(UI.tab === 'aim' ? 'army' : 'aim'); return; } if (k === 'g') { rkToggle(); return; }
     const C = CMDS.find(c => c.key.toLowerCase() === k); if (C) { runCmd(C.k); UI.rightKey = ''; renderRight(); }
   });
   $('mList').addEventListener('click', () => $('pL').classList.toggle('open'));

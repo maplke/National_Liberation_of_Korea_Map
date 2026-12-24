@@ -429,7 +429,7 @@
     c.beginPath(); c.moveTo(sx - r * 0.55, sy - r * 0.95); c.lineTo(sx + r * 0.55, sy - r * 0.95); c.lineTo(sx, sy - r * 1.3); c.closePath(); c.fill();
   }
   function drawPlaces(c, rel, now) {
-    const selP = UI.selP, boxes = [];
+    const selP = UI.selP, boxes = [], AMK = aimMarks();
     const pri = p => (p.id === selP ? 1000 : 0) + (p.sg ? 200 : 0) + (p.big ? 100 : 0) + p.vp * 10 + p.walls;
     const order = G.places.slice().sort((p, q) => pri(q) - pri(p));
     for (const p of order) {
@@ -445,6 +445,7 @@
         c.lineWidth = 3; c.beginPath(); c.arc(sx, sy - 2, rr, Math.PI / 2, Math.PI / 2 + 6.283 * rg); c.stroke();
         if (p.sg.tsuke > 0.05) { c.lineWidth = 1.6; c.setLineDash([3, 2]); c.beginPath(); c.arc(sx, sy - 2, rr + 3.5, Math.PI / 2, Math.PI / 2 + 6.283 * Math.min(1, p.sg.tsuke)); c.stroke(); c.setLineDash([]); }
       }
+      if (AMK && AMK.has(p.id)) { c.strokeStyle = AMK.get(p.id); c.lineWidth = 2.6; c.setLineDash([5, 3]); c.beginPath(); c.arc(sx, sy - 2, (big ? 19 : 15) * zk, 0, 6.283); c.stroke(); c.setLineDash([]); }
       if (p.id === selP) { c.strokeStyle = '#d3a34a'; c.lineWidth = 2.5; c.beginPath(); c.arc(sx, sy - 2, (big ? 22 : 18) * zk, 0, 6.283); c.stroke(); }
       if (castle) castleGlyph(c, sx, sy, (big ? 10 : p.walls >= 3 ? 8.5 : 7) * zk, fill);
       else if (p.kind === 'pass') {
@@ -823,7 +824,7 @@
       baseTick(ts);
       // 손대지 않을 때는 위층을 초당 30장쯤만 그린다
       const mv = V.s + V.ox * 7 + V.oy * 13 !== UI.vk; UI.vk = V.s + V.ox * 7 + V.oy * 13; if (mv || UI.box || ts - (UI.topT || 0) > 30) { UI.topT = ts; drawTop(); }
-      if (ts - UI.hudT > 200) { UI.hudT = ts; renderHud(); }
+      if (ts - UI.hudT > 200) { UI.hudT = ts; renderHud(); aimClock(); }
       if (ts - UI.listT > 450) { UI.listT = ts; rkTick(); if (UI.leftDirty) renderLeft(); if (UI.rightDirty) renderRight(); }
       tickToasts(ts);
     }
@@ -870,6 +871,41 @@
     const mc = a.mor >= 60 ? 'var(--ok)' : a.mor >= 35 ? 'var(--warn)' : 'var(--bad)';
     return `<div class="ar ${sel ? 'sel' : ''}" data-a="${a.id}"><div class="mon" style="background:${S.c};color:${S.ink}">${esc(a.mon || '軍')}</div><div class="nm"><b>${esc(a.nm)}${bdg.join('')}</b><small>${esc(st)}</small>${ownView(a.side) ? `<span class="mini"><i style="width:${clamp(a.mor, 0, 100)}%;background:${mc}"></i></span>` : ''}</div><div class="cnt">${ownView(a.side) ? fmtMen(m) : roughMen(m)}</div></div>`;
   }
+  /* ---------------- 목표 ---------------- */
+  // 한 갈래를 카드로. 상대의 갈래는 겉으로 보이는 것(거점·지난 싸움)만 알려 준다
+  function aimCard(r, brief) {
+    const a = r.a, mine = !G.player || r.side === G.player, live = !brief && !G.over;
+    const st = !live ? (a.end || a.out ? '<span class="badge">기한에 판정</span>' : '')
+      : a.out ? `<span class="badge ${r.ok ? 'ok' : 'bad'}">${r.ok ? '지금은 이루어짐' : '지금은 어긋남'}</span>`
+      : a.end ? `<span class="badge ${r.ok ? 'ok' : ''}">기한에 판정 · ${r.ok ? '갖춤' : `${r.n}/${r.of}`}</span>`
+      : r.t0 != null && a.hold ? `<span class="badge br">${r.left < 1 ? '하루 안에 결판' : `앞으로 ${Math.ceil(r.left)}일`}</span>`
+      : r.wait ? `<span class="badge warn">${a.from + 1}일째부터 셈</span>` : `<span class="badge">${r.n}/${r.of}</span>`;
+    const body = a.out ? `<li>${r.out.length ? `기한 (${G.sc.days}일째)까지 상대의 ${r.out.map(o => `「${esc(o.a.nm)}」`).join(' · ')} 갈래를 막는다` : `기한 (${G.sc.days}일째)까지 상대가 어느 갈래도 이루지 못하게 한다`}</li>`
+      : r.parts.map(q => {
+        const hid = q.hid && !mine, c = hid || !q.of || q.of < 2 && q.l ? '' : ` <i>${q.u ? `${fmtMen(q.n)} / ${fmtMen(q.of)}${q.u}` : `${q.n}/${q.of}`}</i>`;
+        const pl = q.l && !brief ? `<div class="chips">${q.l.map(x => { const p = G.PL[x.k]; return `<button data-p="${p.id}" class="${x.ok ? 'ok' : ''}" title="지도에서 보기">${esc(x.nm)}</button>`; }).join('')}</div>` : q.l ? ` <span class="pl">${q.l.map(x => esc(x.nm)).join(' · ')}</span>` : '';
+        return `<li class="${!brief && q.ok && !hid ? 'ok' : ''}">${esc(q.t)}${brief ? '' : c}${hid && !brief ? ' <i>척후로 살펴야 함</i>' : ''}${pl}</li>`;
+      }).join('');
+    const ex = [a.k && a.k < (a.need || []).length ? (a.k === 1 ? '아래 가운데 하나' : `아래 가운데 ${a.k}가지`) : '', a.from ? `${a.from + 1}일째부터` : '', a.hold ? `갖춘 뒤 ${a.hold}일 유지` : ''].filter(Boolean).join(' · ');
+    return `<div class="aimc${live && r.ok ? ' ok' : ''}"><div class="ah"><b>${esc(a.nm)}</b>${st}</div>${a.why ? `<p>${esc(a.why)}</p>` : ''}${ex ? `<small>${ex}</small>` : ''}<ul>${body}</ul>${live && !a.out && r.parts.length > 1 || live && r.parts.some(q => q.of > 1 && (mine || !q.hid)) ? `<span class="mini"><i style="width:${Math.round(100 * (mine ? r.fr : Math.min(1, r.n / r.of)))}%;background:${col(r.side)};filter:brightness(1.5)"></i></span>` : ''}</div>`;
+  }
+  function aimList() {
+    const me = G.player || 1; if (!G.sc.aims) return '<div class="sub">정해진 갈래가 없습니다. 승점과 전의로 가립니다.</div>';
+    return [me, 3 - me].map(s => `<div class="grp"><h4>${G.player ? (s === me ? '이기는 길 — 어느 하나만 이루면 됩니다' : '상대가 노리는 것') : esc(sideOf(s).nm)}</h4>${SIM.aimsOf(G, s).map(r => aimCard(r)).join('')}</div>`).join('') + '<div class="sub" style="margin:0 4px">이 밖에 ${(G.sc.minDay || 3) + 1}일째부터는 전의가 0이 된 쪽이 집니다${G.sc.collapseOK ? ' (구막부·열번은 동맹이 갖춰지고 200일이 지나거나 아이즈를 잃은 뒤부터)' : ''}. 이 탭을 열어 두면 지도에 내 목표는 금빛, 상대가 노리는 곳은 붉은 고리로 표시됩니다.</div>';
+  }
+  // 지도에 두를 고리: 목표 탭을 열었을 때만
+  function aimMarks() {
+    if (UI.tab !== 'aim' || !G.sc.aims) return UI.aimM = null; if (UI.aimMt === G.t && UI.aimM) return UI.aimM; UI.aimMt = G.t;
+    const M = new Map(), me = G.player || 1; for (const s of [3 - me, me]) for (const r of SIM.aimsOf(G, s)) for (const q of r.parts) for (const x of q.l || []) { const p = G.PL[x.k]; if (!x.ok) M.set(p.id, s === me ? '#e8bd55' : '#d0513f'); }
+    return UI.aimM = M;
+  }
+  // 날수를 세고 있는 갈래를 화면 위에 띄운다
+  function aimClock() {
+    const el = $('aimCd'); if (!el) return; let L = []; if (G.sc.aims && !G.over && !UI.modal) for (const s of [1, 2]) for (const r of SIM.aimsOf(G, s)) if (r.t0 != null && r.a.hold && r.ok) L.push(`<button style="--c:${sideOf(s).c}"><b>${esc(sideOf(s).nm)}</b> 「${esc(r.a.nm)}」 ${r.left < 1 ? '하루 안에 결판' : `앞으로 ${Math.ceil(r.left)}일`}</button>`);
+    const h = L.join(''); if (el._h !== h) { el._h = h; el.innerHTML = h; el.hidden = !h; }
+  }
+  const setTab = k => { UI.tab = k; document.querySelectorAll('#pL .tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === k)); UI.leftDirty = true; renderLeft(); };
+  $('aimCd').addEventListener('click', () => { if (!G) return; setTab('aim'); $('pL').classList.add('open'); });
   function renderLeft() {
     if (UI.pDown) return; UI.leftDirty = false; const el = $('pLb'); let h = '';
     if (UI.tab === 'army') {
@@ -916,7 +952,8 @@
           return `<div class="ar ${p.id === UI.selP ? 'sel' : ''}" data-p="${p.id}"><div class="mon" style="background:${col(p.side)};color:#fff;font-size:12px">${KIND[p.kind][0]}</div><div class="nm"><b>${esc(p.nm)} <span style="font-family:var(--mincho);color:var(--mute);font-weight:500">${esc(p.kj)}</span>${p.sg ? '<span class="badge bad">포위</span>' : ''}</b><small>${KIND[p.kind]}${p.walls ? ' · 성벽 ' + p.walls : ''} · 승점 ${p.vp}${dm && ownView(p.side) ? ' · 수비 ' + fmtMen(dm) : ''}</small></div><div class="cnt"></div></div>`;
         }).join('') + '</div>';
       }
-    } else if (UI.tab === 'realm') h += rkList();
+    } else if (UI.tab === 'aim') h += aimList();
+    else if (UI.tab === 'realm') h += rkList();
     else {
       const L = G.log.filter(e => !e.hide).slice(-150).reverse();
       h += '<div class="log">' + (L.length ? L.map(e => `<div class="${e.kind}" ${e.x != null ? `data-x="${e.x}" data-y="${e.y}"` : ''} ${e.bid ? `data-b="${e.bid}"` : ''}><time>${fmtDT(e.t)}</time>${esc(e.msg)}</div>`).join('') : '<div class="sub">아직 기록이 없습니다.</div>') + '</div>';
@@ -1259,6 +1296,7 @@
     UI.modalDismiss = true;
     openModal(`<div class="sub2">${esc(G.sc.name)} · ${fmtDate(G.t)} · ${Math.floor(G.t / 24) + 1}일째</div><h1>${head}</h1><p>${esc(o.why)}</p>
       <table><tr><th>진영</th><th style="text-align:right">처음</th><th style="text-align:right">손실</th><th style="text-align:right">남은 병력</th><th style="text-align:right">회전 승</th><th style="text-align:right">승점</th><th style="text-align:right">전의</th></tr>${rows}</table>
+      ${G.sc.aims ? `<h2>양쪽의 목표</h2><table class="aimE">${[1, 2].flatMap(s => SIM.aimsOf(G, s).map(r => { const w = o.side === s && o.aim === r.a.nm; return `<tr${w ? ' class="w"' : ''}><td><b style="color:${col(s)}">${esc(sideOf(s).nm)}</b></td><td>${esc(r.a.nm)}</td><td class="n">${w ? '이룸' : r.a.out || r.a.end && o.kind !== 'time' ? '—' : r.ok ? '갖춤' : `${r.n}/${r.of}`}</td></tr>`; })).join('')}</table>` : ''}
       ${big.length ? `<h2>큰 회전</h2><table>${big.map(B => `<tr><td>${fmtDT(B.t0)}</td><td>${esc(B.nm)}</td><td>${B.winner ? esc(sideOf(B.winner).nm) + ' 승' : '무승부'}</td><td class="n">${fmtMen(B.s[1].men0 + B.s[2].men0)}</td></tr>`).join('')}</table>` : ''}
       <div class="row"><button class="btn" data-m="map">지도 계속 보기</button><button class="btn" data-m="menu">다른 시나리오</button><button class="btn pri" data-m="again">다시 하기</button></div>`,
       m => { closeModal(); if (m === 'again') start(G.sc, G.player); else if (m === 'menu') showStart(); });
@@ -1267,7 +1305,7 @@
     const sc = G.sc, me = G.player;
     UI.modalDismiss = false;
     openModal(`<div class="sub2">${esc(sc.dateNote || '')} · ${esc(sc.op)}</div><h1>${esc(sc.name)}</h1><p>${esc(sc.desc)}</p>
-      ${me ? `<h2>${esc(sideOf(me).nm)}의 목표</h2><p>${esc(sc.goal[me])}</p>` : `<h2>관전</h2><p>두 진영 모두 AI가 지휘합니다. 시간을 빠르게 돌려 전역의 흐름을 지켜보십시오. 군세를 누르면 상태를 볼 수 있습니다.</p>`}
+      ${me ? `<h2>${esc(sideOf(me).nm)}의 목표</h2><p>${esc(sc.goal[me])}</p>${sc.aims ? `<h2>이기는 길</h2><p class="sub2">어느 하나만 이루면 이깁니다. 진척은 왼쪽 「목표」 탭에서 봅니다.</p><div class="aims">${SIM.aimsOf(G, me).map(r => aimCard(r, true)).join('')}</div><h2>상대가 노리는 것 · ${esc(sideOf(3 - me).nm)}</h2><div class="aims">${SIM.aimsOf(G, 3 - me).map(r => aimCard(r, true)).join('')}</div>` : ''}` : `<h2>관전</h2><p>두 진영 모두 AI가 지휘합니다. 시간을 빠르게 돌려 전역의 흐름을 지켜보십시오. 군세를 누르면 상태를 볼 수 있습니다.</p>`}
       <p class="sub2">${esc(sc.intro)}</p>
       <h2>다루는 법</h2><ul class="sub2" style="margin:0;padding-left:18px"><li>군세 깃발을 누르고 지도에서 <b>우클릭</b>하면 그곳으로 갑니다. 적 깃발을 고르면 쫓아가 칩니다.</li><li>적과 ${sc.contact || 3}km 안에서 맞닥뜨리면 회전이 벌어집니다. 낮에만 싸우고, 밤에는 진을 거둡니다. 지형·진지·고갯길은 지키는 쪽을 돕습니다.</li><li>적 성에 닿으면 포위합니다. 성벽이 날마다 무너지고, 다 무너지거나 병량이 떨어지면 항복합니다. [강습]으로 성벽을 오를 수도 있지만 성벽이 남아 있을수록 피해가 큽니다. 지키는 군세가 없는 성·마을은 곁을 지나가기만 해도 넘어옵니다.</li><li>아군 거점에서 멀어지면 보급이 끊겨 병량이 줄고, 굶주리면 병력과 사기가 빠집니다.</li><li>회전에서 지면 전의가 꺾입니다. 전의가 0이 되면 전쟁을 이어갈 수 없습니다.</li></ul>
       <div class="row"><button class="btn" data-m="menu">돌아가기</button><button class="btn pri" data-m="go">시작</button></div>`,
@@ -1322,6 +1360,7 @@
       <h2>장수와 직책</h2><p class="sub2">왼쪽 <b>장수</b> 탭에 아군 장수가 모두 있습니다 (군세별, 또는 통솔·무용·지략·정치 순). 장수를 누르면 능력·성향·의리·특기와 임명·파견을 봅니다. 군세마다 맨 앞 장수가 <b>지휘</b>하고, 부장에게 직책을 하나씩 맡깁니다: <b>翼 우익</b>(전열이 길 때 오른쪽 날개) · <b>騎 기마대</b> · <b>砲 포대</b>는 회전에서 그 부대를 이끌고 그 장수의 성향대로 움직입니다 (맡긴 사람이 없으면 직책 없는 부장이, 그도 없으면 지휘관이 맡음). <b>師 군사</b>는 지휘관보다 지략이 높으면 그 차이의 7할을 군세의 지략에 더하고 (시야·척후·조략·계략·적정 읽기), <b>糧 병참</b>(小荷駄奉行)은 정치를 같은 식으로 거듭니다 (현지 조달·병사 수습). 군사·병참은 본진에 남아 전열을 맡지 않습니다. 직책을 맡은 부장의 특기는 모두, 직책 없는 부장의 특기는 셋까지 군세에 쓰입니다. 곁(2.5km)의 군세와는 <b>편성</b>(X)으로 바로 주고받고, 멀리 있는 군세에는 장수를 <b>보내면</b> 하루 약 60km를 말 달려 갑니다 (가는 동안은 어느 군세에도 없음). 총대장과 자기 가신단을 거느린 다이묘는 본진을 떠나지 않습니다.</p>
       <h2>진형과 계략</h2><p class="sub2">배치 때 편제에서 군마다 진형을 고릅니다: 횡진(기본) · 학익(날개로 감싸기) · 어린(정면 돌파) · 봉시(좁고 깊은 돌격) · 방원(사방 방어) · 안행(사격·측면). 통솔이 높을수록 효과가 큽니다. <b>계략</b>: <b>伏 복병</b>(배치 때 숲·마을 안 부대를 숨김. 들고 일어나 치는 첫 타격이 매우 세다), <b>鼓 고무</b>(본진 둘레 부대의 마음과 기세를 끌어올림, 관망하는 장수를 다잡기도), <b>離 이간</b>(적 군세 하나를 한동안 멈추게 하거나 떠나게 함. 지략 차이와 상대의 의리로 성공률이 정해짐). 적장도 성향과 지략에 따라 진형·복병·계략을 씁니다.</p>
       <h2>적의 작전 (敵情)</h2><p class="sub2">적 총대장은 병력비·병종·진지·성향(신중/대담/저돌)·통솔·무용·지략을 보고 작전을 고릅니다: <b>守 진지 고수</b>(자리를 지키며 지친 적만 되받아침) · <b>押 정면 압박</b> · <b>包 양익 포위</b>(병력이 넉넉할 때) · <b>迂 측면 우회</b>(기마나 지략이 있을 때 한쪽으로 크게 돌아 옆구리를 침) · <b>錐 중앙 돌파</b>(대담·무용이 높은 장수, 총대장 본진을 노림) · <b>誘 유인</b>(지략이 높은 장수: 가운데가 물러나 끌어들인 뒤 날개가 덮침) · <b>遲 지연</b>(크게 밀릴 때 사격하며 물러남). 싸움의 흐름에 따라 <b>返 반격</b>, <b>追 총공격</b>으로 바꾸거나 공세를 거두고 지키기도 합니다. 배치 때 척후가 적의 작전을 보고하며(아군 장수의 지략이 높을수록 잘 읽음), 계략 줄의 <b>敵情</b> 표에 보입니다. 읽지 못했으면 「?」로 남고, 우회대·유인처럼 눈에 띄는 움직임이 드러나면 그때 알려 줍니다.</p>
+      <h2>목표</h2><p class="sub2">시나리오마다 두 진영이 실제로 노린 것을 여러 갈래로 나누어 두었습니다. 왼쪽 <b>목표</b> 탭이나 <b>Q</b> 키로 갈래마다 갖춘 조건을 봅니다. 어느 하나만 이루면 이깁니다. 며칠을 지켜야 하는 갈래는 조건을 갖춘 때부터 날수를 세고, 조건이 깨지면 처음부터 다시 셉니다. 기한에 판정하는 갈래는 마지막 날에만 따집니다. 상대의 갈래도 함께 보이므로 무엇을 막아야 하는지 알 수 있습니다.</p>
       <h2>국과 석고</h2><p class="sub2">왼쪽 <b>국력</b> 탭이나 <b>G</b> 키로 지도를 옛 국(國)으로 나누어 봅니다. 「세력별」은 가장 많이 쥔 세력의 빛깔, 「석고별」은 국의 소출이 많을수록 짙습니다. 국이나 세력을 누르면 몫과 거점이 나옵니다. 거점을 빼앗으면 그 국에서 상대가 쥔 석고가 거점의 승점 비율만큼 넘어옵니다. 살펴보기만 하는 숫자라 싸움의 셈에는 들어가지 않습니다.</p>
       <h2>깃발 표식</h2><p class="sub2"><b>待</b> 아직 명령을 따르지 않음 · <b>?</b> 마음이 흔들리는 장수 · <b>糧</b> 병량이 떨어짐 · <b>急</b> 강행군. 깃발 아래 숫자는 병력입니다 (적은 대략).</p>
       <div class="row"><button class="btn pri" data-m="ok">닫기</button></div>`, () => { closeModal(); setPaused(was); });
@@ -1479,7 +1518,7 @@
       const i = L.findIndex(a => a.id === UI.sel); selectArmy(L[(i + 1) % L.length].id, true); return;
     }
     if (e.key === 'Backspace') { e.preventDefault(); runCmd('cancel'); UI.rightKey = ''; renderRight(); return; }
-    if (k === 'u') { toggleSup(); return; } if (k === 'g') { rkToggle(); return; }
+    if (k === 'u') { toggleSup(); return; } if (k === 'q') { setTab(UI.tab === 'aim' ? 'army' : 'aim'); return; } if (k === 'g') { rkToggle(); return; }
     const C = CMDS.find(c => c.key.toLowerCase() === k); if (C) { runCmd(C.k); UI.rightKey = ''; renderRight(); }
   });
   $('mList').addEventListener('click', () => $('pL').classList.toggle('open'));

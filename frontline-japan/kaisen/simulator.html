@@ -2321,13 +2321,58 @@ const SIM = (() => {
     if (G.sc.tick) G.sc.tick(G);
     if (h === 0 || G.t % 6 === 0) checkEnd(G);
   }
+  /* ---------------- 목표 ----------------
+     sc.aims[편] = [{ nm, why, need: [조건…], k, hold, from, win, end, out }]
+       need  모두 이루면 (k 를 주면 그 수만큼만) 목표를 갖춘 것으로 본다
+       hold  갖춘 채로 지켜야 하는 날수. from 은 그 날째부터 따진다
+       end   기한이 되었을 때만 따지는 목표,  out  상대의 end 목표를 막아 내면 이기는 쪽
+     조건은 AIM.* 로 만든다. 판정·화면·AI 가 모두 같은 자료를 읽는다 */
+  const AIM = {
+    // 거점을 쥔다. n 을 주면 그 가운데 n 곳
+    own: (L, n, t) => ({ keys: L, e: (G, s) => {
+      const l = L.filter(k => G.PL[k]).map(k => ({ k, nm: G.PL[k].nm, ok: G.PL[k].side === s })), of = Math.min(n || l.length, l.length), c = l.filter(x => x.ok).length;
+      return { t: t || (of < l.length ? `다음 가운데 ${of}곳을 쥔다` : l.length > 1 ? '다음을 모두 쥔다' : '다음을 쥔다'), n: c, of, ok: c >= of, l };
+    } }),
+    flag: (f, t) => ({ e: G => ({ t, ok: !!G.flags[f] }) }),
+    // 그 밖의 물음. hid 는 상대편에게는 형편을 알려 주지 않는 조건
+    test: (t, fn, hid) => ({ e: (G, s) => ({ t, ok: !!fn(G, s), hid: !!hid }) }),
+    num: (t, of, fn) => ({ e: (G, s) => { const n = fn(G, s); return { t, n, of, ok: n >= of }; } }),
+    // 아군이 그 둘레에 men 명 넘게 들어서 있다
+    host: (t, L, r, men) => ({ go: L, e: (G, s) => { let m = 0; for (const k of L) { const p = G.PL[k]; if (!p) continue; let c = 0; for (const a of G.armies) if (!a.dead && a.side === s && a.st !== 'rout' && !a.passive && hyp(a.x - p.x, a.y - p.y) < r) c += menOf(a); if (c > m) m = c; } return { t, n: Math.round(m / 100) * 100, of: men, u: '명', ok: m >= men, hid: true, l: L.filter(k => G.PL[k]).map(k => ({ k, nm: G.PL[k].nm })) }; } }),
+    free: k => ({ e: G => ({ t: `${G.PL[k].nm}성이 포위되어 있지 않다`, ok: !G.PL[k].sg }) }),
+    siege: k => ({ e: (G, s) => ({ t: `${G.PL[k].nm}성을 에워싸고 있다`, ok: G.PL[k].side === s || !!G.PL[k].sg }) }),
+  };
+  function aimState(G, s, i) {
+    const a = G.sc.aims[s][i], S = (G.aim || {})[s + '.' + i] || {};
+    if (a.out) { const F = (G.sc.aims[3 - s] || []).map((b, j) => ({ b, j })).filter(x => x.b.end).map(x => aimState(G, 3 - s, x.j)); return { a, i, side: s, out: F, parts: [], ok: !F.some(x => x.ok), fr: 0, t0: null }; }
+    const parts = a.need.map(q => q.e(G, s)), of = a.k || parts.length, n = parts.filter(q => q.ok).length;
+    const fr = parts.map(q => (q.ok ? 1 : q.of ? clamp(q.n / q.of, 0, 1) : 0)).sort((x, y) => y - x).slice(0, of).reduce((x, y) => x + y, 0) / of;
+    return { a, i, side: s, parts, n, of, fr, ok: n >= of && G.t >= (a.from || 0) * 24, wait: n >= of && G.t < (a.from || 0) * 24, t0: S.t0 != null ? S.t0 : null, left: S.t0 != null ? Math.max(0, (a.hold || 0) - (G.t - S.t0) / 24) : a.hold || 0 };
+  }
+  const aimsOf = (G, s) => (G.sc.aims && G.sc.aims[s] || []).map((a, i) => aimState(G, s, i));
+  function aimTick(G) {
+    if (!G.sc.aims) return null; const M = G.aim || (G.aim = {});
+    for (const s of [1, 2]) for (let i = 0; i < G.sc.aims[s].length; i++) {
+      const a = G.sc.aims[s][i]; if (a.end || a.out) continue;
+      const S = M[s + '.' + i] || (M[s + '.' + i] = { t0: null, say: -1e9 }), r = aimState(G, s, i), nm = G.sc.sides[s].nm;
+      if (r.ok) {
+        if (S.t0 == null) { S.t0 = G.t; if (a.hold && G.t - S.say > 96) { S.say = G.t; S.told = true; say(G, `${nm}이 「${a.nm}」의 조건을 갖추었습니다. ${a.hold}일 동안 지켜 내면 이깁니다.`, { kind: 'aim', big: true, side: s }); } }
+        if (G.t - S.t0 >= (a.hold || 0) * 24) return { side: s, why: a.win, kind: 'decisive', aim: a.nm };
+      } else if (S.t0 != null) { S.t0 = null; if (S.told) { S.told = false; say(G, `${nm}의 「${a.nm}」: 조건이 깨졌습니다. 날수를 처음부터 다시 셉니다.`, { kind: 'aim', side: s }); } }
+    }
+    return null;
+  }
+  function aimEnd(G) {
+    if (!G.sc.aims) return null; const L = [1, 2].flatMap(s => aimsOf(G, s));
+    const w = L.find(r => r.a.end && r.ok) || L.find(r => r.a.out); return w ? { side: w.side, why: w.a.win, kind: 'time', aim: w.a.nm } : null;
+  }
   function checkEnd(G) {
     if (G.over) return;
-    const w = G.sc.win && G.sc.win(G);
+    const w = aimTick(G) || (G.sc.win && G.sc.win(G));
     if (w) { G.over = w; say(G, w.why, { kind: 'end', big: true }); return; }
-    for (const s of [1, 2]) if (G.sides[s].will <= 0 && dayOf(G) >= (G.sc.minDay || 3) && (!G.sc.collapseOK || G.sc.collapseOK(G, s))) { G.over = { side: 3 - s, why: `${G.sc.sides[s].nm} 전의 상실`, kind: 'will' }; say(G, G.over.why, { kind: 'end', big: true }); return; }
+    for (const s of [1, 2]) if (G.sides[s].will <= 0 && dayOf(G) >= (G.sc.minDay || 3) && (!G.sc.collapseOK || G.sc.collapseOK(G, s))) { G.over = { side: 3 - s, why: `${G.sc.sides[s].nm} 전의 상실`, kind: 'will', aim: '상대의 전의를 꺾음' }; say(G, G.over.why, { kind: 'end', big: true }); return; }
     if (G.t >= G.sc.days * 24) {
-      const v1 = vpOf(G, 1), v2 = vpOf(G, 2), tot = Math.max(1, v1 + v2), f = G.sc.timeWin ? G.sc.timeWin(G) : null;
+      const v1 = vpOf(G, 1), v2 = vpOf(G, 2), tot = Math.max(1, v1 + v2), f = aimEnd(G) || (G.sc.timeWin ? G.sc.timeWin(G) : null);
       G.over = f || { side: v1 / tot >= (G.sc.vpNeed || 0.6) ? 1 : 2, why: '기한이 다 되었습니다', kind: 'time' };
       say(G, G.over.why, { kind: 'end', big: true });
     }
@@ -2348,7 +2393,7 @@ const SIM = (() => {
     invest: (G, tag, key) => { const a = H.byTag(G, tag), p = G.PL[key]; if (!a || !p) return; a.x = p.x; a.y = p.y; a.v = p.v; a.path = null; a.st = 'siege'; a.siege = p.id; a.ord = 'siege'; },
   };
 
-  return { H, withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, mapFor, mapKey, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
+  return { H, AIM, aimsOf, withHouses, DIFF, clamp, hyp, rng, ERA, MIX, mkUnits, menOf, prepMap, mapFor, mapKey, buildAdj, dij, trace, srcOf, edgeK, newGame, addArmy, addPlace, placeAt, alive, locked, canCmd, hourOf, dayOf, dateOf, daylight,
     routeSegs, legPts, ROADS, roadOf, colKm, colF, roadFree, edgeSpeed, pathHours, marchInfo, congest, book, LOSS_K, chouChance, persuadeCastle, splitMarch, visR, seesXY, placeVisR, cavFrac, hqOf, msgDelay, sendOrder, pendOf, cancelPend, wxRoad, wxAt, wxCast, wxLv, wxMake, wxPreset, WX_PRE, WC, farmSeason, SUP_OUT, SUP_DAYS, supOut, supEff, supWhy, seasonM, RATION, supTrace, supShare, castleGrip,
     ENT, entStage, entFx, dropEnt, SUP_R, supInfo, forage, entRate, ENT_PASSIVE, workAt, trapInfo, trapped, lunarOf, eraOf, lunarTxt, dayTxt, say, order, attackArmy, stop, enterPlace, enterPart, enterFit, roomOf, roomLeft, menIn, fits, siegeNeed, waterOf, slipChance, raidPlan, raidGo, RAID_H, leavePlace, split, merge, speedOf, powOf, strength, hostile, fieldOK, inBattle, withdraw, wdCost, assault, surrender, capture, defenders, nearPlace, retreatTo, enemyBlock,
     vpOf, sideMen, supply, step, AB, HAS, reorg, setCommander, applyCmd, fixRoles, setRole, genETA, canSendGen, sendGen, GEN_KMH, checkEnd, startBattle, joinBattle, destroy, CONTACT, JOIN, edgeH };
@@ -2459,6 +2504,21 @@ const AI = (() => {
     if (G._frK !== k) { G._frK = k; G._frT = G.t; }
     return clamp(((G.t - G._frT) / 24 - 7) / 21, 0, 1);
   }
+  // 승리 조건을 읽고 목표의 무게를 고친다: 거의 이룬 갈래는 마저 이루고, 갖춘 조건은 날수가 찰 때까지 지키며, 상대가 이루어 가는 갈래는 막는다
+  function aimGoals(G, side, goals) {
+    if (!SIM.aimsOf || !G.sc.aims) return;
+    const add = (k, w, hold) => { const p = G.PL[k]; if (!p) return; const g = goals.find(g => g.key === p.key && !!g.hold === hold); if (g) g.w = Math.max(g.w, w); else goals.push({ key: p.key, w, hold, p }); };
+    const late = clamp(G.t / (G.sc.days * 24), 0, 1);
+    for (const s of [1, 2]) for (const r of SIM.aimsOf(G, s)) {
+      if (r.a.out || r.wait && r.a.from * 24 - G.t > 240) continue;
+      const near = r.a.end ? r.fr * late : r.fr; if (near < 0.45 && !r.ok) continue;
+      for (const q of r.parts) for (const x of q.l || []) {
+        const p = G.PL[x.k], cnt = r.t0 != null ? 1 : 0;
+        if (s === side) { if (p.side === side) { if (r.ok || near > 0.7) add(x.k, 4 + 5 * near + 4 * cnt, true); } else if (!q.ok && 'ok' in x) add(x.k, 3 + 7 * near, false); }
+        else if (p.side === side) { if (!q.ok && 'ok' in x) add(x.k, 3 + 6 * near, true); } else if ('ok' in x && (cnt || near > 0.8)) add(x.k, 5 + 5 * cnt, false);
+      }
+    }
+  }
   function plan(G, side) {
     const FZ = G._fz || (G._fz = {}); FZ[side] = adapt(G, side) ? frozen(G, side) : 0;
     const sc = G.sc, S = (sc.ai && sc.ai[side] && sc.ai[side](G)) || {};
@@ -2466,6 +2526,7 @@ const AI = (() => {
     // 이미 가진 거점을 '빼앗을' 까닭은 없다
     const goals = (S.goals || defaultGoals(G, side)).map(g => ({ ...g, p: G.PL[g.key] })).filter(g => g.p && (g.hold || g.p.side !== side));
     const post = S.post || {};
+    aimGoals(G, side, goals);
     const danger = AD ? dangerGoals(G, side, goals) : [];
     if (AD) release(G, side, L, danger, post); else for (const a of L) a.rel = null;
     // 後詰: 포위된 아군 성을 구하러 간다 (병량이 줄수록 서두른다)
@@ -3117,7 +3178,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    거성 배치·능력치·병종 비율 중 설정집에 없는 것은 게임용 제안치다.
    ============================================================ */
 (() => {
-  const D = 24;
+  const D = 24, A = SIM.AIM, own = SIM.H.own;
   const K = 250; // 1만석당 병력
   const foeNear = (G, side, key, r) => { const p = G.PL[key]; let s = 0; if (p) for (const a of G.armies) if (!a.dead && a.side !== side && a.inPl < 0 && SIM.hyp(a.x - p.x, a.y - p.y) < r) s += SIM.menOf(a); return s; };
   const byTag = (G, t) => G.armies.find(a => !a.dead && (a.tag === t || (a.gens && a.gens.some(g => g.tag === t))));
@@ -3134,8 +3195,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     lunar, nengo: [[Y, 1, 1, '안세이 9년']],
     desc: '안세이 8년 11월, 전국대신 사사키 슈스케가 오사카에서 죽었습니다. 아들 토미라마가 제2대 전국대신에 올랐으나, 다음 사람을 정하는 법은 어디에도 없습니다. 이듬해 미노 자치령의 좌장 후와 겐스케가 묘지를 쿠로하라로 바꾸고 계승혈전을 선포했습니다. 나츠메가 황거 나고야를 점령하고 임시 조령을 냈습니다. 오오모리는 날인을 거부했습니다. 사사키를 겨누는 54만석이 황거 바로 옆에 있습니다.',
     goal: {
-      1: '미노를 꺾으십시오. 기후와 나고야를 손에 넣으면 계승혈전은 끝납니다. 오사카를 잃으면 집니다. 야마토 4가는 사사키 편이지만 제 성을 지킬 뿐 함께 움직이지 않습니다. 이세는 주인이 없는 땅입니다.',
-      2: '오사카를 떨어뜨리면 쿠로하라의 이름이 미노로 돌아옵니다. 기후와 나고야를 지키십시오. 미노는 혼자서는 아무 데도 갈 수 없습니다. 서쪽 관문은 세키가하라, 동쪽 관문은 나고야입니다.' },
+      1: '이름을 칭한 미노를 꺾으십시오. 기후를 곧장 치는 길과, 세키가하라와 나고야의 두 관문을 닫아 미노를 가두는 길이 있습니다. 오사카를 잃으면 집니다. 야마토 4가는 사사키 편이지만 제 성을 지킬 뿐 함께 움직이지 않습니다. 이세는 주인이 없는 땅입니다.',
+      2: '사사키를 꺾어야 쿠로하라의 이름이 온전히 미노의 것이 됩니다. 오사카를 떨어뜨리거나, 들에서 토미라마를 꺾거나, 야마토를 떼어 내십시오. 그때까지 기후와 나고야를 지키십시오. 미노는 혼자서는 아무 데도 갈 수 없습니다. 서쪽 관문은 세키가하라, 동쪽 관문은 나고야입니다.' },
     intro: '안세이 9년 3월. 미노가 계승혈전을 선포했습니다. 세키가하라의 봄이 다가옵니다.',
     // 거점: [이름, 종류, 편, 성벽, 승점, 병량, 옵션]
     places: [
@@ -3262,21 +3323,23 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     ],
     events: [],
     onDestroy: (G, a) => {
-      if (a.tag === 'tomirama') G.sides[1].adj -= 25;
+      if (a.tag === 'tomirama') { G.sides[1].adj -= 25; G.flags.tomi = true; }
       if (a.tag === 'gensuke') G.sides[2].adj -= 25;
       if (a.tag === 'ryoma') G.sides[2].adj -= 12;
       if (a.tag === 'yoshihara' || a.tag === 'kenta') G.sides[a.side].adj -= 6;
     },
-    win: G => {
-      const P = G.PL;
-      if (P['오사카'].side === 2) return { side: 2, why: '오사카가 떨어졌습니다. 쿠로하라의 이름이 미노로 돌아갑니다.', kind: 'decisive' };
-      if (P['기후'].side === 1 && P['나고야'].side === 1) return { side: 1, why: '기후와 황거 나고야가 사사키의 손에 들어왔습니다. 계승혈전은 사사키의 승리로 끝났습니다.', kind: 'decisive' };
-      return null;
-    },
-    timeWin: G => {
-      const P = G.PL, s1 = SIM.vpOf(G, 1), s2 = SIM.vpOf(G, 2);
-      if (P['기후'].side === 2 && P['나고야'].side === 2 && G.sides[2].will >= G.sides[1].will - 10) return { side: 2, why: '여름이 깊도록 사사키는 미노를 꺾지 못했습니다. 후와는 쿠로하라의 이름을 지켰습니다.', kind: 'time' };
-      return s1 + G.sides[1].will / 10 >= s2 + G.sides[2].will / 10 ? { side: 1, why: '기한이 다 되었습니다. 형세는 사사키 쪽에 있습니다.', kind: 'time' } : { side: 2, why: '기한이 다 되었습니다. 형세는 미노·나츠메 쪽에 있습니다.', kind: 'time' };
+    aims: {
+      1: [
+        { nm: '미노를 꺾는다', why: '계승혈전은 쿠로하라의 갈래끼리 이름을 다투는 법도입니다. 이름을 칭한 후와를 꺾으면 싸움은 끝납니다.', need: [A.own(['기후']), A.own(['오가키', '나고야'], 1)], hold: 2, win: '기후가 떨어졌습니다. 쿠로하라의 이름을 건 싸움은 사사키의 승리로 끝났습니다.' },
+        { nm: '두 관문을 닫아 미노를 가둔다', why: '미노는 사방이 막힌 분지입니다. 서쪽 관문은 세키가하라, 동쪽 관문은 나고야입니다. 둘을 닫으면 미노는 아무 데도 갈 수 없고, 황거에서 낸 임시 조령도 힘을 잃습니다.', need: [A.own(['세키가하라', '나고야'])], hold: 10, win: '세키가하라와 나고야가 닫혔습니다. 갇힌 미노 10가가 하나씩 후와를 떠나고, 임시 조령은 거두어졌습니다.' },
+        { nm: '형세에서 앞선다', why: '전국대신의 자리는 아직 사사키에게 있습니다. 앞선 채로 여름을 맞으면 자리는 그대로 남습니다.', end: true, need: [A.own(['오사카']), { e: (G, s) => ({ t: '기후나 나고야를 빼앗았거나, 전의가 상대보다 10 넘게 높다', ok: own(G, '기후') === s || own(G, '나고야') === s || G.sides[1].will > G.sides[2].will + 10 }) }], win: '기한이 다 되었습니다. 형세는 사사키 쪽에 있습니다.' },
+      ],
+      2: [
+        { nm: '오사카를 떨어뜨린다', why: '분가가 본가를 꺾으면 쿠로하라의 이름을 가져갑니다. 오사카는 사사키의 본진입니다.', need: [A.own(['오사카'])], win: '오사카가 떨어졌습니다. 쿠로하라의 이름이 미노로 돌아갑니다.' },
+        { nm: '사사키의 당주를 꺾는다', why: '소료의 자리는 싸움으로 옮겨 갑니다. 토미라마가 쓰러지면 다음 사람을 정하는 법은 어디에도 없습니다.', need: [A.flag('tomi', '토미라마를 벤다'), A.own(['세키가하라', '기후'])], win: '사사키 토미라마가 쓰러졌습니다. 쿠로하라의 이름은 미노의 것이 되었습니다.' },
+        { nm: '야마토를 사사키에게서 떼어 낸다', why: '야마토 4가가 사사키를 떠나는 순간이 곧 사사키의 몰락이 공인되는 순간입니다.', need: [A.own(['나라'])], hold: 5, win: '야마토 4가가 사사키를 떠났습니다. 사사키의 몰락을 이제 누구도 부정하지 않습니다.' },
+        { nm: '쿠로하라의 이름을 지킨다', out: true, win: '여름이 깊도록 사사키는 미노를 꺾지 못했습니다. 후와는 쿠로하라의 이름을 지켰습니다.' },
+      ],
     },
     ai: {
       1: G => {
@@ -3312,7 +3375,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    길게 늘어진 이마가와의 큰 군세와, 요시모토 본진 하나만 노리는 노부나가
    ============================================================ */
 (() => {
-  const D = 24, { near, byTag, own, held, beat } = SIM.H;
+  const D = 24, { near, byTag, own, held, beat } = SIM.H, A = SIM.AIM;
   SCEN.push({
     id: 'ok60', map: 'japan', xr: true, era: 'sen', name: '1560 오케하자마', op: '구쓰카케에서 오다카·나루미를 거쳐 기요스까지',
     year: 1560, start: [1560, 6, 20, 6], days: 18, minDay: 3, cmb: 1, sgK: 1, contact: 1.8, join: 2.4,
@@ -3321,8 +3384,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     lunar: [[1560, 6, 4, 5], [1560, 7, 4, 6]], nengo: [[1560, 1, 1, '에이로쿠 3년']],
     desc: '에이로쿠 3년 (1560) 음력 5월, 스루가·도토미·미카와를 거느린 이마가와 요시모토가 2만이 넘는 군세를 이끌고 오와리로 들어왔습니다. 나루미성과 오다카성은 이미 이마가와에 넘어갔고, 노부나가는 그 둘레에 단게·젠쇼지·나카지마·와시즈·마루네 보루를 쌓아 두 성의 길을 끊었습니다. 요시모토의 선봉은 오다카성에 병량을 넣고 보루를 칠 채비를 합니다. 노부나가가 기요스에서 움직일 수 있는 군사는 수천에 지나지 않습니다.',
     goal: {
-      1: '성을 지키고만 있으면 집니다. 이마가와 군세는 여러 갈래로 길게 늘어져 있습니다. 요시모토의 본진이 홀로 떨어지는 때를 척후로 찾아 전력으로 치십시오. 본진을 회전에서 깨뜨리면 요시모토가 쓰러지고 싸움이 끝납니다. 큰비와 안개는 다가가는 군세를 가려 줍니다.',
-      2: '오다카와 나루미를 구하고, 와시즈·마루네와 단게·젠쇼지 보루를 빼앗은 뒤 아쓰타와 기요스로 나아가십시오. 병력은 몇 배로 많지만 요시모토의 본진이 회전에서 무너지면 그대로 집니다. 본진 곁에 늘 다른 군세를 두십시오.' },
+      1: '수로는 이길 수 없습니다. 노리는 것은 요시모토의 본대 하나입니다. 대군은 길게 늘어서므로, 본대가 구쓰카케에서 오다카로 옮겨 가는 길목이 기회입니다. 그러지 못하면 보루를 지키며 나루미와 오다카를 굶겨 되찾거나, 기한까지 버티십시오.',
+      2: '먼저 병량이 끊긴 오다카와 나루미를 구하십시오. 와시즈·마루네와 단게·젠쇼지의 보루를 치우면 아쓰타와 쓰시마의 나루로 가는 길이 열립니다. 기요스를 치거나, 나루를 쥐어 노부나가의 돈줄을 끊으십시오. 요시모토의 본대는 들에 오래 두지 마십시오.' },
     intro: '에이로쿠 3년 5월 17일, 이마가와 요시모토의 본대가 지류에 이르렀습니다. 내일이면 구쓰카케성입니다.',
     places: [
       ['기요스', 'castle', 1, 3, 10, 60, { cap: 3000 }], ['나고야', 'castle', 1, 2, 2, 40, { kj: '那古野', cap: 1500 }], ['아쓰타', 'town', 1, 0, 3, 0, { kj: '熱田' }], ['이치노미야', 'town', 1, 0, 1],
@@ -3369,15 +3432,19 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       const n = beat(G, B, 1, 'nobu'); if (n >= 0.45) { G.flags.nobu = true; }
     },
     onDestroy: (G, a) => { if (a.tag === 'yoshi') G.flags.yoshi = true; if (a.tag === 'nobu') G.flags.nobu = true; },
-    win: G => {
-      if (G.flags.yoshi) return { side: 1, why: '이마가와 요시모토가 쓰러졌습니다. 총대장을 잃은 이마가와 군은 스루가로 무너져 돌아갑니다. 노부나가의 이름이 천하에 알려졌습니다.', kind: 'decisive' };
-      if (G.flags.nobu) return { side: 2, why: '오다 본대가 들에서 무너졌습니다. 오와리에 요시모토를 막을 군세는 남지 않았습니다.', kind: 'decisive' };
-      if (own(G, '기요스') === 2) return { side: 2, why: '기요스성이 떨어졌습니다. 오와리는 이마가와의 것이 되었습니다.', kind: 'decisive' };
-      return null;
+    aims: {
+      1: [
+        { nm: '요시모토를 친다', why: '스루가·도토미·미카와 세 나라가 요시모토 한 사람에게 매여 있습니다. 길게 늘어선 큰 군세라도 본진만 무너지면 흩어집니다.', need: [A.flag('yoshi', '이마가와 요시모토의 본대를 크게 깨뜨리거나 요시모토를 벤다')], win: '이마가와 요시모토가 쓰러졌습니다. 머리를 잃은 대군이 동쪽으로 흩어지고, 미카와는 다시 주인을 고르게 됩니다.' },
+        { nm: '오와리에 박힌 쐐기를 뽑는다', why: '나루미와 오다카는 야마구치 노리쓰구가 돌아서면서 넘어간 성입니다. 노부나가가 둘레에 보루 다섯을 쌓은 까닭도 이 두 성을 굶겨 되찾으려는 것이었습니다.', need: [A.own(['나루미', '오다카'])], hold: 3, win: '나루미와 오다카가 오다의 손으로 돌아왔습니다. 발판을 잃은 이마가와 군은 미카와로 물러납니다.' },
+        { nm: '기한까지 버틴다', out: true, win: '이마가와 군은 오와리에 자리를 잡지 못했습니다. 병량이 다한 대군이 미카와로 돌아갑니다.' },
+      ],
+      2: [
+        { nm: '노부나가를 꺾는다', why: '동생과 일족을 막 누른 노부나가가 쓰러지면 오와리에는 뒤를 이을 사람이 없습니다.', need: [A.flag('nobu', '노부나가의 본대를 크게 깨뜨리거나 노부나가를 벤다')], win: '노부나가의 군세가 무너졌습니다. 오와리는 이마가와의 손에 들어왔습니다.' },
+        { nm: '기요스를 빼앗는다', why: '기요스는 오와리의 정치와 장사가 모이는 노부나가의 본거지입니다.', need: [A.own(['기요스'])], win: '기요스성이 떨어졌습니다. 오와리는 이마가와의 땅이 되었습니다.' },
+        { nm: '이세만의 나루를 쥔다', why: '아쓰타와 쓰시마의 나루는 오다 가문의 돈줄입니다. 오다카·나루미와 이어 쥐면 오와리 남쪽은 통째로 떨어져 나갑니다.', need: [A.own(['나루미', '오다카']), A.own(['아쓰타', '쓰시마', '나고야'], 2)], hold: 3, win: '이세만의 나루와 오와리 남쪽이 이마가와의 땅이 되었습니다. 돈줄이 마른 노부나가는 화친을 청할 수밖에 없습니다.' },
+        { nm: '오다카와 나루미를 구하고 자리를 잡는다', why: '두 성은 오다의 보루에 둘러싸여 병량이 끊겨 갔습니다. 근래에는 상락보다 오와리를 차지하고 이 두 성을 잇는 것이 출진의 목적이었다고 봅니다.', end: true, need: [A.own(['나루미', '오다카']), A.own(['단게·젠쇼지 보루', '와시즈·마루네 보루', '아쓰타', '나고야'], 3)], win: '이마가와 군이 오다카와 나루미를 잇고 오와리 남쪽에 자리를 잡았습니다. 노부나가는 기요스에 갇혔습니다.' },
+      ],
     },
-    timeWin: G => held(G, 2, ['단게·젠쇼지 보루', '와시즈·마루네 보루', '아쓰타', '나고야', '나루미', '오다카']) >= 5
-      ? { side: 2, why: '이마가와가 오와리 남쪽을 모두 손에 넣었습니다. 노부나가는 기요스에 갇혔습니다.', kind: 'time' }
-      : { side: 1, why: '장마가 끝나도록 이마가와는 아쓰타를 넘지 못했습니다. 병량이 다한 요시모토가 군을 돌립니다.', kind: 'time' },
     ai: {
       1: G => {
         const y = byTag(G, 'yoshi'), n = byTag(G, 'nobu'), post = {}, goals = [{ key: '기요스', w: 6, hold: true }, { key: '아쓰타', w: 4, hold: true }, { key: '단게·젠쇼지 보루', w: 3, hold: true }];
@@ -3417,7 +3484,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    ============================================================ */
 (() => {
   const { menOf } = SIM;
-  const D = 24, { near, byTag, own, beat } = SIM.H;
+  const D = 24, { near, byTag, own, beat } = SIM.H, A = SIM.AIM;
   SCEN.push({
     id: 'kn61', map: 'japan', xr: true, era: 'sen', name: '1561 가와나카지마', op: '젠코지에서 가이즈성까지, 지쿠마강을 사이에 두고',
     year: 1561, start: [1561, 10, 5, 6], days: 40, minDay: 5, cmb: 1, sgK: 0.7, contact: 2, join: 3.6,
@@ -3426,8 +3493,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     lunar: [[1561, 9, 20, 8], [1561, 10, 19, 9], [1561, 11, 17, 10]], nengo: [[1561, 1, 1, '에이로쿠 4년']],
     desc: '에이로쿠 4년 (1561) 가을, 간토 간레이에 오른 우에스기 마사토라 (겐신)가 1만 8천을 이끌고 다시 북시나노로 나왔습니다. 5천을 젠코지에 남긴 겐신은 지쿠마강을 건너 가이즈성이 내려다보이는 사이조산에 진을 쳤습니다. 가이즈성의 고사카 마사노부가 봉화를 올렸고, 고후의 다케다 신겐은 2만을 모아 달려올 채비를 합니다. 두 강 사이의 벌판 하치만바라에는 새벽마다 짙은 안개가 낍니다.',
     goal: {
-      1: '가이즈성을 빼앗거나 신겐을 쓰러뜨리면 이깁니다. 신겐이 오기 전에 가이즈를 조이거나, 신겐의 군이 둘로 갈라지는 때를 골라 벌판에서 치십시오. 사이조산은 적지 한가운데이니 젠코지로 이어지는 병량 길을 잊지 마십시오.',
-      2: '가이즈성을 지키고 겐신을 에치고로 돌려보내면 이깁니다. 사이조산의 우에스기 군은 병량 길이 깁니다. 젠코지와의 사이를 끊고 벌판으로 끌어내십시오. 겐신을 쓰러뜨리면 그대로 이깁니다.' },
+      1: '신겐이 오기 전에 가이즈를 조이거나, 신겐의 군이 둘로 갈라지는 때를 골라 벌판에서 치십시오. 가이즈가 굳으면 시오자키와 가쓰라오를 되찾아 성을 홀로 남기는 길도 있습니다. 사이조산은 적지 한가운데이니 젠코지로 이어지는 병량 길을 잊지 마십시오.',
+      2: '겐신을 쓰러뜨리지 않아도 됩니다. 가이즈를 지키고 있으면 눈이 겐신을 돌려보냅니다. 더 바란다면 사이조산과 젠코지 사이를 끊고, 젠코지와 이이야마를 빼앗아 북시나노를 굳히십시오.' },
     intro: '에이로쿠 4년 8월 16일, 겐신이 사이조산에 깃발을 세웠습니다. 가이즈성에서 고후로 봉화가 이어집니다.',
     places: [
       ['가스가야마', 'castle', 1, 4, 8, 120, { at: [138.205, 37.147], kj: '春日山', cap: 5000 }], ['다카다', 'town', 1, 0, 2, 0, { nm: '에치고 후추', kj: '府中' }], ['젠코지', 'castle', 1, 1, 5, 60, { kj: '善光寺', cap: 5000, room: 9000 }], ['이이야마', 'castle', 1, 2, 2, 50],
@@ -3467,17 +3534,19 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       if (B.s[1].men0 + B.s[2].men0 > 14000) { F.big = (F.big || 0) + 1; if (B.winner) F['w' + B.winner] = (F['w' + B.winner] || 0) + 1; }
     },
     onDestroy: (G, a) => { if (a.tag === 'kenshin') G.flags.kenshin = true; if (a.tag === 'shingen') G.flags.shingen = true; if (a.tag === 'shigeS') G.sides[2].adj -= 6; },
-    win: G => {
-      if (G.flags.shingen) return { side: 1, why: '신겐의 본진이 무너졌습니다. 시나노의 호족들이 다시 우에스기를 따릅니다.', kind: 'decisive' };
-      if (G.flags.kenshin) return { side: 2, why: '겐신의 본대가 무너졌습니다. 에치고로 이어지는 길이 신겐 앞에 열렸습니다.', kind: 'decisive' };
-      if (own(G, '가이즈') === 1) return { side: 1, why: '가이즈성이 떨어졌습니다. 신겐은 북시나노의 발판을 잃었습니다.', kind: 'decisive' };
-      if (own(G, '젠코지') === 2 && own(G, '이이야마') === 2) return { side: 2, why: '젠코지와 이이야마가 신겐의 손에 들어갔습니다. 북시나노는 다케다의 땅입니다.', kind: 'decisive' };
-      return null;
-    },
-    timeWin: G => {
-      const F = G.flags, dw = G.sides[1].will - G.sides[2].will;
-      if (own(G, '젠코지') === 1 && (F.w1 || 0) > (F.w2 || 0) && dw > 8) return { side: 1, why: '눈이 내리기 전에 겐신은 신겐에게 큰 상처를 남기고 돌아갑니다. 벌판의 싸움은 우에스기의 승리로 이야기됩니다.', kind: 'time' };
-      return { side: 2, why: '눈이 오기 전에 우에스기 군이 에치고로 돌아갔습니다. 가이즈성과 북시나노는 다케다의 손에 남았습니다.', kind: 'time' };
+    aims: {
+      1: [
+        { nm: '신겐을 꺾는다', why: '겐신은 간토 간레이로서 다시 산을 넘어야 했습니다. 그때마다 등을 찌르는 신겐을 이번에 끝내려 했습니다.', need: [A.flag('shingen', '신겐의 본대를 크게 깨뜨리거나 신겐을 벤다')], win: '신겐의 본진이 무너졌습니다. 시나노의 호족들이 다시 우에스기를 따릅니다.' },
+        { nm: '가이즈성을 빼앗는다', why: '가이즈성은 신겐이 가와나카지마를 내리누르려고 쌓은 성입니다. 이 성이 있는 한 북시나노는 다케다의 것입니다.', need: [A.own(['가이즈'])], win: '가이즈성이 떨어졌습니다. 신겐은 북시나노의 발판을 잃었습니다.' },
+        { nm: '무라카미의 옛 땅을 되찾는다', why: '겐신이 시나노에 나선 처음 까닭은 가쓰라오에서 쫓겨난 무라카미 요시키요와 북시나노의 호족들이었습니다.', need: [A.own(['젠코지', '시오자키', '가쓰라오'])], hold: 4, win: '무라카미가 가쓰라오로 돌아왔습니다. 가이즈성은 적지에 홀로 남았고, 북시나노의 호족들이 다케다를 떠납니다.' },
+        { nm: '눈이 오기 전에 이긴 모습으로 돌아간다', why: '겨울이면 에치고로 가는 고개가 막힙니다. 땅을 얻지 못하더라도 신겐에게 큰 상처를 남기면 북쪽의 호족들이 우에스기를 믿습니다.', end: true, need: [A.own(['젠코지']), A.test('큰 회전에서 더 많이 이긴다', G => (G.flags.w1 || 0) > (G.flags.w2 || 0)), A.num('전의가 상대보다 이만큼 높다', 9, G => Math.max(0, Math.floor(G.sides[1].will - G.sides[2].will)))], win: '눈이 내리기 전에 겐신은 신겐에게 큰 상처를 남기고 돌아갑니다. 벌판의 싸움은 우에스기의 승리로 이야기됩니다.' },
+      ],
+      2: [
+        { nm: '겐신을 꺾는다', why: '겐신이 쓰러지면 북시나노의 호족들은 기댈 곳을 잃고, 에치고까지 길이 열립니다.', need: [A.flag('kenshin', '겐신의 본대를 크게 깨뜨리거나 겐신을 벤다')], win: '겐신의 본대가 무너졌습니다. 에치고로 이어지는 길이 신겐 앞에 열렸습니다.' },
+        { nm: '젠코지다이라를 차지한다', why: '젠코지와 이이야마는 겐신의 병량 길이자 마지막 발판입니다. 둘을 끊으면 강 남쪽의 우에스기 군은 돌아갈 곳이 없습니다.', need: [A.own(['젠코지', '이이야마'])], hold: 2, win: '젠코지와 이이야마가 신겐의 손에 들어갔습니다. 북시나노는 다케다의 땅입니다.' },
+        { nm: '가스가야마를 친다', why: '신겐은 이해 여름에도 국경의 와리가타케성을 쳐 에치고를 엿보았습니다.', need: [A.own(['가스가야마'])], win: '가스가야마성이 떨어졌습니다. 겐신은 돌아갈 집을 잃었습니다.' },
+        { nm: '가이즈를 지키고 겐신을 돌려보낸다', out: true, win: '눈이 오기 전에 우에스기 군이 에치고로 돌아갔습니다. 가이즈성과 북시나노는 다케다의 손에 남았습니다.' },
+      ],
     },
     ai: {
       1: G => {
@@ -3515,17 +3584,19 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    서쪽으로 나선 신겐의 큰 군세와, 하마마쓰의 이에야스. 후타마타성의 물과 노부나가의 짧은 원군
    ============================================================ */
 (() => {
-  const D = 24, { near, byTag, own, held, beat } = SIM.H;
+  const D = 24, { near, byTag, own, held, beat, powNear } = SIM.H, A = SIM.AIM;
+  // 다케다가 오와리·미노 문 앞에 이르면 노부나가가 기후에서 움직인다
+  const west = G => { const F = G.flags; if (!F.west && (own(G, '오카자키') === 2 || Math.max(powNear(G, 2, '기후', 34), powNear(G, 2, '기요스', 34)) > 4000)) F.west = true; return !!F.west; };
   SCEN.push({
     id: 'mk72', map: 'japan', xr: true, era: 'sen', name: '1572 미카타가하라', op: '이누이에서 후타마타·하마마쓰를 거쳐 미카와까지',
-    year: 1572, start: [1572, 11, 28, 6], days: 80, minDay: 8, cmb: 1, sgK: 0.32, grit: { 1: 0.45 },
+    year: 1572, start: [1572, 11, 28, 6], days: 120, minDay: 8, cmb: 1, sgK: 0.32, grit: { 1: 0.45 },
     sides: { 1: { nm: '도쿠가와·오다군', kj: '德川方', c: '#2f5a4a', ink: '#eef6f0' }, 2: { nm: '다케다군', kj: '武田方', c: '#8b2e2a', ink: '#fbf1e6' } },
     dateNote: '그레고리력 환산. 겐키 3년 음력 10월 13일',
     lunar: [[1572, 11, 16, 10], [1572, 12, 15, 11], [1573, 1, 14, 12], [1573, 2, 12, 1], [1573, 3, 14, 2]], nengo: [[1572, 1, 1, '겐키 3년'], [1573, 2, 12, '겐키 4년']],
-    desc: '겐키 3년 (1572) 겨울, 다케다 신겐이 호조와 화친을 맺고 2만 5천이 넘는 군세를 이끌어 서쪽으로 나섰습니다. 본대는 신슈에서 이누이로 내려와 도토미의 작은 성들을 하루 만에 삼켰고, 야마가타 마사카게는 미카와로, 아키야마 노부토모는 미노의 이와무라성으로 향합니다. 도쿠가와 이에야스가 하마마쓰에서 움직일 수 있는 군사는 8천 남짓입니다. 노부나가는 아자이·아사쿠라와 혼간지에 묶여 많은 원군을 보낼 수 없습니다.',
+    desc: '겐키 3년 (1572) 겨울, 다케다 신겐이 호조와 화친을 맺고 2만 5천이 넘는 군세를 이끌어 서쪽으로 나섰습니다. 본대는 신슈에서 이누이로 내려와 도토미의 작은 성들을 하루 만에 삼켰고, 야마가타 마사카게는 미카와로, 아키야마 노부토모는 미노의 이와무라성으로 향합니다. 도쿠가와 이에야스가 하마마쓰에서 움직일 수 있는 군사는 8천 남짓입니다. 노부나가는 아자이·아사쿠라와 혼간지에 묶여 많은 원군을 보낼 수 없습니다. 신겐이 미카와와 히가시미노를 지나 오와리로 들어서면, 노부나가는 앞뒤로 적을 맞습니다. 이 출진이 교토까지 가려는 것이었는지, 도토미와 미카와를 얻으려는 것이었는지는 지금도 의견이 갈립니다.',
     goal: {
-      1: '하마마쓰와 이에야스를 지키며 시간을 버십시오. 후타마타성은 물이 귀하지만 오래 버틸 수 있습니다. 노부나가의 원군 3천은 해가 바뀔 무렵에야 옵니다. 신겐이 하마마쓰를 지나쳐 갈 때 뒤를 칠지, 성에 남을지는 여러분이 정합니다. 기한까지 하마마쓰와 미카와의 성들을 지키면 이깁니다.',
-      2: '후타마타를 떨어뜨리고 하마마쓰로 나아가십시오. 굳은 성을 치는 데 시간을 쓰기보다, 미카와로 가는 척 이에야스를 들로 끌어내는 편이 낫습니다. 이에야스를 쓰러뜨리거나 하마마쓰를 빼앗으면 이기고, 기한까지 후타마타와 도토미·미카와의 성 셋을 손에 넣어도 이깁니다.' },
+      1: '하마마쓰만 지킨다고 끝나는 싸움이 아닙니다. 신겐이 노리는 것은 여러분 너머의 오와리와 미노입니다. 후타마타에서 시간을 벌고, 노다·요시다·오카자키와 이와무라를 이어 서쪽 길을 막으십시오. 기후의 노부나가는 다케다가 문 앞에 이르러야 움직입니다. 신겐이 하마마쓰를 지나쳐 갈 때 뒤를 칠지, 성에 남을지는 여러분이 정합니다.',
+      2: '하마마쓰는 길가의 성일 뿐입니다. 서쪽 길에는 두 갈래가 있습니다. 아키야마는 이와무라로, 본대는 후타마타를 거쳐 미카와로 갑니다. 이에야스를 들로 끌어내 꺾어 등 뒤를 비운 다음, 노다와 요시다·오카자키를 열고 오와리나 미노로 군세를 들여보내 오다의 뒤를 치십시오. 서두르면 병량 길이 끊기고, 늦으면 봄이 옵니다.' },
     intro: '겐키 3년 10월 13일, 신겐의 본대가 이누이성에 들었습니다. 다다라이와 이이다의 성은 이미 떨어졌습니다.',
     places: [
       ['하마마쓰', 'castle', 1, 3, 12, 120, { steep: 0.9, cap: 8000, room: 16000 }], ['후타마타', 'castle', 1, 3, 4, 50, { steep: 1.5, kj: '二俣', cap: 1500 }], ['가케가와', 'castle', 1, 3, 3, 90, { steep: 1.2, cap: 2000 }], ['다카텐진', 'castle', 1, 3, 3, 70, { steep: 1, at: [138.036, 34.698], kj: '高天神', cap: 1500 }],
@@ -3552,6 +3623,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       { side: 1, tag: 'suganuma', nm: '노다 수비대', ldr: '스가누마 사다미쓰', mon: '菅', sk: 3, men: 500, q: 1.15, at: '노다', inPl: true, gar: true },
       { side: 1, tag: 'nobuyasu', nm: '오카자키 수비대', ldr: '마쓰다이라 노부야스', mon: '葵', sk: 3, men: 2000, q: 1.05, at: '오카자키', inPl: true, gar: true },
       { side: 1, tag: 'iwamura', nm: '이와무라 수비대', ldr: '도야마 가신단', mon: '遠', sk: 2, men: 500, q: 0.9, at: '이와무라', inPl: true, gar: true },
+      { side: 1, tag: 'nobunaga', nm: '오다 본대', ldr: '오다 노부나가', mon: '織', sk: 5, men: 9000, mix: 'senG', q: 1.1, at: '기후', inPl: true, note: '오미의 아자이·아사쿠라를 노려보며 기후를 떠나지 못한다', lock: { until: 1e9, cond: west, why: '아자이·아사쿠라와 혼간지에 묶여 있습니다. 다케다가 오와리나 미노로 들어서거나 오카자키가 떨어지면 움직입니다' } },
+      { side: 1, tag: 'kiyoR', nm: '기요스 루스이', ldr: '기요스 성병', mon: '織', sk: 3, men: 2000, q: 0.95, at: '기요스', inPl: true, gar: true },
       { side: 2, tag: 'shingen', nm: '다케다 본대', ldr: '다케다 신겐', mon: '武', sk: 5, men: 11000, mix: 'senB', q: 1.2, at: '이누이', hq: true, mor: 92 },
       { side: 2, tag: 'katsuyori', nm: '가쓰요리 군', ldr: '다케다 가쓰요리', mon: '勝', sk: 4, men: 4000, mix: 'senB', q: 1.2, at: '이누이' },
       { side: 2, tag: 'baba', nm: '바바 군', ldr: '바바 노부하루', mon: '馬', sk: 5, men: 4000, mix: 'senB', q: 1.2, at: [137.86, 34.94] },
@@ -3563,24 +3636,29 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     ],
     events: [
       { id: 'raft', when: G => { const p = G.PL['후타마타']; return p && p.side === 1 && p.sg && G.t - p.sg.t0 > 26 * D; }, side: 2, msg: '{D}: 다케다 군이 덴류강 위쪽에서 뗏목을 떠내려 보내 후타마타성의 물 긷는 망루를 부쉈습니다. 성안의 물이 마릅니다.', run: G => { const p = G.PL['후타마타']; p.food = Math.min(p.food, 6); } },
+      { id: 'iwamura', when: G => G.t >= 32 * D && own(G, '이와무라') === 1 && !!G.PL['이와무라'].sg, side: 2, msg: '{D}: 이와무라성의 도야마 가신들이 구원을 단념하고 아키야마 노부토모에게 성문을 열었습니다. 다케다의 군세가 히가시미노에 들어섭니다. 기후까지는 이틀 길입니다.', run: G => { const a = byTag(G, 'iwamura'); if (a) { a.dead = true; a.units = {}; } SIM.capture(G, G.PL['이와무라'], 2, '개성'); G.sides[1].adj -= 4; } },
+      { id: 'asakura', at: 49 * D, side: 1, msg: '{D}: 아사쿠라 요시카게가 눈이 깊어지기 전에 오미에서 에치젠으로 군을 물렸습니다. 노부나가는 한숨을 돌리고, 신겐은 다시 나와 달라고 편지를 써 보냅니다.' },
       { id: 'enpei', at: 40 * D, side: 1, msg: '{D}: 노부나가가 보낸 원군 3천이 오카자키를 떠납니다. 사쿠마 노부모리와 히라테 히로히데가 이끕니다.' },
     ],
     onBattleEnd: (G, B) => {
       if (B.assault >= 0) return; const l = beat(G, B, 1, 'ieyasu');
-      if (l >= 0.5) G.flags.ie = true; else if (l >= 0.12 && !G.flags.karashi) { G.flags.karashi = true; SIM.say(G, '이에야스가 얼마 안 되는 말 탄 무사에 둘러싸여 하마마쓰로 달립니다. 가신들이 이름을 대신 외치며 막아섭니다.', { kind: 'event', big: true, side: 1, x: B.x, y: B.y }); G.flags.field = true; }
+      if (l >= 0.5 && !G.flags.ieB) { G.flags.ieB = true; G.sides[1].adj -= 8; } if (l >= 0.12 && !G.flags.karashi) { G.flags.karashi = true; SIM.say(G, '이에야스가 얼마 안 되는 말 탄 무사에 둘러싸여 하마마쓰로 달립니다. 가신들이 이름을 대신 외치며 막아섭니다.', { kind: 'event', big: true, side: 1, x: B.x, y: B.y }); G.flags.field = true; }
       if (beat(G, B, 2, 'shingen') >= 0.35) G.flags.sh = true;
     },
     onDestroy: (G, a) => { if (a.tag === 'ieyasu') G.flags.ie = true; if (a.tag === 'shingen') G.flags.sh = true; },
-    win: G => {
-      if (G.flags.ie) return { side: 2, why: '도쿠가와 이에야스가 쓰러졌습니다. 도토미와 미카와는 다케다 앞에 열렸습니다.', kind: 'decisive' };
-      if (G.flags.sh) return { side: 1, why: '신겐의 본진이 무너졌습니다. 서쪽으로 가려던 뜻은 도토미에서 꺾였습니다.', kind: 'decisive' };
-      if (own(G, '하마마쓰') === 2) return { side: 2, why: '하마마쓰성이 떨어졌습니다. 이에야스는 도토미를 잃었습니다.', kind: 'decisive' };
-      return null;
-    },
-    timeWin: G => {
-      const n = held(G, 2, ['후타마타', '가케가와', '다카텐진', '구노', '노다', '요시다', '오카자키', '이와무라']), f = G.flags.field;
-      return own(G, '후타마타') === 2 && n >= (f ? 4 : 5) ? { side: 2, why: '신겐이 도토미와 미카와의 성들을 차례로 손에 넣었습니다. 이에야스는 하마마쓰에 갇힌 채 봄을 맞습니다.', kind: 'time' }
-        : { side: 1, why: '봄이 오도록 하마마쓰와 미카와가 버텼습니다. 병이 깊어진 신겐이 가이로 군을 돌립니다.', kind: 'time' };
+    aims: {
+      1: [
+        { nm: '신겐을 꺾는다', why: '신겐의 병은 깊어지고 있습니다. 본대가 한 번 크게 무너지면 다시 서쪽으로 나올 날은 없습니다.', need: [A.flag('sh', '신겐의 본대를 크게 깨뜨리거나 신겐을 벤다')], win: '신겐의 본진이 무너졌습니다. 서쪽으로 가려던 뜻은 도토미에서 꺾였습니다.' },
+        { nm: '돌아갈 길을 끊는다', why: '다케다의 병량은 시나노에서 이누이와 나가시노를 지나 산길로 내려옵니다. 길목의 성을 되찾으면 신겐은 겨울 산을 등지게 됩니다.', need: [A.own(['하마마쓰', '후타마타']), A.own(['이누이', '나가시노'])], hold: 3, win: '이누이와 나가시노의 산길이 막혔습니다. 병량이 끊긴 신겐이 스루가로 돌아 나갑니다.' },
+        { nm: '봄까지 버틴다', out: true, win: '봄이 오도록 오다의 뒤는 뚫리지 않았습니다. 병이 깊어진 신겐이 가이로 군을 돌리고, 노부나가는 기나이로 눈을 돌립니다.' },
+      ],
+      2: [
+        { nm: '오다의 뒤를 친다', why: '신겐은 아자이·아사쿠라·혼간지와 손을 잡고 나섰습니다. 히가시미노의 이와무라와 미카와를 지나 오와리와 미노로 들어서면, 기나이에 묶인 노부나가는 등을 찔리고 포위망이 다시 살아납니다.', need: [A.own(['이와무라'], 0, '히가시미노의 길을 연다'), A.own(['노다', '요시다', '오카자키'], 1, '미카와의 길을 연다 (한 곳)'), A.host('군세를 오와리·미노로 들여보낸다', ['기요스', '기후'], 24, 8000)], hold: 7, win: '다케다의 깃발이 오와리와 미노에 섰습니다. 노부나가는 기나이의 군을 거두어 돌아와야 했고, 아사쿠라와 혼간지가 다시 일어섭니다. 포위망이 조여듭니다.' },
+        { nm: '기후나 기요스를 빼앗는다', why: '기후는 노부나가의 본거지, 기요스는 오와리의 중심입니다. 하나만 떨어져도 노부나가의 천하는 무너지기 시작합니다.', need: [A.own(['기후', '기요스'], 1)], hold: 5, win: '노부나가의 본거지가 다케다의 손에 떨어졌습니다. 기나이의 다이묘들이 앞다투어 신겐에게 사자를 보냅니다.' },
+        { nm: '도쿠가와의 숨통을 끊는다', why: '하마마쓰는 이에야스의 거성입니다. 성이 떨어지거나 이에야스가 죽으면 서쪽 길에 등을 노릴 적이 없습니다.', need: [A.own(['하마마쓰']), A.flag('ie', '이에야스를 벤다')], k: 1, win: '도쿠가와는 끝났습니다. 도토미와 미카와가 다케다 앞에 열렸습니다.' },
+        { nm: '도쿠가와를 무릎 꿇린다', why: '신겐은 하마마쓰를 치지 않고 지나쳐 이에야스를 들로 끌어냈습니다. 들에서 이기고 둘레의 성을 거두면 하마마쓰는 저절로 말라 갑니다.', need: [A.flag('field', '이에야스를 들에서 꺾는다'), A.own(['후타마타']), A.own(['가케가와', '다카텐진', '구노', '노다', '요시다', '오카자키'], 4)], hold: 5, win: '들에서 지고 둘레의 성을 모두 잃은 이에야스가 화친을 청했습니다. 신겐은 등 뒤를 걱정하지 않고 서쪽을 봅니다.' },
+        { nm: '서쪽으로 갈 발판을 남긴다', why: '이번에 다 이루지 못하더라도, 도토미와 미카와에 성이 남아 있으면 다음에는 그곳에서 떠날 수 있습니다.', end: true, need: [A.own(['후타마타']), A.own(['이와무라', '가케가와', '다카텐진', '구노', '노다', '요시다', '오카자키'], 4)], win: '신겐이 도토미와 미카와의 성들을 차례로 손에 넣었습니다. 이에야스는 하마마쓰에 갇힌 채 봄을 맞고, 서쪽 길의 발판이 놓였습니다.' },
+      ],
     },
     ai: {
       1: G => {
@@ -3590,18 +3668,26 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
         else for (const t of ['ieyasu', 'ishikawa']) post[t] = { go: '하마마쓰', enter: true, stay: true, firm: true };
         if (!(ready && pass)) post.enpei = { go: '하마마쓰', enter: true, stay: true };
         post.sakai = d > 45 ? { go: '요시다', enter: true, stay: true } : { go: '요시다', enter: true, stay: true };
+        // 노부나가: 문 앞에 이른 적만 친다. 다케다가 미카와나 미노에서 물러나면 기후로 돌아간다
+        const n = byTag(G, 'nobunaga'); if (n) { const L = ['shingen', 'katsuyori', 'yamagata', 'baba', 'akiyama'].map(t => byTag(G, t)).filter(a => a && a.inPl < 0 && a.st !== 'rout' && (near(G, a, '기후', a.tag === 'akiyama' ? 20 : 36) || near(G, a, '기요스', 40) || near(G, a, '오카자키', 14))).sort((a, b) => SIM.hyp(a.x - n.x, a.y - n.y) - SIM.hyp(b.x - n.x, b.y - n.y))[0]; post.nobunaga = L ? { go: near(G, L, '기후', 30) ? '기후' : '기요스', stay: true } : { go: '기후', enter: true, stay: true }; if (L && (SIM.menOf(L) < SIM.menOf(n) * 0.9)) post.nobunaga = { attack: L.tag }; const C = ['기후', '기요스'].find(k => own(G, k) === 2); if (C) post.nobunaga = { go: C, assaultK: 2.5 }; }
         return { goals, post, agg: 0.8, reach: 24, massK: 1.3, fear: 1.5 };
       },
       2: G => {
-        const d = G.t / D, post = {}, F2 = own(G, '후타마타') === 2, goals = [{ key: '이누이', w: 2, hold: true }, { key: '나가시노', w: 2, hold: true }], ie = byTag(G, 'ieyasu');
+        const F = G.flags, d = G.t / D, post = {}, F2 = own(G, '후타마타') === 2, goals = [{ key: '이누이', w: 2, hold: true }, { key: '나가시노', w: 2, hold: true }], ie = byTag(G, 'ieyasu');
+        const west = G.seed % 3 !== 1, mk = held(G, 2, ['노다', '요시다', '오카자키']); // 셋에 둘은 오다의 뒤를 치러 서쪽으로, 하나는 도토미와 미카와의 성을 거두어 도쿠가와를 꿇린다
         if (!F2) { for (const t of ['shingen', 'katsuyori', 'baba']) post[t] = { go: '후타마타', assaultK: d > 14 ? 3 : 6 }; post.yamagata = d < 6 ? { go: '이이노야' } : { go: '후타마타', assaultK: 4 }; }
         else {
-          if (!G.flags.f2) G.flags.f2 = G.t; const q = (G.t - G.flags.f2) / D;
+          if (!F.f2) F.f2 = G.t; const q = (G.t - F.f2) / D;
           const all = ['shingen', 'katsuyori', 'baba', 'yamagata', 'hojo'];
           if (ie && ie.inPl < 0 && ie.st !== 'rout' && near(G, ie, '하마마쓰', 14)) for (const t of all) post[t] = { attack: 'ieyasu' };
           else if (q < 8) for (const t of all) post[t] = { go: '미카타가하라', stay: true };           // 끌어낸다
-          else if (own(G, '노다') === 1 && q < 34) for (const t of all) post[t] = { go: '노다', assaultK: 4 }; // 미카와로
-          else goals.push({ key: '요시다', w: 8 }, { key: '구노', w: 4 }, { key: '가케가와', w: 5 }, { key: '다카텐진', w: 5 }, { key: '오카자키', w: 6 });
+          else if (own(G, '노다') === 1 && q < 30) for (const t of all) post[t] = { go: '노다', assaultK: 4 }; // 미카와로
+          else if (west) {
+            // 요시다는 바바가 누르고 본대는 오카자키를 거쳐 오와리로 들어선다
+            if (own(G, '오카자키') === 1 && q < 44) { for (const t of ['shingen', 'katsuyori', 'yamagata']) post[t] = { go: '오카자키', assaultK: 3 }; post.baba = { go: '요시다', assaultK: 3.5 }; }
+            else if (mk >= 1) { for (const t of ['shingen', 'katsuyori', 'yamagata']) post[t] = { go: '기요스', assaultK: 3 }; goals.push({ key: '요시다', w: 6 }); }
+            else goals.push({ key: '요시다', w: 9 }, { key: '노다', w: 9 });
+          } else goals.push({ key: '요시다', w: 8 }, { key: '구노', w: 6 }, { key: '가케가와', w: 7 }, { key: '다카텐진', w: 6 }, { key: '오카자키', w: 6 });
           post.hojo = { follow: 'shingen' };
         }
         if (!F2) post.hojo = d < 8 ? { go: '다나카', stay: true } : { go: '구노', assaultK: 3 };
@@ -3619,7 +3705,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    벼랑 위의 작은 성, 철포와 마방책, 다케다의 기마
    ============================================================ */
 (() => {
-  const D = 24, { near, byTag, own, beat, invest } = SIM.H;
+  const D = 24, { near, byTag, own, beat, invest } = SIM.H, A = SIM.AIM;
   const TK = ['katsuyori', 'yamagata', 'baba', 'naito', 'tsuchiya'];
   SCEN.push({
     id: 'ns75', map: 'japan', xr: true, era: 'sen', name: '1575 나가시노', op: '기후에서 오카자키를 거쳐 시타라가하라까지',
@@ -3629,8 +3715,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     lunar: [[1575, 6, 19, 5], [1575, 7, 18, 6]], nengo: [[1575, 1, 1, '덴쇼 3년']],
     desc: '덴쇼 3년 (1575) 음력 5월, 다케다 가쓰요리가 1만 5천을 이끌고 나가시노성을 에워쌌습니다. 다케다를 버리고 이에야스에게 돌아선 오쿠다이라 노부마사가 겨우 500으로 지키는 성입니다. 강 두 줄기가 만나는 벼랑이 성을 지켜 주지만 병량이 오래가지 못합니다. 이에야스의 군세만으로는 가쓰요리를 이길 수 없고, 기후의 노부나가는 철포를 모으며 출진을 서두릅니다.',
     goal: {
-      1: '나가시노성이 떨어지기 전에 구원군을 보내십시오. 다케다의 기마는 들에서 무섭습니다. 시타라가하라의 등성이에 진지(말뚝 울)를 쌓고 철포로 맞으면 유리합니다. 사카이 다다쓰구를 도비가스 쪽 샛길로 돌리면 포위군의 뒤를 칠 수 있습니다. 가쓰요리의 본대를 깨뜨리면 이깁니다.',
-      2: '노부나가가 오기 전에 나가시노성을 빼앗으십시오. 구원군이 오면 쌓은 진지에 정면으로 들어가지 말고, 모이기 전에 치거나 물러날 때를 고르십시오. 나가시노를 기한까지 쥐고 있거나, 노부나가·이에야스를 쓰러뜨리면 이깁니다.' },
+      1: '나가시노가 떨어지기 전에 구원군을 보내십시오. 다케다의 기마는 들에서 무섭습니다. 시타라가하라의 등성이에 진지를 쌓고 철포로 맞으면 유리합니다. 사카이 다다쓰구를 도비가스 쪽 샛길로 돌리면 포위군의 뒤를 칠 수 있습니다. 포위만 풀어도 이기지만, 가쓰요리를 온전히 돌려보내면 다음 해에 다시 옵니다.',
+      2: '노부나가가 오기 전에 나가시노를 빼앗으십시오. 성에 매달리지 않고 요시다나 오카자키를 노려 미카와를 가르는 길도 있습니다. 구원군이 오면 쌓은 진지에 정면으로 들어가지 말고, 모이기 전에 치거나 물러날 때를 고르십시오.' },
     intro: '덴쇼 3년 5월 8일, 다케다 군이 나가시노성을 에워쌌습니다. 성안의 병량은 보름을 넘기기 어렵습니다.',
     places: [
       ['나가시노', 'castle', 1, 3, 9, 20, { steep: 1.2, at: [137.5605, 34.9240], kj: '長篠', cap: 600 }], ['시타라가하라', 'pass', 0, 0, 3, 0, { at: [137.5295, 34.9165], kj: '設樂原', site: 'hills' }], ['신시로', 'town', 1, 0, 1],
@@ -3677,15 +3763,19 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       if (beat(G, B, 1, 'nobunaga') >= 0.35) F.nobu = true; if (beat(G, B, 1, 'ieyasu') >= 0.5) F.ie = true;
     },
     onDestroy: (G, a) => { const F = G.flags; if (a.tag === 'katsuyori') F.katsu = true; if (a.tag === 'nobunaga') F.nobu = true; if (a.tag === 'ieyasu') F.ie = true; if (['yamagata', 'baba', 'naito', 'tsuchiya'].includes(a.tag)) G.sides[2].adj -= 6; },
-    win: G => {
-      const F = G.flags;
-      if (F.katsu) return { side: 1, why: '다케다 군이 무너졌습니다. 가쓰요리는 여러 이름난 장수를 잃고 가이로 달아났습니다.', kind: 'decisive' };
-      if (F.nobu) return { side: 2, why: '노부나가의 본대가 무너졌습니다. 다케다의 기마가 미카와의 들을 휩쓸었습니다.', kind: 'decisive' };
-      if (F.ie) return { side: 2, why: '이에야스의 군이 무너졌습니다. 미카와는 가쓰요리 앞에 열렸습니다.', kind: 'decisive' };
-      return null;
+    aims: {
+      1: [
+        { nm: '가쓰요리를 꺾는다', why: '노부나가는 성 하나를 구하는 데 그치지 않고, 철포와 말뚝 울로 다케다의 군세를 들에서 끝내려 했습니다.', need: [A.flag('katsu', '가쓰요리의 본대를 크게 깨뜨리거나 가쓰요리를 벤다')], win: '다케다 군이 무너졌습니다. 가쓰요리는 여러 이름난 장수를 잃고 가이로 달아났습니다.' },
+        { nm: '나가시노를 구한다', why: '오쿠다이라를 버리면 다케다를 떠나 이에야스에게 온 미카와의 호족들이 모두 등을 돌립니다.', from: 8, need: [A.own(['나가시노']), A.free('나가시노'), A.host('구원군이 성 둘레에 이른다', ['나가시노'], 8, 8000)], hold: 5, win: '나가시노의 포위가 풀렸습니다. 오쿠다이라가 성문을 열어 구원군을 맞고, 가쓰요리는 싸우지 않고 물러났습니다.' },
+        { nm: '성이 끝까지 버틴다', out: true, win: '나가시노성이 끝내 버텼습니다. 병량이 다한 가쓰요리가 포위를 풀고 돌아갑니다.' },
+      ],
+      2: [
+        { nm: '노부나가나 이에야스를 꺾는다', why: '원군이 다 모이기 전에 둘 가운데 하나만 무너져도 미카와를 지킬 사람이 없습니다.', need: [A.flag('nobu', '노부나가의 본대를 크게 깨뜨린다'), A.flag('ie', '이에야스의 본대를 크게 깨뜨린다')], k: 1, win: '구원군의 본대가 무너졌습니다. 다케다의 기마가 미카와의 들을 휩쓸었습니다.' },
+        { nm: '오쿠미카와를 되찾는다', why: '나가시노와 노다는 시나노에서 미카와로 내려오는 골짜기의 문입니다. 다케다를 버린 오쿠다이라를 벌하지 못하면 다른 호족도 떠납니다.', need: [A.own(['나가시노', '노다', '쓰쿠데'])], hold: 4, win: '나가시노와 노다가 떨어졌습니다. 오쿠미카와의 골짜기는 다시 다케다의 길이 되었습니다.' },
+        { nm: '미카와를 둘로 가른다', why: '가쓰요리는 이 봄에 오카자키의 내통을 믿고 미카와로 들어왔고, 일이 틀어지자 요시다성을 엿보았습니다. 어느 하나만 쥐어도 오카자키와 하마마쓰는 서로 돕지 못합니다.', need: [A.own(['요시다', '오카자키'], 1)], hold: 7, win: '미카와가 둘로 갈라졌습니다. 하마마쓰의 이에야스는 노부나가와 끊긴 채 홀로 남았습니다.' },
+        { nm: '나가시노를 손에 넣고 버틴다', why: '성 하나라도 쥐고 돌아가면 아버지의 땅을 지킨 당주로 설 수 있습니다.', end: true, need: [A.own(['나가시노'])], win: '나가시노성이 가쓰요리의 손에 들어갔습니다. 노부나가는 성을 되찾지 못한 채 군을 돌립니다.' },
+      ],
     },
-    timeWin: G => own(G, '나가시노') === 2 ? { side: 2, why: '나가시노성이 가쓰요리의 손에 들어갔습니다. 노부나가는 성을 되찾지 못한 채 군을 돌립니다.', kind: 'time' }
-      : { side: 1, why: '나가시노성이 끝내 버텼습니다. 병량이 다한 가쓰요리가 포위를 풀고 돌아갑니다.', kind: 'time' },
     ai: {
       1: G => {
         const d = G.t / D, k = byTag(G, 'katsuyori'), post = {}, goals = [{ key: '오카자키', w: 4, hold: true }, { key: '하마마쓰', w: 3, hold: true }];
@@ -3699,7 +3789,10 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       2: G => {
         const post = {}, nag = own(G, '나가시노'), n = byTag(G, 'nobunaga'), i = byTag(G, 'ieyasu'), goals = [{ key: '나가시노', w: 12, hold: nag === 2 }];
         const T = n && n.inPl < 0 && near(G, n, '시타라가하라', 5) ? 'nobunaga' : i && i.inPl < 0 && near(G, i, '시타라가하라', 5) ? 'ieyasu' : null;
-        if (T && G.player !== 1) for (const t of TK) post[t] = { attack: T };           // 각본: 시타라가하라로 나아간다
+        // 셋에 하나는 노부나가가 떠나기 전에 요시다를 쳐 미카와를 가른다. 나가시노에는 도비가스의 군세만 남긴다
+        if (G.seed % 3 === 2 && !T && own(G, '요시다') === 1 && G.t < 9 * D) for (const t of TK) post[t] = { go: '요시다', assaultK: 2.5 };
+        else if (G.seed % 3 === 2 && own(G, '요시다') === 2 && !T) for (const t of TK) post[t] = { go: '요시다', stay: true, enter: t === 'katsuyori' };
+        else if (T && G.player !== 1) for (const t of TK) post[t] = { attack: T };           // 각본: 시타라가하라로 나아간다
         else if (T) for (const t of TK) post[t] = { go: '나가시노', stay: true, assaultK: 3 };  // 사람 상대: 진지로 뛰어들지 않는다
         else if (nag === 1) for (const t of TK) post[t] = { go: '나가시노', assaultK: G.t < 6 * D ? 16 : 9 };
         else for (const t of TK) post[t] = { go: '나가시노', stay: true };
@@ -3718,7 +3811,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    병사가 흩어진 오사카의 오다 노부타카, 호라가토게의 쓰쓰이 준케이
    ============================================================ */
 (() => {
-  const D = 24;
+  const D = 24, A = SIM.AIM;
   const near = (G, a, key, r) => { const p = G.PL[key]; return p && SIM.hyp(a.x - p.x, a.y - p.y) < r; };
   const byTag = (G, t) => G.armies.find(a => !a.dead && (a.tag === t || (a.gens && a.gens.some(g => g.tag === t))));
   const powNear = (G, side, key, r) => { const p = G.PL[key]; let s = 0; for (const a of G.armies) if (!a.dead && a.side === side && a.inPl < 0 && SIM.hyp(a.x - p.x, a.y - p.y) < r) s += SIM.menOf(a); return s; };
@@ -3736,8 +3829,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     lunar: [[1582, 6, 30, 6], [1582, 7, 29, 7]], nengo: [[1582, 1, 1, '덴쇼 10년']],
     desc: '덴쇼 10년 (1582) 음력 6월 2일 새벽, 주고쿠로 가던 아케치 미쓰히데의 1만 3천이 길을 돌려 교토 혼노지를 에워쌌습니다. 오다 노부나가는 불길 속에 스스로 목숨을 끊었고, 니조 고쇼의 노부타다도 뒤를 따랐습니다. 오다 가의 큰 장수들은 모두 멀리 있습니다. 하시바 히데요시는 빗추 다카마쓰성을 물에 잠기게 하고 모리 군과 맞서고 있고, 시바타 가쓰이에는 엣추 우오즈에서 우에스기와 싸우는 중이며, 시코쿠로 건너가려던 오다 노부타카와 니와 나가히데의 군은 소식을 듣자 흩어지기 시작했습니다. 사카이를 구경하던 도쿠가와 이에야스는 몇 안 되는 가신과 함께 이가의 산길로 달아납니다.',
     goal: {
-      1: '히데요시는 모리와 화의를 맺기 전까지 다카마쓰를 떠날 수 없습니다. 화의가 맺어지면 서둘러 히메지를 거쳐 아마가사키로 돌아오십시오. 히데요시가 셋쓰에 닿으면 이케다·나카가와·다카야마가 합류하고, 쓰쓰이 준케이도 마음을 돌립니다. 교토·사카모토·단바 가메야마를 되찾거나 미쓰히데를 쓰러뜨리면 이깁니다. 모리를 너무 오래 내버려 두거나 히데요시가 크게 지면, 모리 군이 화의를 깨고 뒤를 칩니다.',
-      2: '오다의 장수들이 돌아오기 전에 기나이를 굳히십시오. 아즈치·나가하마·사와야마를 손에 넣으면 오미의 국인들이 따릅니다. 셋쓰의 장수들과 오사카의 노부타카는 아직 약합니다. 쓰쓰이 준케이는 미쓰히데의 요리키이고, 호소카와 후지타카는 아들 다다오키가 미쓰히데의 사위인 사돈이지만 둘 다 마음이 흔들립니다. [설득]으로 끌어들이십시오. 히데요시를 쓰러뜨리거나, 기한까지 교토와 사카모토를 지키면 이깁니다.' },
+      1: '히데요시는 모리와 화의를 맺기 전까지 다카마쓰를 떠날 수 없습니다. 화의가 맺어지면 서둘러 히메지를 거쳐 아마가사키로 돌아오십시오. 히데요시가 셋쓰에 닿으면 이케다·나카가와·다카야마가 합류하고, 쓰쓰이 준케이도 마음을 돌립니다. 늦으면 미쓰히데가 오미와 기나이를 굳힙니다. 모리를 너무 오래 내버려 두거나 히데요시가 크게 지면, 모리 군이 화의를 깨고 뒤를 칩니다.',
+      2: '미쓰히데가 노린 것은 노부나가의 목만이 아니라 그 뒤의 기나이였습니다. 오다의 장수들이 돌아오기 전에 오미를 굳히십시오. 아즈치·나가하마·사와야마를 손에 넣으면 오미의 국인들이 따릅니다. 셋쓰의 장수들과 오사카의 노부타카는 아직 약합니다. 쓰쓰이 준케이와 호소카와 후지타카는 [설득]으로 끌어들이십시오. 히데요시가 돌아오면 야마자키의 좁은 길에서 맞아야 합니다.' },
     intro: '덴쇼 10년 6월 2일 (양력 7월 1일) 아침, 혼노지가 불탔습니다. "적은 혼노지에 있다." 아케치 군이 교토를 장악했습니다.',
     places: [
       // ---------- 아케치 ----------
@@ -3932,17 +4025,19 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       if (B.winner === 2 && hideIn && B.s[1].men0 >= 10000 && (B.shock || 0) >= 4) G.flags.hideBeaten = true;
       if (B.winner === 1 && B.s[2].men0 >= 8000) G.flags.akechiBroken = true;
     },
-    win: G => {
-      if (G.flags.mitsuDead) return { side: 1, why: '아케치 미쓰히데가 쓰러졌습니다. "사흘 천하"가 끝나고, 주군의 원수를 갚은 하시바 히데요시가 오다 가의 앞자리에 섭니다.', kind: 'decisive' };
-      if (G.flags.hideDead) return { side: 2, why: '하시바 히데요시가 쓰러졌습니다. 오다 가의 장수들은 흩어지고, 기나이는 아케치의 것이 되었습니다.', kind: 'decisive' };
-      if (['교토', '사카모토', '단바 가메야마'].every(k => own(G, k) === 1)) return { side: 1, why: '교토 · 사카모토 · 단바 가메야마가 하시바의 손에 들어왔습니다. 아케치 가는 무너졌습니다.', kind: 'decisive' };
-      if (G.t >= 10 * D && ['교토', '아즈치', '오사카', '사카모토'].every(k => own(G, k) === 2)) return { side: 2, why: '교토 · 아즈치 · 오사카를 손에 넣었습니다. 조정은 미쓰히데를 기나이의 주인으로 인정합니다.', kind: 'decisive' };
-      return null;
-    },
-    timeWin: G => {
-      const w = ['교토', '사카모토'].every(k => own(G, k) === 2) && G.sides[2].will >= G.sides[1].will - 10;
-      return w ? { side: 2, why: '한 달이 지나도록 교토와 사카모토는 아케치의 손에 있습니다. 미쓰히데의 천하는 사흘로 끝나지 않았습니다.', kind: 'time' }
-        : { side: 1, why: '기한이 다 되었습니다. 하시바·오다군이 형세를 쥐었습니다.', kind: 'time' };
+    aims: {
+      1: [
+        { nm: '주군의 원수를 갚는다', why: '미쓰히데를 벤 사람이 오다 가의 뒷일을 정합니다. 히데요시가 밤낮으로 달린 까닭도 다른 장수보다 먼저 닿으려는 것이었습니다.', need: [A.flag('mitsuDead', '아케치 미쓰히데를 벤다')], win: '아케치 미쓰히데가 쓰러졌습니다. "사흘 천하"가 끝나고, 주군의 원수를 갚은 하시바 히데요시가 오다 가의 앞자리에 섭니다.' },
+        { nm: '기나이를 되찾는다', why: '교토의 조정과 오미·단바의 본거지를 함께 잃으면 미쓰히데를 따를 사람은 없습니다.', need: [A.own(['교토']), A.own(['사카모토', '단바 가메야마', '쇼류지', '아즈치'], 3)], hold: 1, win: '교토와 아케치의 성들이 오다의 손으로 돌아왔습니다. 갈 곳을 잃은 아케치 가는 무너졌습니다.' },
+        { nm: '기한까지 형세를 쥔다', out: true, win: '한 달이 지났습니다. 미쓰히데는 끝내 기나이를 굳히지 못했고, 오다의 장수들이 사방에서 모여듭니다.' },
+      ],
+      2: [
+        { nm: '히데요시를 벤다', why: '가장 먼저 돌아온 히데요시가 쓰러지면 남은 장수들은 서로를 살피며 움직이지 못합니다.', need: [A.flag('hideDead', '하시바 히데요시를 벤다')], win: '하시바 히데요시가 쓰러졌습니다. 오다 가의 장수들은 흩어지고, 기나이는 아케치의 것이 되었습니다.' },
+        { nm: '돌아온 군세를 물리친다', why: '히데요시가 야마자키에서 지면 원수를 갚는다는 이름은 빛을 잃고, 모리가 화의를 깨고 뒤를 칩니다.', need: [A.flag('hideBeaten', '하시바의 본대를 회전에서 크게 이긴다'), A.own(['교토', '사카모토'])], hold: 5, win: '주고쿠에서 돌아온 군세가 야마자키를 넘지 못했습니다. 모리가 화의를 깼고, 망설이던 이들이 미쓰히데에게 사자를 보냅니다.' },
+        { nm: '기나이와 오미를 굳힌다', why: '미쓰히데는 호소카와에게 "쉰 날이나 백 날 안에 기나이를 다지고 물러나겠다"고 써 보냈습니다. 오미의 성을 쥐어 북쪽의 시바타를 막고, 사위와 요리키를 끌어들이는 것이 그 셈이었습니다.', from: 12, need: [A.own(['교토', '사카모토', '아즈치']), A.own(['나가하마', '사와야마'], 1), A.own(['쇼류지', '단바 가메야마'])], hold: 6, win: '오미와 야마시로와 단바가 하나로 이어졌습니다. 오미의 국인과 교토의 조정이 미쓰히데를 따르고, 멀리 있던 오다의 장수들은 제 땅부터 살핍니다.' },
+        { nm: '오사카까지 차지한다', why: '오사카는 셋쓰의 목이자 서쪽에서 오는 군세를 막을 가장 큰 성입니다.', from: 10, need: [A.own(['교토', '아즈치', '오사카', '사카모토'])], win: '교토 · 아즈치 · 오사카를 손에 넣었습니다. 조정은 미쓰히데를 기나이의 주인으로 인정합니다.' },
+        { nm: '한 달을 버틴다', why: '시간이 흐르면 오다의 장수들은 서로 다투기 시작합니다.', end: true, need: [A.own(['교토', '사카모토']), A.test('전의가 상대보다 크게 뒤지지 않는다', G => G.sides[2].will >= G.sides[1].will - 10)], win: '한 달이 지나도록 교토와 사카모토는 아케치의 손에 있습니다. 미쓰히데의 천하는 사흘로 끝나지 않았습니다.' },
+      ],
     },
     ai: {
       1: G => {
@@ -4006,7 +4101,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    요고 호숫가의 보루들을 사이에 둔 긴 대치. 기후로 달려간 히데요시가 돌아오는 밤
    ============================================================ */
 (() => {
-  const D = 24, { near, byTag, own, held, beat, invest } = SIM.H;
+  const D = 24, { near, byTag, own, held, beat, invest } = SIM.H, A = SIM.AIM;
   SCEN.push({
     id: 'sz83', map: 'japan', xr: true, era: 'sen', name: '1583 시즈가타케', op: '기타노쇼에서 요고 호수를 지나 나가하마·기후까지',
     year: 1583, start: [1583, 5, 8, 6], days: 55, minDay: 6, cmb: 1, sgK: 0.7, contact: 1.8, join: 2.4,
@@ -4015,8 +4110,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     lunar: [[1583, 4, 22, 3], [1583, 5, 22, 4], [1583, 6, 20, 5], [1583, 7, 19, 6]], nengo: [[1583, 1, 1, '덴쇼 11년']],
     desc: '덴쇼 11년 (1583) 봄, 눈이 녹자 에치젠의 시바타 가쓰이에가 남쪽으로 나와 야나가세에 진을 쳤습니다. 이세에서는 다키가와 가즈마스가 홀로 버티고, 기후의 오다 노부타카는 틈을 봅니다. 히데요시는 기노모토에 이르러 요고 호수 둘레의 산마다 보루를 쌓고 마주 섰습니다. 서로 먼저 움직이기를 기다리는 대치입니다. 누가 어느 보루를, 언제 치느냐에 달렸습니다.',
     goal: {
-      1: '보루의 줄을 지키며 가쓰이에가 나오기를 기다리십시오. 기후에서 노부타카가 다시 일어나면 한 갈래를 돌려 막아야 합니다. 앞으로 튀어나온 적은 돌아갈 길을 끊고 치십시오. 가쓰이에를 쓰러뜨리거나 기타노쇼를 빼앗으면 이깁니다.',
-      2: '히데요시가 기노모토를 비우는 때가 기회입니다. 오이와산과 시즈가타케의 보루를 빼앗고 나가하마로 가는 길을 여십시오. 너무 깊이 들어간 군세는 돌아올 때 뒤를 물립니다. 기후와 이세의 아군이 버티는 동안만 히데요시의 힘이 갈라집니다.' },
+      1: '보루의 줄을 지키며 가쓰이에가 나오기를 기다리십시오. 기다리는 동안 이세의 가메야마·미네·나가시마와 기후를 눌러 가쓰이에를 홀로 남기는 것도 이기는 길입니다. 앞으로 튀어나온 적은 돌아갈 길을 끊고 치십시오.',
+      2: '혼자 이기려 하지 마십시오. 기후의 노부타카와 이세의 다키가와가 버티는 동안만 히데요시의 힘이 갈라집니다. 히데요시가 기노모토를 비우는 때가 기회입니다. 오이와산과 시즈가타케의 보루를 빼앗아 나가하마로 내려가거나, 기후와 길을 이으십시오. 너무 깊이 들어간 군세는 돌아올 때 뒤를 물립니다.' },
     intro: '덴쇼 11년 3월 17일, 히데요시의 군이 기노모토에 이르렀습니다. 요고 호수 북쪽 야나가세에 시바타의 깃발이 섭니다.',
     places: [
       ['나가하마', 'castle', 1, 3, 4, 90, { at: [136.264, 35.378], kj: '長濱', room: 30000 }], ['기노모토', 'town', 1, 0, 3, 0, { kj: '木之本' }], ['시즈가타케', 'castle', 1, 1, 3, 25, { at: [136.1935, 35.5065], kj: '賤ヶ岳', cap: 800, room: 3000, steep: 0.6, note: '구와야마 시게하루의 보루' }],
@@ -4058,18 +4153,18 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     ],
     onBattleEnd: (G, B) => { if (B.assault >= 0) return; const F = G.flags; if (beat(G, B, 2, 'katsuie') >= 0.4) F.katsuie = true; if (beat(G, B, 1, 'hideyoshi') >= 0.4) F.hide = true; if (B.winner && B.s[1].men0 + B.s[2].men0 > 12000) F['w' + B.winner] = (F['w' + B.winner] || 0) + 1; },
     onDestroy: (G, a) => { if (a.tag === 'katsuie') G.flags.katsuie = true; if (a.tag === 'hideyoshi') G.flags.hide = true; if (a.tag === 'morimasa') G.sides[2].adj -= 8; },
-    win: G => {
-      const F = G.flags;
-      if (F.katsuie) return { side: 1, why: '시바타 가쓰이에의 군이 무너졌습니다. 노부나가의 뒤를 이을 사람은 히데요시입니다.', kind: 'decisive' };
-      if (own(G, '기타노쇼') === 1) return { side: 1, why: '기타노쇼성이 떨어졌습니다. 가쓰이에는 천수각에 불을 놓았습니다.', kind: 'decisive' };
-      if (F.hide) return { side: 2, why: '히데요시의 본대가 무너졌습니다. 오다 가문의 뒷일은 가쓰이에의 손에 달렸습니다.', kind: 'decisive' };
-      if (own(G, '나가하마') === 2) return { side: 2, why: '나가하마성이 떨어졌습니다. 히데요시는 오미의 발판과 병량 길을 잃었습니다.', kind: 'decisive' };
-      return null;
-    },
-    timeWin: G => {
-      const n = held(G, 2, ['시즈가타케', '오이와산', '히가시노산', '기노모토']), g = own(G, '기후') === 2 ? 1 : 0;
-      if (n >= 2 || (n + g >= 2 && (G.flags.w2 || 0) > (G.flags.w1 || 0))) return { side: 2, why: '시바타가 요고 호수의 보루들을 쥐었습니다. 히데요시의 아래 있던 이들이 흔들리기 시작합니다.', kind: 'time' };
-      return { side: 1, why: '보루의 줄이 버텼습니다. 병량이 다한 가쓰이에가 에치젠으로 군을 돌리고, 이세와 미노는 히데요시에게 돌아갑니다.', kind: 'time' };
+    aims: {
+      1: [
+        { nm: '가쓰이에를 꺾는다', why: '기요스에서 뒷일을 나눈 네 사람 가운데 히데요시와 맞설 힘을 가진 사람은 가쓰이에뿐입니다.', need: [A.flag('katsuie', '가쓰이에의 본대를 크게 깨뜨리거나 가쓰이에를 벤다'), A.own(['기타노쇼'])], k: 1, win: '시바타 가쓰이에가 무너졌습니다. 기타노쇼의 천수각에 불이 오르고, 노부나가의 뒤를 이을 사람은 히데요시로 정해졌습니다.' },
+        { nm: '손발을 잘라 홀로 남긴다', why: '가쓰이에가 믿는 것은 기후의 노부타카와 이세의 다키가와입니다. 눈에 갇힌 겨울 동안 히데요시가 먼저 친 것도 이 둘이었습니다.', need: [A.own(['기후', '나가시마']), A.own(['기노모토', '시즈가타케', '오이와산', '히가시노산'], 3, '보루의 줄을 지킨다 (세 곳)')], hold: 3, win: '노부타카와 다키가와가 항복했습니다. 홀로 남은 가쓰이에는 에치젠으로 돌아가고, 북쪽의 장수들이 하나둘 히데요시에게 사자를 보냅니다.' },
+        { nm: '보루의 줄을 지킨다', out: true, win: '보루의 줄이 버텼습니다. 병량이 다한 가쓰이에가 에치젠으로 군을 돌리고, 이세와 미노는 히데요시에게 돌아갑니다.' },
+      ],
+      2: [
+        { nm: '히데요시를 꺾는다', why: '히데요시를 따르는 이들은 이기는 쪽을 따를 뿐입니다. 본대가 한 번 무너지면 그 깃발 아래 남을 사람은 많지 않습니다.', need: [A.flag('hide', '히데요시의 본대를 크게 깨뜨리거나 히데요시를 벤다')], win: '히데요시의 본대가 무너졌습니다. 오다 가문의 뒷일은 가쓰이에의 손에 달렸습니다.' },
+        { nm: '나가하마를 되찾는다', why: '나가하마는 기요스 회의에서 가쓰이에가 받았다가 겨울에 빼앗긴 성입니다. 에치젠에서 교토로 가는 길의 문이기도 합니다.', need: [A.own(['나가하마'])], win: '나가하마성이 떨어졌습니다. 히데요시는 오미의 발판과 병량 길을 잃었습니다.' },
+        { nm: '북쪽과 미노를 잇는다', why: '가쓰이에가 남쪽으로 나온 것은 노부타카·다키가와와 함께 히데요시를 셋으로 에워싸려는 것이었습니다. 보루의 줄을 뚫고 기후와 손을 잡으면 그 그림이 이루어집니다.', need: [A.own(['오이와산', '시즈가타케', '히가시노산', '기노모토'], 3), A.own(['기후'])], hold: 3, win: '보루의 줄이 무너지고 야나가세에서 기후까지 길이 이어졌습니다. 세 갈래에 에워싸인 히데요시가 교토로 물러납니다.' },
+        { nm: '보루를 쥐고 버틴다', why: '대치가 길어질수록 이세와 기후에 군을 나눈 히데요시의 힘이 갈라집니다.', end: true, need: [A.own(['시즈가타케', '오이와산', '히가시노산', '기노모토'], 2)], win: '시바타가 요고 호수의 보루들을 쥐었습니다. 히데요시의 아래 있던 이들이 흔들리기 시작합니다.' },
+      ],
     },
     ai: {
       1: G => {
@@ -4111,8 +4206,10 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    고마키산과 가쿠덴의 진지 대치, 미카와로 숨어드는 별동대와 그 뒤를 밟는 이에야스
    ============================================================ */
 (() => {
-  const D = 24, { near, byTag, own, held, beat } = SIM.H;
+  const D = 24, { near, byTag, own, held, beat } = SIM.H, A = SIM.AIM;
   const CORPS = ['ikeda', 'mori', 'horiC', 'hidetsugu'];
+  // 노부카쓰의 마음: 빼앗긴 성이 많을수록 화친에 기울고, 이에야스가 들에서 이기면 버틴다
+  const PEACE = A.num('노부카쓰의 성을 빼앗는다 (고마키산은 둘로 치고, 회전에서 더 졌으면 그만큼 뺀다)', 5, G => { const w = (G.flags.w1 || 0) - (G.flags.w2 || 0); return Math.max(0, held(G, 2, ['가가노이', '다케가하나', '마쓰가시마', '미네', '나가시마', '가니에']) + (own(G, '고마키산') === 2 ? 2 : 0) - (w > 1 ? 2 : w > 0 ? 1 : 0)); });
   SCEN.push({
     id: 'nk84', map: 'japan', xr: true, era: 'sen', name: '1584 고마키·나가쿠테', op: '이누야마와 고마키산에서 미카와 오카자키까지',
     year: 1584, start: [1584, 4, 23, 6], days: 65, minDay: 6, cmb: 1, sgK: 0.8, contact: 2.2, join: 4,
@@ -4121,8 +4218,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     lunar: [[1584, 4, 11, 3], [1584, 5, 10, 4], [1584, 6, 9, 5], [1584, 7, 8, 6]], nengo: [[1584, 1, 1, '덴쇼 12년']],
     desc: '덴쇼 12년 (1584) 봄, 오다 노부카쓰가 히데요시와 손을 끊고 도쿠가와 이에야스와 손을 잡았습니다. 이에야스가 기요스에 이른 날, 노부카쓰를 따를 줄 알았던 이케다 쓰네오키가 이누야마성을 빼앗고 히데요시 편에 섰습니다. 넓은 벌에 홀로 솟은 고마키산을 누가 먼저 쥐느냐가 첫 고비입니다. 히데요시의 본대는 오사카에서 3만을 넘는 군세를 모으고 있습니다.',
     goal: {
-      1: '고마키산을 먼저 차지하고 진지를 쌓아 히데요시의 큰 군세와 마주 서십시오. 정면으로 맞붙으면 수가 모자랍니다. 적이 미카와로 별동대를 보내면 척후로 찾아 뒤에서 치십시오. 기한까지 기요스와 오카자키를 지키면 이깁니다.',
-      2: '병력은 두 배이지만 고마키산의 진지를 정면으로 오르면 크게 다칩니다. 이에야스를 산에 묶어 둔 채 샛길로 오카자키를 치거나, 이세와 미노 쪽 노부카쓰의 성을 하나씩 빼앗으십시오. 기요스나 오카자키를 빼앗거나, 노부카쓰의 성을 거의 다 빼앗아 화친을 청하게 하면 이깁니다.' },
+      1: '이 싸움의 이름은 노부카쓰를 돕는다는 것입니다. 이에야스가 지지 않아도 노부카쓰가 화친하면 끝납니다. 고마키산을 먼저 차지해 진지를 쌓고, 이세와 미노 쪽 노부카쓰의 성도 돌보십시오. 적이 미카와로 별동대를 보내면 척후로 찾아 뒤에서 치십시오.',
+      2: '병력은 두 배이지만 고마키산의 진지를 정면으로 오르면 크게 다칩니다. 이에야스를 산에 묶어 둔 채 샛길로 빈 미카와를 치거나, 이세와 미노 쪽 노부카쓰의 성을 하나씩 빼앗아 화친하게 하십시오. 노부카쓰가 손을 떼면 이에야스는 싸울 까닭을 잃습니다.' },
     intro: '덴쇼 12년 3월 13일, 이에야스가 기요스에 이르렀습니다. 같은 날 이케다 쓰네오키가 이누야마성을 빼앗았습니다.',
     places: [
       ['기요스', 'castle', 1, 3, 8, 120, { steep: 0.4, cap: 6000, room: 30000 }], ['고마키산', 'castle', 1, 1, 6, 60, { at: [136.9135, 35.291], kj: '小牧山', cap: 5000, room: 26000, steep: 0.8, note: '노부나가의 옛 성터' }], ['오바타', 'castle', 1, 1, 2, 40, { at: [136.982, 35.2035], kj: '小幡', cap: 800, room: 14000 }],
@@ -4167,18 +4264,19 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       if (B.winner && B.s[1].men0 + B.s[2].men0 > 9000) F['w' + B.winner] = (F['w' + B.winner] || 0) + 1;
     },
     onDestroy: (G, a) => { const F = G.flags; if (a.tag === 'ieyasu') F.ie = true; if (a.tag === 'hideyoshi') F.hide = true; if (CORPS.includes(a.tag)) G.sides[2].adj -= 7; },
-    win: G => {
-      const F = G.flags;
-      if (F.ie) return { side: 2, why: '이에야스의 본대가 무너졌습니다. 도카이의 다섯 나라가 히데요시 앞에 열렸습니다.', kind: 'decisive' };
-      if (F.hide) return { side: 1, why: '히데요시의 본대가 무너졌습니다. 이에야스와 노부카쓰가 서쪽으로 나아갑니다.', kind: 'decisive' };
-      if (own(G, '기요스') === 2) return { side: 2, why: '기요스성이 떨어졌습니다. 노부카쓰가 화친을 청하고, 이에야스는 싸울 까닭을 잃었습니다.', kind: 'decisive' };
-      if (own(G, '오카자키') === 2) return { side: 2, why: '오카자키성이 떨어졌습니다. 이에야스는 돌아갈 길을 잃었습니다.', kind: 'decisive' };
-      return null;
-    },
-    timeWin: G => {
-      const n = held(G, 2, ['가가노이', '다케가하나', '마쓰가시마', '미네', '나가시마', '가니에']), k = own(G, '고마키산') === 2 ? 2 : 0, w = (G.flags.w1 || 0) - (G.flags.w2 || 0);
-      return n + k - (w > 1 ? 2 : w > 0 ? 1 : 0) >= 5 ? { side: 2, why: '이세와 미노의 성을 거의 다 잃은 노부카쓰가 홀로 히데요시와 화친했습니다. 이에야스는 군을 거둡니다.', kind: 'time' }
-        : { side: 1, why: '히데요시는 끝내 고마키를 넘지 못했습니다. 이에야스는 천하의 큰 군세와 맞서 지지 않은 사람으로 이름을 남깁니다.', kind: 'time' };
+    aims: {
+      1: [
+        { nm: '히데요시를 꺾는다', why: '히데요시는 관직도 이름도 아직 다 갖추지 못했습니다. 본대가 무너지면 시코쿠·기이·엣추의 반대편이 한꺼번에 일어섭니다.', need: [A.flag('hide', '히데요시의 본대를 크게 깨뜨리거나 히데요시를 벤다')], win: '히데요시의 본대가 무너졌습니다. 이에야스와 노부카쓰가 서쪽으로 나아갑니다.' },
+        { nm: '기소강 너머로 밀어낸다', why: '이누야마는 싸움이 시작되자마자 이케다에게 빼앗긴 오와리의 문입니다. 이누야마와 가쿠덴을 되찾으면 히데요시는 오와리에 발붙일 곳이 없습니다.', need: [A.own(['이누야마', '가쿠덴']), A.own(['고마키산'])], hold: 3, win: '히데요시의 군세가 기소강 너머로 물러났습니다. 오와리는 노부카쓰의 땅으로 남았습니다.' },
+        { nm: '노부카쓰가 버티게 한다', out: true, win: '히데요시는 끝내 고마키를 넘지 못했고, 노부카쓰도 홀로 화친하지 않았습니다. 이에야스는 천하의 큰 군세와 맞서 지지 않은 사람으로 이름을 남깁니다.' },
+      ],
+      2: [
+        { nm: '이에야스를 꺾는다', why: '이에야스가 무너지면 노부카쓰를 도울 사람은 없습니다.', need: [A.flag('ie', '이에야스의 본대를 크게 깨뜨리거나 이에야스를 벤다')], win: '이에야스의 본대가 무너졌습니다. 도카이의 다섯 나라가 히데요시 앞에 열렸습니다.' },
+        { nm: '빈 미카와를 친다', why: '이에야스가 고마키산에 군을 모으면 본거지 미카와가 빕니다. 이케다 쓰네오키가 밤길로 오카자키를 치자고 한 까닭입니다.', need: [A.own(['오카자키'])], win: '오카자키성이 떨어졌습니다. 이에야스는 돌아갈 길을 잃었습니다.' },
+        { nm: '노부카쓰를 떼어 낸다', why: '이에야스는 노부카쓰를 돕는다는 이름으로 싸웁니다. 노부카쓰가 화친하면 싸울 까닭이 사라집니다. 히데요시는 실제로 이 길로 싸움을 끝냈습니다.', from: 40, need: [PEACE, A.siege('나가시마')], hold: 7, win: '이세와 미노의 성을 거의 다 잃은 노부카쓰가 홀로 히데요시와 화친했습니다. 싸울 이름을 잃은 이에야스는 군을 거둡니다.' },
+        { nm: '기요스를 빼앗는다', why: '기요스는 노부카쓰의 거성이자 고마키산의 병량이 나오는 곳입니다.', need: [A.own(['기요스'])], win: '기요스성이 떨어졌습니다. 노부카쓰가 화친을 청하고, 이에야스는 싸울 까닭을 잃었습니다.' },
+        { nm: '화친을 끌어낸다', why: '성을 하나씩 잃으면 노부카쓰의 마음도 하나씩 무너집니다. 큰 회전에서 지면 그만큼 늦어집니다.', end: true, need: [PEACE], win: '이세와 미노의 성을 거의 다 잃은 노부카쓰가 홀로 히데요시와 화친했습니다. 이에야스는 군을 거둡니다.' },
+      ],
     },
     ai: {
       1: G => {
@@ -4217,7 +4315,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    간토의 성을 하나씩 지우는 20만의 군세와, 성하 마을까지 두른 오다와라의 긴 담
    ============================================================ */
 (() => {
-  const D = 24, { near, byTag, own, held, J } = SIM.H;
+  const D = 24, { near, byTag, own, held, J } = SIM.H, A = SIM.AIM;
   const BR = ['야마나카', '니라야마', '시모다', '마쓰이다', '미노와', '하치가타', '오시', '이와쓰키', '에도', '하치오지성', '다마나와', '가와고에', '다테바야시'];
   const nBr = G => held(G, 1, BR);
   SCEN.push({
@@ -4228,8 +4326,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     lunar: [[1590, 4, 5, 3], [1590, 5, 4, 4], [1590, 6, 2, 5], [1590, 7, 2, 6], [1590, 7, 31, 7], [1590, 8, 30, 8]], nengo: [[1590, 1, 1, '덴쇼 18년']],
     desc: '덴쇼 18년 (1590) 봄, 간파쿠 도요토미 히데요시가 온 나라의 다이묘를 불러 모아 간토의 호조를 칩니다. 본대는 도카이도로 미시마에 모였고, 마에다·우에스기·사나다의 북국 군세는 우스이 고개를 넘습니다. 다섯 대에 걸쳐 간토를 다스려 온 호조는 하코네의 야마나카성에서 길을 막고, 성하 마을까지 담으로 두른 오다와라에 군세를 모아 상대가 지치기를 기다립니다.',
     goal: {
-      1: '하코네를 넘어 오다와라를 에워싸고, 갈래를 나누어 간토의 지성들을 빼앗으십시오. 지성이 하나 떨어질 때마다 오다와라성 안이 흔들립니다. 지성을 거의 다 빼앗고 오다와라를 에워싸고 있으면 우지나오가 성을 나와 항복합니다. 큰 군세일수록 병량이 문제입니다. 배가 닿는 포구를 쥐십시오.',
-      2: '들에서 맞붙으면 이길 수 없습니다. 산성과 병량에 기대어 시간을 버십시오. 기한까지 오다와라와 지성 여섯을 지키면 히데요시도 군을 거둘 수밖에 없습니다. 밤에 나가 치거나, 갈라진 적의 작은 갈래를 노리십시오.' },
+      1: '하코네를 넘어 오다와라를 에워싸고, 갈래를 나누어 간토의 지성들을 빼앗으십시오. 지성이 하나 떨어질 때마다 오다와라성 안이 흔들립니다. 성벽을 오르기보다 구원이 없다는 것을 보여 항복을 받는 싸움입니다. 큰 군세일수록 병량이 문제이니 배가 닿는 포구를 지키십시오.',
+      2: '들에서 맞붙으면 이길 수 없습니다. 바라는 것은 이기는 것이 아니라 히데요시가 화친을 청하게 하는 것입니다. 하코네의 산성에서 시간을 벌고, 지성을 지키고, 틈이 나면 누마즈와 미시마의 병량을 노리십시오.' },
     intro: '덴쇼 18년 3월 27일, 히데요시가 누마즈에 이르렀습니다. 산 위 야마나카성에서 연기가 오릅니다.',
     places: [
       ['누마즈', 'castle', 1, 2, 4, 200, { room: 60000, out: 1 }], ['미시마', 'town', 1, 0, 2], ['슨푸', 'castle', 1, 3, 4, 200], ['시미즈', 'port', 1, 0, 2, 0, { at: [138.490, 35.015], kj: '淸水' }], ['우에다', 'castle', 1, 3, 2, 120], ['고모로', 'castle', 1, 2, 1, 120], ['고후', 'castle', 1, 3, 2, 120],
@@ -4272,17 +4370,18 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     ],
     onCapture(G, p, old) { if (old === 2 && p.side === 1 && BR.includes(p.key)) { const a = byTag(G, 'ujinao'); if (a) a.mor = Math.max(25, a.mor - 3); G.sides[2].adj -= 2.5; } },
     onDestroy: (G, a) => { if (a.tag === 'ujinao') G.flags.odaw = true; if (a.tag === 'hideyoshi') G.flags.hide = true; },
-    win: G => {
-      const n = nBr(G), p = G.PL['오다와라'];
-      if (G.flags.hide) return { side: 2, why: '히데요시의 본대가 간토에서 무너졌습니다. 천하의 다이묘들이 다시 흔들립니다.', kind: 'decisive' };
-      if (own(G, '오다와라') === 1) return { side: 1, why: '오다와라성이 떨어졌습니다. 다섯 대를 이어 온 간토의 호조가 끝났습니다.', kind: 'decisive' };
-      if (p.sg && G.t > 45 * D && n >= 10) { if (!G.flags.sur) G.flags.sur = G.t; if (G.t - G.flags.sur > 2 * D) return { side: 1, why: '지성을 거의 다 잃은 호조 우지나오가 성을 나와 항복했습니다. 히데요시의 천하가 마무리되었습니다.', kind: 'decisive' }; } else G.flags.sur = 0;
-      return null;
-    },
-    timeWin: G => {
-      const n = nBr(G), sg = !!G.PL['오다와라'].sg;
-      return sg && n >= BR.length - 5 ? { side: 1, why: '사방의 지성을 잃고 석 달 넘게 갇힌 우지나오가 성을 나와 항복했습니다.', kind: 'time' }
-        : { side: 2, why: '오다와라는 버텼습니다. 병량과 돈이 다한 히데요시가 호조와 화친을 맺고 군을 거둡니다.', kind: 'time' };
+    aims: {
+      1: [
+        { nm: '오다와라를 떨어뜨린다', why: '호조가 엎드리면 히데요시에게 맞서는 다이묘는 더 없습니다.', need: [A.own(['오다와라'])], win: '오다와라성이 떨어졌습니다. 다섯 대를 이어 온 간토의 호조가 끝났습니다.' },
+        { nm: '지성을 거두어 항복을 받아낸다', why: '히데요시는 성벽을 오르지 않고, 간토의 지성을 하나씩 거두며 이시가키산에 성을 쌓아 보였습니다. 구원이 없다는 것을 알려 문을 열게 하려는 셈이었습니다.', from: 60, need: [A.siege('오다와라'), A.own(BR, 10, '지성을 빼앗는다 (열 곳)')], hold: 2, win: '지성을 거의 다 잃은 호조 우지나오가 성을 나와 항복했습니다. 히데요시의 천하가 마무리되었습니다.' },
+        { nm: '석 달을 에워싼다', why: '큰 군세를 오래 먹이려면 돈과 배가 듭니다. 기한이 되기 전에 지성을 충분히 거두어야 합니다.', end: true, need: [A.siege('오다와라'), A.own(BR, 8, '지성을 빼앗는다 (여덟 곳)')], win: '사방의 지성을 잃고 석 달 넘게 갇힌 우지나오가 성을 나와 항복했습니다.' },
+      ],
+      2: [
+        { nm: '히데요시를 꺾는다', why: '온 나라의 다이묘는 히데요시 한 사람이 불러 모은 것입니다.', need: [A.flag('hide', '히데요시의 본대를 무너뜨린다')], win: '히데요시의 본대가 간토에서 무너졌습니다. 천하의 다이묘들이 다시 흔들립니다.' },
+        { nm: '하코네에서 막아 세운다', why: '호조는 우에스기 겐신도 다케다 신겐도 이 산과 성으로 돌려보냈습니다. 야마나카와 니라야마가 두 달을 버티면 서쪽의 큰 군세는 산 밑에서 병량을 다 먹습니다.', from: 55, need: [A.own(['야마나카', '니라야마']), A.free('오다와라')], hold: 5, win: '하코네는 넘지 못할 산이었습니다. 두 달을 산 밑에서 보낸 다이묘들이 화친을 말하기 시작하고, 히데요시가 사자를 보냅니다.' },
+        { nm: '병량이 들어오는 포구를 빼앗는다', why: '히데요시의 병량은 서쪽에서 배로 시미즈와 누마즈에 닿습니다. 포구를 잃으면 20만의 군세는 열흘을 버티기 어렵습니다.', need: [A.own(['누마즈', '미시마'])], hold: 4, win: '누마즈와 미시마의 곳간이 불탔습니다. 먹을 것이 없는 큰 군세가 서쪽으로 흩어집니다.' },
+        { nm: '성을 지켜 화친을 끌어낸다', out: true, win: '오다와라는 버텼습니다. 병량과 돈이 다한 히데요시가 호조와 화친을 맺고 군을 거둡니다.' },
+      ],
     },
     ai: {
       1: G => {
@@ -4317,7 +4416,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    그리고 마음이 흔들리는 고바야카와 · 길을 막는 깃카와
    ============================================================ */
 (() => {
-  const D = 24;
+  const D = 24, A = SIM.AIM;
   const near = (G, a, key, r) => { const p = G.PL[key]; return p && SIM.hyp(a.x - p.x, a.y - p.y) < r; };
   const byTag = (G, t) => G.armies.find(a => !a.dead && (a.tag === t || (a.gens && a.gens.some(g => g.tag === t))));
   const powNear = (G, side, key, r) => { const p = G.PL[key]; let s = 0; for (const a of G.armies) if (!a.dead && a.side === side && a.inPl < 0 && SIM.hyp(a.x - p.x, a.y - p.y) < r) s += SIM.menOf(a); return s; };
@@ -4331,8 +4430,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     lunar: [[1600, 9, 8, 8], [1600, 10, 7, 9], [1600, 11, 6, 10]], nengo: [[1600, 1, 1, '게이초 5년']],
     desc: '게이초 5년 (1600) 여름, 우에스기 정벌에 나섰던 도쿠가와 이에야스는 이시다 미쓰나리의 거병 소식을 듣고 오야마에서 군을 돌렸습니다. 후쿠시마 마사노리를 비롯한 동군 선봉 5만이 기요스성에 모였고, 서군은 오가키성을 거점으로 미노를 지킵니다. 후시미성은 이미 떨어졌고, 아노쓰와 단고 다나베는 포위되어 있습니다. 에도의 이에야스는 아직 움직이지 않았고, 히데타다의 3만 8천은 우쓰노미야에서 나카센도로 나설 채비를 합니다.',
     goal: {
-      1: '기후성을 떨어뜨리면 이에야스가 에도를 떠납니다. 이에야스 본대가 아카사카에 닿으면 사와야마와 오사카로 나아가십시오. 서군이 길을 막으면 회전으로 깨뜨리고, 사와야마를 빼앗으면 오사카의 모리 데루모토가 성을 내놓을 수 있습니다. 고바야카와·와키자카는 형세가 동군에 기울면 돌아섭니다.',
-      2: '오가키·기후·사와야마를 지키며 동군을 미노에서 막으십시오. 이에야스를 쓰러뜨리거나 동군의 전의를 꺾으면 이깁니다. 깃카와 히로이에는 동군과 내통하여 모리 군의 길을 막고, 고바야카와 히데아키는 회전의 형세를 보며 움직입니다. 회전에서 크게 이기면 흔들리던 장수들이 마음을 굳힙니다.' },
+      1: '기후성을 떨어뜨리면 이에야스가 에도를 떠납니다. 이에야스 본대가 아카사카에 닿으면 사와야마로 나아가십시오. 노리는 것은 미쓰나리의 목보다 오사카성과 히데요리의 이름입니다. 서군이 길을 막으면 회전으로 깨뜨리십시오. 고바야카와·와키자카는 형세가 동군에 기울면 돌아섭니다. 등 뒤의 우에스기도 잊지 마십시오.',
+      2: '오가키와 기후를 발판으로 동군을 미노에서 막고, 할 수 있다면 기요스까지 나아가 동군을 가르십시오. 동쪽에서는 우에스기가 빈 간토를 노릴 수 있습니다. 깃카와 히로이에는 동군과 내통하여 모리 군의 길을 막고, 고바야카와 히데아키는 회전의 형세를 보며 움직입니다. 회전에서 크게 이기면 흔들리던 장수들이 마음을 굳힙니다.' },
     intro: '게이초 5년 8월 14일, 동군 선봉이 기요스성에 들어갔습니다. 이에야스의 출진을 기다리며 기소강 건너 기후성을 노립니다.',
     places: [
       // 동군
@@ -4515,14 +4614,18 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
         }
       }
     },
-    win: G => {
-      if (G.flags.ieDead) return { side: 2, why: '도쿠가와 이에야스가 쓰러졌습니다. 서군의 대승입니다.', kind: 'decisive' };
-      if (G.PL['오사카'].side === 1 && G.PL['사와야마'].side === 1) return { side: 1, why: '사와야마와 오사카가 동군의 손에 들어왔습니다. 천하의 형세는 도쿠가와로 기울었습니다.', kind: 'decisive' };
-      return null;
-    },
-    timeWin: G => {
-      const w = ['오사카', '사와야마', '오가키'].every(k => G.PL[k].side === 2) || (G.PL['오사카'].side === 2 && G.sides[2].will > G.sides[1].will + 10);
-      return w ? { side: 2, why: '해가 바뀌도록 동군은 미노를 넘지 못했습니다. 서군의 판정승입니다.', kind: 'time' } : { side: 1, why: '기한이 다 되었습니다. 동군이 형세를 쥐었습니다.', kind: 'time' };
+    aims: {
+      1: [
+        { nm: '사와야마를 지나 오사카를 받는다', why: '이에야스가 바란 것은 오사카성에 있는 히데요리의 이름이었습니다. 사와야마는 미쓰나리의 거성이자 오사카로 가는 문입니다.', need: [A.own(['사와야마', '오사카'])], win: '사와야마와 오사카가 동군의 손에 들어왔습니다. 천하의 형세는 도쿠가와로 기울었습니다.' },
+        { nm: '서군을 깨뜨리고 도읍에 든다', why: '들에서 주력을 잃으면 서군은 이름만 남습니다. 교토에 들어 조정과 다이묘를 살피면 오사카의 데루모토는 영지를 걱정하게 됩니다.', need: [A.flag('westBroken', '서군의 주력을 큰 회전에서 깨뜨린다'), A.own(['사와야마', '교토'])], hold: 5, win: '이에야스가 도읍에 들었습니다. 모리 데루모토는 영지를 지키는 대가로 오사카성을 비웠습니다.' },
+        { nm: '형세를 쥔 채 해를 넘긴다', out: true, win: '기한이 다 되었습니다. 동군이 미노와 오미를 쥐었고, 서군의 다이묘들은 저마다 이에야스에게 사자를 보냅니다.' },
+      ],
+      2: [
+        { nm: '이에야스를 꺾는다', why: '동군은 이에야스 한 사람을 보고 모였습니다.', need: [A.flag('ieDead', '도쿠가와 이에야스를 벤다')], win: '도쿠가와 이에야스가 쓰러졌습니다. 동군은 모일 까닭을 잃었습니다.' },
+        { nm: '오와리에서 동군을 가른다', why: '미쓰나리가 처음 그린 그림은 기후와 오가키를 발판으로 오와리에 나아가, 동쪽에서 돌아오는 이에야스를 미카와와 오와리의 경계에서 맞는 것이었습니다.', need: [A.own(['기후', '오가키', '기요스'])], hold: 10, win: '기요스가 서군의 손에 들어갔습니다. 도카이도가 끊긴 동군의 다이묘들은 제 영지로 돌아가기 시작합니다.' },
+        { nm: '빈 간토를 친다', why: '이에야스가 서쪽으로 가면 등 뒤에는 아이즈의 우에스기가 남습니다. 미쓰나리와 나오에가 기댄 것도 이 협공이었습니다.', need: [A.own(['에도', '우쓰노미야'], 1)], hold: 4, win: '우에스기의 깃발이 간토에 섰습니다. 본거지를 잃게 된 이에야스가 군을 돌립니다.' },
+        { nm: '미노와 오미에서 막아 낸다', why: '히데요리를 받든 쪽은 서군입니다. 해를 넘기면 서쪽의 다이묘와 동쪽의 우에스기가 움직일 시간이 생깁니다.', end: true, need: [A.own(['오사카']), { e: (G, s) => { const a = ['사와야마', '오가키'].every(k => G.PL[k].side === s), b = G.sides[2].will > G.sides[1].will + 10; return { t: '사와야마와 오가키를 쥐거나, 전의가 상대보다 10 넘게 높다', ok: a || b }; } }], win: '해가 바뀌도록 동군은 미노를 넘지 못했습니다. 서군의 판정승입니다.' },
+      ],
     },
     ai: {
       1: G => {
@@ -4581,7 +4684,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    해자를 메운 오사카성과 두 갈래로 오는 막부의 큰 군세. 도묘지·야오·와카에·덴노지
    ============================================================ */
 (() => {
-  const D = 24, { near, byTag, own, beat } = SIM.H;
+  const D = 24, { near, byTag, own, beat } = SIM.H, A = SIM.AIM;
   SCEN.push({
     id: 'os15', map: 'japan', xr: true, era: 'sen', name: '1615 오사카 여름의 진', op: '교토와 야마토의 두 길에서 덴노지·오사카성까지',
     year: 1615, start: [1615, 5, 22, 6], days: 24, minDay: 6, cmb: 1, sgK: 0.8, grit: { 2: 0.4 }, contact: 2, join: 3,
@@ -4590,8 +4693,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     lunar: [[1615, 4, 28, 4], [1615, 5, 28, 5], [1615, 6, 26, 6]], nengo: [[1615, 1, 1, '게이초 20년']],
     desc: '게이초 20년 (1615) 초여름, 겨울의 화친으로 해자를 모두 메운 오사카성은 이제 담 하나 두른 넓은 터에 지나지 않습니다. 오고쇼 이에야스와 쇼군 히데타다가 다시 군을 모았고, 도요토미 쪽에는 갈 곳 없는 무사 5만여가 남았습니다. 막부군은 교토에서 가와치로 내려오는 본대와 나라에서 야마토강을 따라 나오는 별대로 나뉘어 도묘지에서 만나려 합니다.',
     goal: {
-      1: '두 갈래의 군세를 도묘지 둘레에서 합쳐 오사카성을 치십시오. 병력은 세 배에 가깝지만 상대는 물러설 곳이 없습니다. 이에야스와 히데타다의 본진 앞을 비워 두지 마십시오. 이에야스가 쓰러지면 집니다.',
-      2: '성에 기대어 버틸 수 없습니다. 산길에서 나오는 야마토의 군세를 고쿠부와 도묘지에서 막거나, 갈대밭이 많은 야오와 와카에에서 흩어진 적을 치십시오. 마지막 길은 덴노지에서 이에야스의 본진 하나를 노리는 것입니다. 이에야스를 쓰러뜨리면 이기고, 기한까지 오사카성을 지켜도 이깁니다.' },
+      1: '두 갈래의 군세를 도묘지 둘레에서 합쳐 오사카성을 치십시오. 병력은 세 배에 가깝지만 상대는 물러설 곳이 없습니다. 이에야스와 히데타다의 본진 앞을 비워 두지 마십시오. 둘 가운데 하나만 쓰러져도 집니다. 교토도 비워 두면 안 됩니다.',
+      2: '해자를 잃은 성에 기대어 오래 버틸 수 없습니다. 산길에서 나오는 야마토의 군세를 고쿠부와 도묘지에서 막거나, 갈대밭이 많은 야오와 와카에에서 흩어진 적을 치십시오. 적의 본대가 모이기 전에 도읍을 노리는 길도 있습니다. 마지막 길은 덴노지와 오카야마구치에서 이에야스나 히데타다의 본진 하나를 노리는 것입니다.' },
     intro: '게이초 20년 4월 25일, 막부의 군세가 교토와 나라에 모이고 있습니다. 오사카성에서는 나가서 싸우기로 뜻을 모았습니다.',
     places: [
       ['오사카', 'castle', 2, 2, 18, 90, { steep: 0.35, big: true, cap: 60000, room: 70000, note: '해자를 메운 벌거벗은 성' }], ['덴노지', 'pass', 2, 0, 3, 0, { at: [135.5165, 34.6530], kj: '天王寺', site: 'hills', note: '자우스산' }], ['오카야마구치', 'pass', 2, 0, 2, 0, { at: [135.5325, 34.6480], kj: '岡山口', site: 'plain' }],
@@ -4635,15 +4738,21 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       { id: 'otemon', when: G => { const i = byTag(G, 'ieyasu'); return i && near(G, i, '덴노지', 7); }, side: 1, msg: '{D}: 이에야스의 우마지루시가 덴노지 남쪽에 섰습니다. 사나다의 붉은 부대가 자우스산에서 그것을 내려다봅니다.', run: G => { for (const t of ['yukimura', 'katsunaga', 'goto']) { const a = byTag(G, t); if (a) { a.mor = 100; a.fat = Math.max(0, a.fat - 40); } } } },
     ],
     onBattleEnd: (G, B) => {
+      if (beat(G, B, 1, 'hidetada') >= 0.3) G.flags.hd = true;
       const l = beat(G, B, 1, 'ieyasu'); if (l >= 0.16 || (l >= 0 && B.shock >= 11)) { G.flags.ie = true; SIM.say(G, '이에야스의 우마지루시가 쓰러졌습니다. 미카타가하라 이래 처음 있는 일입니다.', { kind: 'event', big: true, x: B.x, y: B.y }); }
     },
-    onDestroy: (G, a) => { if (a.tag === 'ieyasu') G.flags.ie = true; if (a.tag === 'yukimura') G.sides[2].adj -= 6; if (a.tag === 'katsunaga') G.sides[2].adj -= 4; },
-    win: G => {
-      if (G.flags.ie) return { side: 2, why: '이에야스의 본진이 무너지고 오고쇼가 쓰러졌습니다. 세상은 다시 어지러운 때로 돌아갑니다.', kind: 'decisive' };
-      if (own(G, '오사카') === 1) return { side: 1, why: '오사카성이 불길에 싸였습니다. 히데요리와 요도도노가 목숨을 끊고, 긴 싸움의 시대가 끝났습니다.', kind: 'decisive' };
-      return null;
+    onDestroy: (G, a) => { if (a.tag === 'ieyasu') G.flags.ie = true; if (a.tag === 'hidetada') G.flags.hd = true; if (a.tag === 'hideyori') G.flags.hideyori = true; if (a.tag === 'yukimura') G.sides[2].adj -= 6; if (a.tag === 'katsunaga') G.sides[2].adj -= 4; },
+    aims: {
+      1: [
+        { nm: '도요토미를 끝낸다', why: '히데요리가 있는 한 떠도는 무사들은 오사카로 모입니다. 이에야스는 살아 있는 동안 이 일을 매듭지으려 했습니다.', need: [A.own(['오사카']), A.flag('hideyori', '히데요리를 벤다')], k: 1, win: '오사카성이 불길에 싸였습니다. 히데요리와 요도도노가 목숨을 끊고, 긴 싸움의 시대가 끝났습니다.' },
+      ],
+      2: [
+        { nm: '이에야스를 쓰러뜨린다', why: '다이묘들은 이에야스가 두려워 모였습니다. 일흔넷의 오고쇼가 쓰러지면 그 두려움도 사라집니다.', need: [A.flag('ie', '이에야스의 본진을 무너뜨린다')], win: '이에야스의 본진이 무너지고 오고쇼가 쓰러졌습니다. 세상은 다시 어지러운 때로 돌아갑니다.' },
+        { nm: '쇼군 히데타다를 쓰러뜨린다', why: '덴노지에서 이에야스를 치는 사이, 오카야마구치에서는 오노 하루후사가 히데타다의 본진까지 파고들었습니다.', need: [A.flag('hd', '히데타다의 본대를 크게 깨뜨리거나 히데타다를 벤다')], win: '쇼군의 본진이 무너졌습니다. 이을 사람을 잃은 이에야스가 싸움을 멈춥니다.' },
+        { nm: '교토를 차지한다', why: '겨울의 군의에서 노부시게는 먼저 나아가 우지와 세타의 다리에서 막자고 했습니다. 천황이 있는 도읍을 쥐면 도쿠가와 쪽 다이묘들도 활을 당기기 어렵습니다.', need: [A.own(['교토', '후시미'])], hold: 3, win: '도요토미의 깃발이 도읍에 섰습니다. 조정이 화친을 권하고, 히데요시의 은혜를 입은 다이묘들이 군을 멈춥니다.' },
+        { nm: '성을 지켜 낸다', out: true, win: '오사카성은 떨어지지 않았습니다. 한여름 더위와 병량에 지친 다이묘들이 화친을 말하기 시작합니다.' },
+      ],
     },
-    timeWin: G => ({ side: 2, why: '오사카성은 떨어지지 않았습니다. 한여름 더위와 병량에 지친 다이묘들이 화친을 말하기 시작합니다.', kind: 'time' }),
     ai: {
       1: G => {
         const d = G.t / D, post = {}, F = G.flags, goals = [{ key: '교토', w: 4, hold: true }, { key: '오사카', w: 14 }];
@@ -4676,7 +4785,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    1868 보신 전쟁: 도바·후시미에서 아이즈 와카마쓰까지
    ============================================================ */
 (() => {
-  const D = 24;
+  const D = 24, A = SIM.AIM;
   const byTag = (G, t) => G.armies.find(a => !a.dead && (a.tag === t || (a.gens && a.gens.some(g => g.tag === t))));
   const own = (G, k) => G.PL[k] && G.PL[k].side;
   const NORTH = ['sendai', 'yonezawa', 'nagaoka', 'nihonmatsu', 'morioka', 'akita', 'sendai2'];
@@ -4695,8 +4804,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     nengo: [[1868, 1, 1, '게이오 4년'], [1868, 10, 23, '메이지 원년']],
     desc: '게이오 4년 정월 3일 (1868년 1월 27일), 오사카성을 나선 구막부군 1만 5천이 도바 가도와 후시미 가도로 교토를 향합니다. 교토를 지키는 사쓰마·조슈의 신정부군은 그 절반도 되지 않습니다. 그러나 이쪽에는 양식 소총과 대포, 그리고 곧 내걸릴 비단 깃발이 있습니다.',
     goal: {
-      1: '처음 며칠 교토를 지키면 비단 깃발이 오르고 요시노부가 오사카를 떠납니다. 그 뒤 동해도·동산도·북륙도로 동쪽을 치고 에도를 받아내십시오. 여름에는 오우에쓰 열번 동맹이 일어섭니다. 시라카와와 나가오카를 넘어 아이즈 쓰루가성을 떨어뜨리면 이깁니다.',
-      2: '교토를 빼앗으면 형세가 뒤집힙니다. 그러지 못하면 에도와 간토를 지키며 시간을 버십시오. 오우에쓰 열번 동맹이 일어서면 시라카와·나가오카에서 관군을 막고, 아이즈 와카마쓰를 끝까지 지키십시오.' },
+      1: '처음 며칠 교토를 지키면 비단 깃발이 오르고 요시노부가 오사카를 떠납니다. 그 뒤 동해도·동산도·북륙도로 동쪽을 치고 에도를 받아내십시오. 여름에는 오우에쓰 열번 동맹이 일어섭니다. 시라카와와 나가오카를 넘어 아이즈로 가거나, 센다이와 요네자와를 먼저 떼어 내 아이즈를 홀로 남기십시오.',
+      2: '도바와 후시미에서 바라는 것은 교토와 천황입니다. 그러지 못하면 에도와 간토를 지키며 시간을 버십시오. 에도를 잃지 않은 채 열번 동맹이 일어서면 동쪽에 따로 설 수 있습니다. 에도를 잃었다면 시라카와·나가오카에서 관군을 막고, 아이즈와 센다이를 겨울까지 지키십시오.' },
     intro: '게이오 4년 정월 3일 오후, 도바 가도 오에다바시에서 사쓰마 포대가 불을 뿜었습니다. 보신 전쟁이 시작됩니다.',
     sea: [[135.43, 34.66, 139.73, 35.62, 3, 12], [135.43, 34.66, 138.38, 34.99, 3, 12], [139.73, 35.62, 141.0, 38.25, 3, 24], [139.04, 37.92, 139.82, 38.91, 3, 12]],
     places: [
@@ -4804,13 +4913,18 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     },
     // 에도를 내준 뒤에도 오우에쓰 동맹이 싸움을 잇는다: 동맹이 서고 아이즈가 위태로워야 무너진다
     collapseOK: (G, s) => s === 1 || (G.flags.alliance && G.t >= 200 * D) || own(G, '아이즈와카마쓰') === 1,
-    win: G => {
-      if (own(G, '아이즈와카마쓰') === 1 && (own(G, '센다이') === 1 || own(G, '요네자와') === 1 || G.sides[2].will < 30)) return { side: 1, why: '아이즈 쓰루가성이 떨어지고 동맹이 무너졌습니다. 마쓰다이라 가타모리가 성문을 엽니다. 신정부의 승리입니다.', kind: 'decisive' };
-      if (own(G, '교토') === 2 && G.t >= 10 * D && G.t < 60 * D && G.flags.kyotoHeld && G.t - G.flags.kyotoHeld > 7 * D) return { side: 2, why: '구막부군이 교토를 쥐고 조정을 손에 넣었습니다. 사쓰마·조슈는 역적이 되었습니다.', kind: 'decisive' };
-      if (own(G, '교토') === 2 && !G.flags.kyotoHeld) G.flags.kyotoHeld = G.t; else if (own(G, '교토') !== 2) G.flags.kyotoHeld = 0;
-      return null;
+    aims: {
+      1: [
+        { nm: '아이즈를 떨어뜨린다', why: '교토에서 조슈를 몰아낸 아이즈는 신정부가 끝까지 용서하지 않은 상대였습니다. 아이즈가 무너지면 동맹도 묶일 까닭을 잃습니다.', need: [A.own(['아이즈와카마쓰']), { e: (G, s) => { const a = own(G, '센다이') === s, b = own(G, '요네자와') === s, c = G.sides[2].will < 30; return { t: '센다이나 요네자와를 빼앗거나, 동맹의 전의를 30 아래로 꺾는다', ok: a || b || c }; } }], win: '아이즈 쓰루가성이 떨어지고 동맹이 무너졌습니다. 마쓰다이라 가타모리가 성문을 엽니다. 신정부의 승리입니다.' },
+        { nm: '동맹을 하나씩 떼어 낸다', why: '실제로도 요네자와와 센다이가 먼저 항복하고, 홀로 남은 아이즈가 그 뒤를 따랐습니다.', need: [A.own(['에도']), A.own(['센다이', '요네자와', '나가오카', '쓰루오카'], 3), A.siege('아이즈와카마쓰')], hold: 5, win: '센다이와 요네자와와 에치고가 차례로 돌아섰습니다. 구원을 바랄 곳이 없는 아이즈가 흰 깃발을 올립니다.' },
+        { nm: '해를 넘기지 않는다', out: true, win: '기한이 다 되었습니다. 오우의 동맹은 무너졌고, 신정부가 형세를 쥐었습니다.' },
+      ],
+      2: [
+        { nm: '교토를 쥐고 천황을 받든다', why: '비단 깃발은 천황을 모신 쪽에 오릅니다. 도바와 후시미의 싸움은 그 깃발을 누가 드느냐의 싸움이었습니다.', need: [A.own(['교토'])], hold: 7, win: '구막부군이 교토를 쥐고 조정을 손에 넣었습니다. 사쓰마·조슈는 역적이 되었습니다.' },
+        { nm: '동쪽에 따로 선다', why: '열번 동맹은 린노지노미야를 받들고 동쪽에 다른 조정을 세우려 했습니다. 에도와 오우가 이어져 있으면 나라는 둘로 갈라집니다.', from: 150, need: [A.own(['에도', '우쓰노미야', '시라카와', '아이즈와카마쓰', '센다이'])], hold: 14, win: '에도에서 센다이까지 동쪽이 하나로 이어졌습니다. 외국의 공사들이 두 정부를 나란히 대하고, 신정부는 화의를 청합니다.' },
+        { nm: '오우의 겨울까지 버틴다', why: '눈이 내리면 남쪽에서 온 군세는 고개를 넘지 못합니다.', end: true, need: [A.own(['아이즈와카마쓰', '센다이'])], win: '해가 저물도록 아이즈는 굳건합니다. 오우의 겨울이 관군을 막았습니다.' },
+      ],
     },
-    timeWin: G => (own(G, '아이즈와카마쓰') === 2 && own(G, '센다이') === 2) ? { side: 2, why: '해가 저물도록 아이즈는 굳건합니다. 오우의 겨울이 관군을 막았습니다.', kind: 'time' } : { side: 1, why: '기한이 다 되었습니다. 신정부가 형세를 쥐었습니다.', kind: 'time' },
     ai: {
       1: G => {
         const d = G.t / D, goals = [{ key: '교토', w: 14, hold: true }];
@@ -4842,7 +4956,7 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
    1877 세이난 전쟁: 구마모토성 포위에서 시로야마까지 (규슈 지도)
    ============================================================ */
 (() => {
-  const D = 24;
+  const D = 24, A = SIM.AIM;
   const byTag = (G, t) => G.armies.find(a => !a.dead && (a.tag === t || (a.gens && a.gens.some(g => g.tag === t))));
   const own = (G, k) => G.PL[k] && G.PL[k].side;
   const spawn = (G, d) => SIM.addArmy(G, d);
@@ -4856,8 +4970,8 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
     nengo: [[1877, 1, 1, '메이지 10년']],
     desc: '메이지 10년 (1877) 2월 15일, 눈 내리는 가고시마에서 사이고 다카모리를 받든 사쓰마 사족 1만 3천이 북으로 출발합니다. "정부에 묻고자 하는 바가 있다." 첫 목표는 다니 다테키의 구마모토 진대가 지키는 구마모토성. 정부는 하카타와 고쿠라로 여단을 실어 나르고, 바다로 사쓰마군의 등 뒤를 노립니다.',
     goal: {
-      1: '구마모토성은 50일 넘게 버틸 병량이 있습니다. 북쪽에서 다바루자카와 기치지 고개를 뚫고, 배로 히나구·야쓰시로에 상륙한 충배군과 함께 성을 구하십시오. 그 뒤 히토요시, 미야코노조, 미야자키, 노베오카를 거쳐 가고시마까지 사쓰마군을 몰아 사이고의 군을 꺾으면 이깁니다.',
-      2: '정부군 증원이 다 오기 전에 구마모토성을 떨어뜨리십시오. 성이 버티면 다바루자카 같은 고개에서 북쪽 증원을 막고, 사기가 높은 백병으로 적을 무너뜨려야 합니다. 정부의 전의가 꺾이거나 구마모토·후쿠오카를 쥐면 이깁니다.' },
+      1: '구마모토성은 50일 넘게 버틸 병량이 있습니다. 북쪽에서 다바루자카와 기치지 고개를 뚫고, 배로 히나구·야쓰시로에 상륙한 충배군과 함께 성을 구하십시오. 그 뒤 히토요시, 미야코노조, 미야자키를 거쳐 가고시마까지 거두면 사쓰마군은 돌아갈 땅을 잃습니다.',
+      2: '구마모토성 자체가 목적이 아닙니다. 성을 떨어뜨려 규슈와 온 나라의 사족이 따라 일어나게 하는 것이 목적입니다. 성이 버티면 다바루자카 같은 고개에서 북쪽 증원을 막으십시오. 성을 에워싸 두고 나가사키나 지쿠고로 나아가는 길도 있습니다.' },
     intro: '메이지 10년 2월 15일, 50년 만의 큰 눈 속에서 사쓰마군 선봉이 가고시마를 떠납니다.',
     water: { c: 1 }, // 바다는 정부 함대의 것
     sea: [[129.87, 32.75, 130.60, 32.40, 1, 6], [129.87, 32.75, 130.55, 31.59, 1, 8], [130.40, 33.60, 129.87, 32.75, 1, 4], [131.0, 33.85, 131.70, 32.58, 1, 6], [129.87, 32.75, 130.62, 32.51, 1, 6]],
@@ -4916,12 +5030,19 @@ if (typeof module !== 'undefined') module.exports.AI = AI;
       if (p.key === '히토요시' && p.side === 1) G.sides[2].adj -= 5;
     },
     onDestroy: (G, a) => { if (a.tag === 'saigo') { G.flags.saigoDead = true; SIM.say(G, '사이고 다카모리가 시로야마에서 쓰러졌습니다. "신스케, 이제 여기서 됐네."', { kind: 'event', big: true }); } },
-    win: G => {
-      if (G.flags.saigoDead && G.t > 20 * D) return { side: 1, why: '사이고가 쓰러지고 사쓰마군이 무너졌습니다. 정부군의 승리입니다.', kind: 'decisive' };
-      if (own(G, '구마모토') === 2 && own(G, '후쿠오카') === 2) return { side: 2, why: '구마모토와 후쿠오카가 사쓰마군의 손에 들어왔습니다. 규슈 사족이 들고일어나 정부가 흔들립니다.', kind: 'decisive' };
-      return null;
+    aims: {
+      1: [
+        { nm: '사이고를 꺾는다', why: '사쓰마의 병사들은 사이고 한 사람을 보고 따라나섰습니다.', from: 20, need: [A.flag('saigoDead', '사이고 다카모리를 쓰러뜨린다')], win: '사이고가 쓰러지고 사쓰마군이 무너졌습니다. 정부군의 승리입니다.' },
+        { nm: '근거지를 모두 거둔다', why: '정부는 구마모토를 구하는 한편 배를 보내 가고시마의 병기창과 관청을 먼저 눌렀습니다. 돌아갈 땅이 없는 군세는 산속으로 흩어집니다.', need: [A.own(['구마모토', '가고시마', '히토요시', '미야코노조', '미야자키', '노베오카'])], hold: 10, win: '가고시마와 미야자키가 정부의 손에 들어왔습니다. 총알도 쌀도 떨어진 사쓰마군이 산속에서 군을 풀었습니다.' },
+        { nm: '구마모토를 지킨 채 기한을 맞는다', out: true, win: '기한이 다 되었습니다. 정부군이 규슈를 쥐었습니다.' },
+      ],
+      2: [
+        { nm: '규슈의 사족을 일으킨다', why: '구마모토의 진대가 무너지면 정부에 불만을 품은 사족들이 곳곳에서 일어설 것이라 보았습니다. 사가와 아키즈키에서는 이미 한 번 일어섰습니다.', need: [A.own(['구마모토']), A.own(['후쿠오카', '구루메', '사가', '오이타', '다케다'], 2)], hold: 4, win: '구마모토가 떨어지고 사가와 지쿠고의 사족들이 칼을 들었습니다. 불길이 규슈를 넘어 도사로 번지자 정부가 사자를 보냅니다.' },
+        { nm: '후쿠오카까지 나아간다', why: '간몬의 물길이 코앞에 오면 정부는 규슈에 군을 내릴 곳을 잃습니다.', need: [A.own(['구마모토', '후쿠오카'])], win: '구마모토와 후쿠오카가 사쓰마군의 손에 들어왔습니다. 규슈 사족이 들고일어나 정부가 흔들립니다.' },
+        { nm: '나가사키의 배를 얻는다', why: '출진을 앞둔 군의에서는 나가사키의 군함을 빼앗아 곧장 도쿄로 가자는 말도 나왔습니다. 받아들여지지 않은 길입니다.', need: [A.own(['나가사키'])], hold: 5, win: '나가사키의 항구와 군함이 사쓰마군의 손에 들어왔습니다. 사이고가 배로 동쪽을 향한다는 소식에 도쿄가 뒤집혔습니다.' },
+        { nm: '꺾이지 않고 버틴다', why: '싸움이 길어지면 정부의 돈과 병사가 먼저 마릅니다.', end: true, need: [{ e: (G, s) => ({ t: '구마모토를 쥐거나, 전의가 상대보다 높다', ok: own(G, '구마모토') === 2 || G.sides[2].will > G.sides[1].will }) }], win: '기한이 다 되도록 사쓰마군은 꺾이지 않았습니다. 정부가 사이고의 물음에 답할 사자를 보냅니다.' },
+      ],
     },
-    timeWin: G => (own(G, '구마모토') === 2 || G.sides[2].will > G.sides[1].will) ? { side: 2, why: '기한이 다 되도록 사쓰마군은 꺾이지 않았습니다.', kind: 'time' } : { side: 1, why: '기한이 다 되었습니다. 정부군이 규슈를 쥐었습니다.', kind: 'time' },
     ai: {
       1: G => {
         const d = G.t / D, goals = [{ key: '구마모토', w: 16, hold: true }, { key: '후쿠오카', w: 8, hold: true }, { key: '고쿠라', w: 4, hold: true }];
@@ -9237,7 +9358,7 @@ const SIMU = (() => {
     if (job.keep) snap();
     R.raids = G.raids || [];
     const w = G.over ? G.over.side || 0 : 0;
-    R.days = Math.round(G.t / 24 * 10) / 10; R.w = w; R.kind = G.over ? G.over.kind || '' : ''; R.why = G.over ? G.over.why : '';
+    R.days = Math.round(G.t / 24 * 10) / 10; R.w = w; R.kind = G.over ? G.over.kind || '' : ''; R.why = G.over ? G.over.why : ''; R.aim = G.over ? G.over.aim || '' : '';
     R.men0 = men0.map(Math.round); R.end = [1, 2].map(s => Math.round(SIM.sideMen(G, s))); R.lost = [1, 2].map(s => Math.round(G.sides[s].lost)); R.will = [1, 2].map(s => Math.round(G.sides[s].will)); R.lossD = [1, 2].map(s => rd(G.sides[s].lossD));
     R.battles = G.done.map(B => ({ id: B.id, nm: B.nm, t0: B.t0, t1: B.t1, w: B.winner, as: B.assault >= 0, men: [1, 2].map(s => Math.round(B.s[s].men0)), lost: [1, 2].map(s => Math.round(Math.min(B.s[s].lost, B.s[s].men0))), ld: [1, 2].map(s => rd(B.s[s].lossD)), L: [1, 2].map(s => [...B.s[s].ids].map(i => { const a = G.A.get(i); return { ldr: a.ldr, nm: a.nm }; })), fl: R.fl[B.id] || null }));
     R.hold = Object.fromEntries(G.places.map(p => [p.key, p.side]));
@@ -9478,7 +9599,7 @@ const SIMU = (() => {
     const n = R.L.length, spots = count(R.L.flatMap(r => [...new Set(r.battles.filter(b => !b.as && b.men[0] + b.men[1] >= 5000).map(b => b.nm.replace(/ 전투$/, '')))])).slice(0, 8);
     const ar = new Map(); for (const r of R.L) for (const [l, s, a, m, m0] of r.alive) { const o = ar.get(s + l) || { l, s, a: 0, k: 0, n: 0 }; o.n++; o.a += a; o.k += m / Math.max(1, m0); ar.set(s + l, o); }
     return `<div class="panel"><h2>끝났을 때 누가 어디를 쥐었나</h2><p class="sub">색이 짙을수록 그쪽이 쥔 판이 많습니다. 점에 대면 몇 판인지 나옵니다.</p><canvas id="cvHold" style="margin-top:10px" role="img" aria-label="거점별 점유 비율 지도"></canvas><div class="lg"><span style="--c:var(--s1)">${esc(nm(R.cfg.id, 1))}</span><span style="--c:var(--mid)">반반이거나 주인 없음</span><span style="--c:var(--s2)">${esc(nm(R.cfg.id, 2))}</span></div></div>
-      <div class="panel duo"><div><h3>군세의 운명</h3><div class="tw"><table><thead><tr><th>장수</th><th class="n">살아남은 판</th><th class="n">남은 병력</th></tr></thead><tbody>${[...ar.values()].sort((a, b) => a.s - b.s || b.a / b.n - a.a / a.n).slice(0, 40).map(o => `<tr><td><span class="dot" style="--c:var(--s${o.s})"></span>${esc(o.l)}</td><td class="n">${pct(o.a / o.n)}</td><td class="n">${pct(o.k / o.n)}</td></tr>`).join('')}</tbody></table></div></div><div><h3>끝난 까닭 (판)</h3>${hbar(count(R.L.map(r => WK[r.kind] || '그 밖')), n)}<h3 style="margin-top:22px">회전이 벌어진 곳 (판)</h3>${spots.length ? hbar(spots, n) : '<p class="sub">5천 명 넘는 회전이 없었습니다.</p>'}</div></div>`;
+      <div class="panel duo"><div><h3>군세의 운명</h3><div class="tw"><table><thead><tr><th>장수</th><th class="n">살아남은 판</th><th class="n">남은 병력</th></tr></thead><tbody>${[...ar.values()].sort((a, b) => a.s - b.s || b.a / b.n - a.a / a.n).slice(0, 40).map(o => `<tr><td><span class="dot" style="--c:var(--s${o.s})"></span>${esc(o.l)}</td><td class="n">${pct(o.a / o.n)}</td><td class="n">${pct(o.k / o.n)}</td></tr>`).join('')}</tbody></table></div></div><div><h3>끝난 까닭 (판)</h3>${hbar(count(R.L.map(r => r.aim ? `${nm(R.cfg.id, r.w)}: ${r.aim}` : WK[r.kind] || '그 밖')), n)}<h3 style="margin-top:22px">회전이 벌어진 곳 (판)</h3>${spots.length ? hbar(spots, n) : '<p class="sub">5천 명 넘는 회전이 없었습니다.</p>'}</div></div>`;
   }
   function batRes(R) {
     const n = R.L.length, K = W.plan, pl = s => { const o = {}; for (const r of R.L) { const k = r.plan[s - 1]; (o[k] = o[k] || { n: 0, w: 0 }).n++; if (r.w === s) o[k].w++; } return `<table><thead><tr><th><span class="dot" style="--c:var(--s${s})"></span>${esc(nm(R.cfg.id, s))}의 첫 작전</th><th class="n">판</th><th class="n">승률</th></tr></thead><tbody>${Object.entries(o).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td title="${esc(K[k].d)}">${K[k].nm}</td><td class="n">${v.n}</td><td class="n">${pct(v.w / v.n)}</td></tr>`).join('')}</tbody></table>`; };

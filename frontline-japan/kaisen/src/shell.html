@@ -70,8 +70,8 @@ em.up, em.dn { font-style: normal; font-size: 11.5px; margin-left: 5px; } em.up 
 .panel.right { right: 12px; width: 330px; }
 .ph { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 8px 14px; border-bottom: 1px solid var(--line); gap: 8px; min-height: 46px; }
 .ph h2 { margin: 0; font-family: var(--mincho); font-weight: 800; font-size: 17px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tabs { display: flex; gap: 4px; }
-.tabs button { border: 1px solid var(--line); background: transparent; border-radius: 7px; padding: 4px 10px; font-size: 12.5px; color: var(--mute); }
+.tabs { display: flex; gap: 3px; }
+.tabs button { border: 1px solid var(--line); background: transparent; border-radius: 7px; padding: 4px 7px; font-size: 12.5px; color: var(--mute); white-space: nowrap; }
 .tabs button.on { background: var(--panel2); color: var(--ink); border-color: var(--faint); }
 .pb { overflow-y: auto; padding: 10px 12px 14px; flex: 1; min-height: 0; overscroll-behavior: contain; }
 .pb::-webkit-scrollbar { width: 8px; } .pb::-webkit-scrollbar-thumb { background: #463d30; border-radius: 4px; }
@@ -89,6 +89,18 @@ em.up, em.dn { font-style: normal; font-size: 11.5px; margin-left: 5px; } em.up 
 .mini i { display: block; height: 100%; }
 .badge { display: inline-block; font-size: 10.5px; padding: 0 6px; border-radius: 10px; border: 1px solid var(--line); color: var(--mute); margin-left: 4px; vertical-align: 1px; white-space: nowrap; line-height: 16px; }
 .badge.bad { border-color: #7b3a30; color: var(--bad); } .badge.warn { border-color: #6d5a2a; color: var(--warn); } .badge.ok { border-color: #4b6136; color: var(--ok); } .badge.br { border-color: #7a6230; color: var(--brass); }
+/* 목표 */
+.aimc { padding: 9px 10px 10px; margin: 0 0 7px; border: 1px solid var(--line); border-radius: 9px; background: #262119; } .aimc.ok { border-color: #7a6230; background: #2f281b; }
+.aimc .ah { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; } .aimc .ah b { font-family: var(--mincho); font-size: 14.5px; font-weight: 800; line-height: 1.35; word-break: keep-all; } .aimc .ah .badge { flex: none; margin: 0; }
+.aimc p { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--mute); word-break: keep-all; } .aimc small { display: block; margin-top: 4px; font-size: 11.5px; color: var(--brass); }
+.aimc ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 5px; } .aimc li { position: relative; padding-left: 16px; font-size: 12.5px; line-height: 1.5; word-break: keep-all; } .aimc li::before { content: ''; position: absolute; left: 2px; top: 6px; width: 7px; height: 7px; border: 1.5px solid var(--faint); border-radius: 50%; } .aimc li.ok::before { background: var(--ok); border-color: var(--ok); }
+.aimc li i { font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--mute); } .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; } .chips button { border: 1px solid var(--line); background: none; border-radius: 6px; padding: 2px 7px; font-size: 11.5px; color: var(--mute); cursor: pointer; } .chips button.ok { color: var(--ok); border-color: #4b6136; } .chips button:hover { background: #352e23; }
+.aimc .mini { margin-top: 8px; }
+.card .aims { display: grid; gap: 8px; } .card .aimc { background: none; border-color: #cdbb94; margin: 0; } .card .aimc p { color: #6b5a40; font-size: 12.5px; } .card .aimc small { color: #8a5a1e; } .card .aimc li { font-size: 13px; } .card .aimc li::before { border-color: #a8926a; } .card .aimc .pl { color: #6b5a40; } .card .aimc .badge { border-color: #cdbb94; color: #6b5a40; } .card .aimE tr.w td { font-weight: 700; }
+#aimCd { position: absolute; z-index: 14; left: 50%; transform: translateX(-50%); top: calc(var(--hudh) + env(safe-area-inset-top, 0px) + 10px); display: grid; gap: 5px; justify-items: center; } #aimCd[hidden] { display: none; }
+#aimCd button { border: 1px solid #7a6230; border-left: 5px solid var(--c); background: rgba(32,28,22,.94); color: var(--ink); border-radius: 8px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; max-width: min(420px, calc(100vw - 24px)); word-break: keep-all; }
+.toast.aim { border-left-color: var(--brass); }
+.log .aim { color: #f0d9a4; }
 .log { font-size: 12.5px; line-height: 1.5; }
 .log div { padding: 5px 2px; border-bottom: 1px dashed #3a3227; cursor: default; }
 .log div[data-x] { cursor: pointer; } .log div[data-x]:hover { background: #2a241c; }
@@ -424,7 +436,7 @@ em.up, em.dn { font-style: normal; font-size: 11.5px; margin-left: 5px; } em.up 
     </div>
   </header>
   <aside class="panel left" id="pL">
-    <div class="ph"><div class="tabs"><button data-tab="army" class="on">군세</button><button data-tab="gen">장수</button><button data-tab="place">거점</button><button data-tab="realm">국력</button><button data-tab="log">기록</button></div></div>
+    <div class="ph"><div class="tabs"><button data-tab="army" class="on">군세</button><button data-tab="aim">목표</button><button data-tab="gen">장수</button><button data-tab="place">거점</button><button data-tab="realm">국력</button><button data-tab="log">기록</button></div></div>
     <div class="pb" id="pLb"></div>
   </aside>
   <aside class="panel right" id="pR" hidden>
@@ -434,6 +446,7 @@ em.up, em.dn { font-style: normal; font-size: 11.5px; margin-left: 5px; } em.up 
   </aside>
   <div id="toasts"></div>
   <div id="banner" hidden></div>
+  <div id="aimCd" hidden></div>
   <div id="supLg" hidden></div>
   <div id="kuLg" hidden></div>
   <div id="tip" hidden></div>

@@ -112,7 +112,7 @@ const SIMU = (() => {
     if (job.keep) snap();
     R.raids = G.raids || [];
     const w = G.over ? G.over.side || 0 : 0;
-    R.days = Math.round(G.t / 24 * 10) / 10; R.w = w; R.kind = G.over ? G.over.kind || '' : ''; R.why = G.over ? G.over.why : '';
+    R.days = Math.round(G.t / 24 * 10) / 10; R.w = w; R.kind = G.over ? G.over.kind || '' : ''; R.why = G.over ? G.over.why : ''; R.aim = G.over ? G.over.aim || '' : '';
     R.men0 = men0.map(Math.round); R.end = [1, 2].map(s => Math.round(SIM.sideMen(G, s))); R.lost = [1, 2].map(s => Math.round(G.sides[s].lost)); R.will = [1, 2].map(s => Math.round(G.sides[s].will)); R.lossD = [1, 2].map(s => rd(G.sides[s].lossD));
     R.battles = G.done.map(B => ({ id: B.id, nm: B.nm, t0: B.t0, t1: B.t1, w: B.winner, as: B.assault >= 0, men: [1, 2].map(s => Math.round(B.s[s].men0)), lost: [1, 2].map(s => Math.round(Math.min(B.s[s].lost, B.s[s].men0))), ld: [1, 2].map(s => rd(B.s[s].lossD)), L: [1, 2].map(s => [...B.s[s].ids].map(i => { const a = G.A.get(i); return { ldr: a.ldr, nm: a.nm }; })), fl: R.fl[B.id] || null }));
     R.hold = Object.fromEntries(G.places.map(p => [p.key, p.side]));

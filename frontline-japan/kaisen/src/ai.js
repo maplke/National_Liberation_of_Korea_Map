@@ -102,6 +102,21 @@ const AI = (() => {
     if (G._frK !== k) { G._frK = k; G._frT = G.t; }
     return clamp(((G.t - G._frT) / 24 - 7) / 21, 0, 1);
   }
+  // 승리 조건을 읽고 목표의 무게를 고친다: 거의 이룬 갈래는 마저 이루고, 갖춘 조건은 날수가 찰 때까지 지키며, 상대가 이루어 가는 갈래는 막는다
+  function aimGoals(G, side, goals) {
+    if (!SIM.aimsOf || !G.sc.aims) return;
+    const add = (k, w, hold) => { const p = G.PL[k]; if (!p) return; const g = goals.find(g => g.key === p.key && !!g.hold === hold); if (g) g.w = Math.max(g.w, w); else goals.push({ key: p.key, w, hold, p }); };
+    const late = clamp(G.t / (G.sc.days * 24), 0, 1);
+    for (const s of [1, 2]) for (const r of SIM.aimsOf(G, s)) {
+      if (r.a.out || r.wait && r.a.from * 24 - G.t > 240) continue;
+      const near = r.a.end ? r.fr * late : r.fr; if (near < 0.45 && !r.ok) continue;
+      for (const q of r.parts) for (const x of q.l || []) {
+        const p = G.PL[x.k], cnt = r.t0 != null ? 1 : 0;
+        if (s === side) { if (p.side === side) { if (r.ok || near > 0.7) add(x.k, 4 + 5 * near + 4 * cnt, true); } else if (!q.ok && 'ok' in x) add(x.k, 3 + 7 * near, false); }
+        else if (p.side === side) { if (!q.ok && 'ok' in x) add(x.k, 3 + 6 * near, true); } else if ('ok' in x && (cnt || near > 0.8)) add(x.k, 5 + 5 * cnt, false);
+      }
+    }
+  }
   function plan(G, side) {
     const FZ = G._fz || (G._fz = {}); FZ[side] = adapt(G, side) ? frozen(G, side) : 0;
     const sc = G.sc, S = (sc.ai && sc.ai[side] && sc.ai[side](G)) || {};
@@ -109,6 +124,7 @@ const AI = (() => {
     // 이미 가진 거점을 '빼앗을' 까닭은 없다
     const goals = (S.goals || defaultGoals(G, side)).map(g => ({ ...g, p: G.PL[g.key] })).filter(g => g.p && (g.hold || g.p.side !== side));
     const post = S.post || {};
+    aimGoals(G, side, goals);
     const danger = AD ? dangerGoals(G, side, goals) : [];
     if (AD) release(G, side, L, danger, post); else for (const a of L) a.rel = null;
     // 後詰: 포위된 아군 성을 구하러 간다 (병량이 줄수록 서두른다)
