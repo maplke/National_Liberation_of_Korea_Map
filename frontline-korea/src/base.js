@@ -94,18 +94,16 @@
     if (CT) {
       yield; const LP = []; for (const L of CT) { const p = ringsOf(L.rings); LP.push(p); c.fillStyle = L.fill; c.fill(p, 'evenodd'); yield; }
       c.lineJoin = 'round';
-      for (let i = 0; i < CT.length; i++) { const idx = i % 2 === 1; c.strokeStyle = 'rgba(112,96,62,.26)'; c.lineWidth = 0.6 * clamp(Math.sqrt(V.s), 0.8, 1.5); c.stroke(LP[i]); yield; }
+      for (let i = 0; i < CT.length; i++) { const idx = i % 2 === 1; c.strokeStyle = 'rgba(112,96,62,.13)'; c.lineWidth = 0.6 * clamp(Math.sqrt(V.s), 0.8, 1.5); c.stroke(LP[i]); yield; }
     }
-    // 산줄기: 「대동여지도」처럼 이어진 먹선에 톱니를 세운다. 큰 강을 가르는 줄기일수록 굵다. 멀리서는 큰 줄기만
+    // 산줄기: 먹선과 톱니는 눈이 아파 쓰지 않는다. 큰 줄기만 넓고 옅은 붓자국을 겹쳐 은은한 음영으로 남긴다
     if (R.ridges && R.ridges.length) {
-      yield; c.save(); c.lineJoin = 'round';
-      for (const lv of [1, 2, 3]) {
-        if (V.s < (lv === 1 ? 1.5 : lv === 2 ? 0.75 : 0)) continue;
+      yield; c.save(); c.lineJoin = c.lineCap = 'round'; c.setLineDash([]);
+      for (const lv of [2, 3]) {
+        if (lv === 2 && V.s < 0.9) continue;
         const p = new Path2D(); for (const r of R.ridges) if (r.c === lv) putPath(p, r.p, false); yield;
-        const w = [0, 0.9, 1.6, 2.5][lv] * clamp(Math.sqrt(V.s), 0.75, 2.1);
-        c.lineCap = 'round'; c.setLineDash([]); c.strokeStyle = `rgba(58,60,44,${[0, 0.5, 0.6, 0.74][lv]})`; c.lineWidth = w; c.stroke(p);
-        if (V.s > 0.9) { c.lineCap = 'butt'; c.setLineDash([w * 0.8 + 0.4, w * 1.5 + 1.2]); c.lineWidth = w * 2.7; c.strokeStyle = `rgba(58,60,44,${[0, 0.36, 0.46, 0.6][lv]})`; c.stroke(p); }
-        yield;
+        const w = (lv === 3 ? 5.5 : 3.6) * clamp(V.s, 0.7, 3.2);
+        for (const f of [1, 0.66, 0.36]) { c.strokeStyle = `rgba(96,104,66,${lv === 3 ? 0.085 : 0.06})`; c.lineWidth = w * f; c.stroke(p); yield; }
       }
       c.restore();
     }
