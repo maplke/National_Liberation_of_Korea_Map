@@ -52,7 +52,7 @@ const RM = {};
   R.houses = S => Object.values(S.H).filter(h => !h.dead);
   const lands = R.lands = (S, h) => S.F.filter(f => f.h === h);
   R.direct = (S, h) => S.F.filter(f => f.h === h && f.hold == null);
-  const people = R.people = (S, h) => Object.values(S.P).filter(p => p.h === h && !p.dead);
+  const people = R.people = (S, h) => Object.values(S.P).filter(p => p.h === h && !p.dead && !p.hid);
   R.head = (S, h) => S.P[S.H[h].head];
   R.fiefsOf = (S, pid) => S.F.filter(f => f.hold === pid);
   R.vassals = (S, h) => people(S, h).filter(p => S.F.some(f => f.hold === p.id && f.h === h));
@@ -60,8 +60,11 @@ const RM = {};
   const men = R.men = a => Math.round(a.men);
   R.nmF = id => W.F[id].nm;
   R.busy = (S, p) => p.cap ? '포로' : p.off ? '조정 출사' : p.army ? '출진 중' : p.task > S.t ? '맡은 일로 나가 있음' : '';
-  R.role = (S, p) => p.id === S.H[p.h]?.head ? '가주' : p.cap ? '포로' : p.off ? R.offNm(p.off) : p.post ? R.POST[p.post].nm : R.fiefsOf(S, p.id).length ? '봉신' : p.gov != null ? W.F[p.gov].nm + ' 수령' : p.kin ? '한집안' : '가신';
-  R.log = (S, k, msg, o = {}) => { const e = { t: S.t, k, msg, ...o }; S.log.push(e); if (S.log.length > 500) S.log.splice(0, 100); S.ln = (S.ln || 0) + 1; e.n = S.ln; return e; };
+  R.role = (S, p) => p.id === S.H[p.h]?.head ? '가주' : p.cap ? '포로' : p.off ? R.offNm(p.off) : p.post ? R.POST[p.post].nm : R.fiefsOf(S, p.id).length ? '봉신' : p.gov != null ? W.F[p.gov].nm + ' 수령' : p.wed != null ? R.kinNm(S, p, S.P[p.wed] || p) : p.hid ? R.kinNm(S, p, R.head(S, p.h)) : p.kin ? '한집안' : '가신';
+  // 받침에 맞는 토씨. 묶음표와 꺾쇠, 꼬리표는 건너뛰고 앞 글자를 본다
+  const JO = { '을(를)': ['을', '를'], '이(가)': ['이', '가'], '은(는)': ['은', '는'], '와(과)': ['과', '와'], '(으)로': ['으로', '로'] };
+  R.jo = s => typeof s !== 'string' || s.indexOf('(') < 0 ? s : s.replace(/([가-힣0-9A-Za-z%])((?:<[^>]*>|\([^()]*\)|[)」』"'\]])*)(을\(를\)|이\(가\)|은\(는\)|와\(과\)|\(으\)로)/g, (m, c, x, j) => { const k = c.charCodeAt(0); let b = 0; if (k >= 0xac00) b = (k - 0xac00) % 28; else b = '0136780'.includes(c) ? (c === '1' || c === '7' || c === '8' ? 8 : 1) : 0; return c + x + JO[j][j === '(으)로' ? (b && b !== 8 ? 0 : 1) : (b ? 0 : 1)]; });
+  R.log = (S, k, msg, o = {}) => { const e = { t: S.t, k, msg: R.jo(msg), ...o }; if (e.chain) e.chain = e.chain.map(R.jo); S.log.push(e); if (S.log.length > 500) S.log.splice(0, 100); S.ln = (S.ln || 0) + 1; e.n = S.ln; return e; };
   R.mine = (S, ...hs) => hs.includes(S.pl);
 
   /* ---- 사람 ---- */
@@ -69,7 +72,7 @@ const RM = {};
     const D = W.D, st = o.lv || 0, v = b => Math.round(clamp(b + st + gau(S) * 20, 22, 97)); let nm; const used = S.names;
     for (let i = 0; i < 40; i++) { nm = o.sur + pick(S, D.g1) + pick(S, D.g2); if (!used[nm] && nm[nm.length - 1] !== nm[nm.length - 2]) break; } used[nm] = 1;
     const ty = rnd(S), q = ty < 0.4 ? [66, 68, 48, 44] : ty < 0.75 ? [46, 42, 64, 68] : [58, 54, 58, 56];
-    const p = { id: S.np++, nm, h: o.h || null, st: { t: v(q[0]), w: v(q[1]), i: v(q[2]), p: v(q[3]) }, per: pick(S, ['bold', 'calm', 'cautious', 'rash', 'calm', 'cautious']), amb: Math.round(clamp(50 + gau(S) * 40, 5, 98)), loy: Math.round(clamp(62 + gau(S) * 18, 30, 95)), age: o.age || Math.round(24 + rnd(S) * 30), fac: o.kin ? (rnd(S) < 0.65 ? 'jong' : pick(S, ['mu', 'mun'])) : ty < 0.4 ? 'mu' : ty < 0.75 ? 'mun' : pick(S, ['mu', 'mun']), kin: !!o.kin, mer: 0, m: [], gold: 60 };
+    const p = { id: S.np++, nm, h: o.h || null, st: { t: v(q[0]), w: v(q[1]), i: v(q[2]), p: v(q[3]) }, per: pick(S, ['bold', 'calm', 'cautious', 'rash', 'calm', 'cautious']), amb: Math.round(clamp(50 + gau(S) * 40, 5, 98)), loy: Math.round(clamp(62 + gau(S) * 18, 30, 95)), age: o.age || Math.round(24 + rnd(S) * 30), fac: o.kin ? (rnd(S) < 0.65 ? 'jong' : pick(S, ['mu', 'mun'])) : ty < 0.4 ? 'mu' : ty < 0.75 ? 'mun' : pick(S, ['mu', 'mun']), kin: !!o.kin, mer: 0, m: [], gold: 60 }; if (o.sur.length > 1) p.sur = o.sur;
     S.P[p.id] = p; return p;
   }
   R.mkP = mkP;
@@ -86,11 +89,13 @@ const RM = {};
       if (F.length >= 2) add(`영지 ${F.length}곳을 쥔 야심`, -(p.amb - 40) / 9 * (F.length - 1)); { const sh = F.reduce((s, f) => s + f.gar, 0) / Math.max(1, S.F.reduce((s, f) => s + (f.h === h.id ? f.gar : 0), 0)); const ds = Math.max(...F.map(f => R.dist(h.seat, f.id))); if (ds > 6) add('본거지에서 먼 땅', -Math.min(16, (ds - 6) * 1.3)); add(`가문 병력의 ${Math.round(sh * 100)}%를 쥠`, -sh * p.amb * 0.75); }
       if (h.laws.includes('her')) add('법도: 세습 보장', 8); if (h.laws.includes('cen')) add('법도: 직할 강화', -8);
       const tr = h.tr.vas || 0; add('가풍', tr); const away = S.A.find(a => a.vas === p.id); if (away) { const d = S.t - away.t0; if (d > 90) add('긴 출진', -Math.min(18, (d - 90) / 12)); }
-      if (F.some(f => f.occ)) add('영지를 잃음', -10);
+      if (F.some(f => f.occ)) add('영지를 잃음', -10); { const n = lands(S, h.id).length; if (n > 9 && !h.crown) add('커진 가문에서 제 몫을 따짐', -Math.min(16, (n - 9) * 0.9) * clamp((p.amb - 25) / 40, 0, 1.4)); }
     } else { if (p.mer > 20 && !p.post && p.gov == null && !p.off && !p.kin) add('공에 견줘 자리가 없음', -Math.min(14, p.mer / 6)); if (h.laws.includes('mer')) add('법도: 능력 등용', 4); }
     if (p.post) add('가문의 요직', 7); if (p.gov != null) add('수령 자리', 3); if (p.off) add('조정 관직', 9);
     const ins = R.postP(S, h.id, 'ins'); if (ins) add('감찰의 눈', 3);
     const sat = h.sat[p.fac]; add(`${R.FAC[p.fac].nm}의 형편`, (sat - 50) / 6); if (h.gold < 0) add('녹봉이 밀림', -14); if (h.wear > 50) add('오랜 싸움에 지침', -(h.wear - 50) / 5);
+    if (F.length || p.post) { const w = p.sp != null && S.P[p.sp]; if (w && w.kin && !w.dead && !p.kin) add('가주 집안의 사위', 10); let fv = 0; for (const k in h.fd || {}) if (h.fd[k].v > fv) { const [a, b] = k.split('|'); if (+a === p.id || +b === p.id) fv = h.fd[k].v; } if (fv > 35) add('앙금 진 이와 한 가문', -(fv - 30) / 8); }
+    if (R.head(S, h.id).age < 16) add('어린 가주', -8);
     for (const m of p.m) add(m.k, m.v);
     return { v: clamp(Math.round(L.reduce((s, z) => s + z[1], 0)), 0, 100), why: L };
   };
@@ -177,10 +182,10 @@ const RM = {};
     for (const [a, b, v] of D.grudges) S.rel[R.rk(a, b)] = { b: v, m: [] };
     for (let i = 0; i < 14; i++) freeman(S);
     R.courtInit(S); const op = S.pl && S.H[S.pl]; if (op) op.gold = Math.round(op.gold * R.DIFF[S.diff].inc);
-    S.rank0 = R.rank(S); return S;
+    R.kinInit(S); S.rank0 = R.rank(S); return S;
   };
   function freeman(S) { const p = mkP(S, { sur: pick(S, W.D.sur), lv: rnd(S) < 0.2 ? 14 : 3 }); p.at = Math.floor(rnd(S) * W.F.length); return p; }
-  R.freemen = S => Object.values(S.P).filter(p => !p.h && !p.dead);
+  R.freemen = S => Object.values(S.P).filter(p => !p.h && !p.dead && !p.hid);
 
   /* ---- 분봉 ---- */
   function enf(S, p, f, c) { if (f.gov != null && S.P[f.gov]) S.P[f.gov].gov = null; if (p.gov != null) { S.F[p.gov].gov = null; p.gov = null; } f.gov = null; f.hold = p.id; p.c = p.c && R.fiefsOf(S, p.id).length > 1 && !c ? p.c : c; }
@@ -201,7 +206,7 @@ const RM = {};
   A.gov = (S, fid, pid) => { const f = S.F[fid]; if (f.hold != null) return '봉신의 영지입니다'; if (pid != null) { const p = S.P[pid], b = p.cap || p.off; if (b) return '맡길 수 없는 사람입니다'; if (R.fiefsOf(S, pid).length) return '봉신은 수령을 겸하지 못합니다'; if (p.gov != null) S.F[p.gov].gov = null; if (f.gov != null) S.P[f.gov].gov = null; p.gov = fid; f.gov = pid; } else { if (f.gov != null) S.P[f.gov].gov = null; f.gov = null; } return null; };
   A.post = (S, hid, k, pid) => { const old = people(S, hid).find(p => p.post === k); if (pid != null) { const p = S.P[pid]; if (p.cap || p.off) return '맡길 수 없는 사람입니다'; if (pid === S.H[hid].head) return '가주는 요직을 겸하지 않습니다'; if (old === p) return null; p.post = k; mood(p, '요직에 오름', 6, 1); } if (old) { delete old.post; mood(old, '요직에서 물러남', -8, 1); } return null; };
   A.law = (S, hid, k) => { const h = S.H[hid]; if (S.t - h.lawT < 180) return `법도는 반년에 한 번 고칩니다 (${Math.ceil(180 - S.t + h.lawT)}일 뒤)`; if (h.laws.includes(k)) h.laws = h.laws.filter(z => z !== k); else { if (h.laws.length >= 3) return '법도는 셋까지입니다'; if ((k === 'cen' && h.laws.includes('her')) || (k === 'her' && h.laws.includes('cen'))) return '직할 강화와 세습 보장은 함께 두지 못합니다'; h.laws.push(k); } h.lawT = S.t; R.log(S, 'house', `${h.nm}: 법도 「${R.LAW[k].nm}」 ${h.laws.includes(k) ? '시행' : '폐지'}`, { h: [hid] }); return null; };
-  A.heir = (S, hid, pid) => { const h = S.H[hid], p = S.P[pid]; if (!p.kin) return '한집안 사람만 후계가 됩니다'; const o = S.P[h.heir]; h.heir = pid; if (o && o !== p && !o.dead) mood(o, '후계에서 밀려남', -25, 0.3); return null; };
+  A.heir = (S, hid, pid) => { const h = S.H[hid], p = S.P[pid]; if (!p.kin || p.wed != null) return '한집안 사람만 후계가 됩니다'; if (p.cap) return '붙잡혀 있는 사람입니다'; const o = S.P[h.heir]; h.heir = null; const N = R.succOrder(S, hid)[0]; h.heir = pid; h.hset = true; if (p.age >= 16) p.hid = false; if (o && o !== p && !o.dead) mood(o, '후계에서 밀려남', -25, 0.3); if (N && N !== p && N !== o) mood(N, '차례를 건너뜀', -14, 0.4); return null; };
   A.recruit = (S, hid, pid) => { const h = S.H[hid], p = S.P[pid]; if (p.h) return '이미 섬기는 가문이 있습니다'; const c = R.hireCost(p); if (h.gold < c) return '돈이 모자랍니다'; h.gold -= c; p.h = hid; p.loy = 60; delete p.at; mood(p, '알아준 은혜', 8, 0.5); R.log(S, 'house', `${h.nm}: 재야의 ${p.nm}을(를) 맞아들임`, { h: [hid] }); return null; };
   R.hireCost = p => Math.round(40 + Math.max(0, R.score(p) - 150) * 1.4);
   A.tax = (S, fid, v) => { S.F[fid].tax = v; return null; };
@@ -216,7 +221,7 @@ const RM = {};
     const h = S.H[hid], G = [], add = (L, t, v) => { if (Math.abs(v) >= 0.5) L.push([t, v]); }; let d = 0, vs = 0, oc = 0, ug = 0, fg = 0; const X = [];
     for (const f of S.F) { if (f.h === hid && !f.occ) { const g = R.goldOf(S, f).v; if (f.hold == null) d += g; else vs += g; if (f.hold == null) { ug += f.gar * 0.026 * (1 + 0.1 * (f.b.bar || 0)); X.push(f); } } else if (f.occ === hid) oc += R.goldOf(S, f).all * 0.4; }
     let am = 0, af = 0; for (const a of S.A) if (a.h === hid) { am += a.men * (a.vas ? 0.015 : 0.055); af += a.men * 0.6; } const kk = h.laws.includes('sol') ? 1.25 : 1;
-    const st = people(S, hid).filter(p => p.id !== h.head && !R.fiefsOf(S, p.id).length).length * 7;
+    const st = people(S, hid).filter(p => p.id !== h.head && !R.fiefsOf(S, p.id).length).reduce((s, p) => s + (p.kin ? 4 : 7), 0);
     add(G, '직할지', d); add(G, '봉신의 세공', vs); add(G, '점령지', oc); add(G, '녹봉', -st); add(G, '건물 돌보기', -X.reduce((s, f) => s + Object.values(f.b).reduce((q, l) => q + l, 0), 0) * 3.5); if (h.gold > 1500) add(G, '쌓인 재물의 씀씀이', -(h.gold - 1500) * 0.06); add(G, '주둔 병력', -ug * kk); add(G, '출진한 군사', -am * kk);
     for (const s of R.houses(S)) if (s.over === hid) add(G, `${s.nm}의 조공`, R.lands(S, s.id).reduce((q, f) => q + (f.occ ? 0 : R.goldOf(S, f).v), 0) * 0.15); if (h.over) add(G, `${S.H[h.over].nm}에 바치는 조공`, -(d + vs) * 0.15);
     for (const t of S.T) if (t.k === 'trade' && (t.a === hid || t.b === hid)) add(G, `${S.H[t.a === hid ? t.b : t.a].nm}와(과) 통상`, 10 + (h.tr.com ? 5 : 0) + R.lands(S, hid).reduce((q, f) => q + (f.b.prt || 0) * 3, 0));
@@ -229,7 +234,7 @@ const RM = {};
 
   function monthly(S) {
     const D = R.date(S.t), farm = R.farming(S.t);
-    if (D.m === 1) for (const p of Object.values(S.P)) if (!p.dead) p.age++;
+    if (!S.kv) R.kinInit(S); if (D.m === 1) for (const p of Object.values(S.P)) if (!p.dead) { p.age++; if (p.pt) R.grow(p); }
     if (D.m === 9 && !S.wx9) { const r = gau(S); S.wx9 = clamp(1 + r * 0.28, 0.6, 1.3); } if (D.m === 1) S.wx9 = 0;
     const harv = D.m === 10 ? 0.7 : D.m === 7 ? 0.3 : 0;
     for (const h of R.houses(S)) {
@@ -252,7 +257,7 @@ const RM = {};
       if (f.min < 26 && f.ord < 45 && rnd(S) < 0.12) { const n = Math.round(f.gar * 0.18); f.gar -= n; f.dev = Math.min(0.8, f.dev + 0.15); f.pop = Math.round(f.pop * 0.98); f.min += 14; R.log(S, 'econ', `${W.F[f.id].nm}에서 민란이 일어남`, { h: [f.h], f: f.id, big: R.mine(S, f.h), chain: R.minCalc(S, f).why.filter(z => z[1] < 0).sort((a, b) => a[1] - b[1]).slice(0, 4).map(z => `${z[0]} ${z[1]}`) }); }
     }
     for (const p of Object.values(S.P)) if (p.h && !p.dead) { const o = R.loyCalc(S, p); p.loy += (o.v - p.loy) * 0.16; for (const m of p.m) m.v = Math.abs(m.v) <= m.d ? 0 : m.v - Math.sign(m.v) * m.d; p.m = p.m.filter(m => m.v); if (R.fiefsOf(S, p.id).length) p.gold += R.fiefsOf(S, p.id).reduce((s, f) => s + (f.occ ? 0 : R.goldOf(S, f).all * (1 - p.c.tax) - f.gar * 0.026), 0); }
-    mortal(S); R.relMonthly(S); R.houseMonthly(S); S.price += (6 - S.price) * 0.12 + gau(S) * 0.25; S.price = clamp(S.price + (S.wx9 && S.wx9 < 0.85 ? 0.8 : 0), 3, 14);
+    mortal(S); R.relMonthly(S); R.kinMonthly(S); R.houseMonthly(S); R.grandMonthly(S); S.price += (6 - S.price) * 0.12 + gau(S) * 0.25; S.price = clamp(S.price + (S.wx9 && S.wx9 < 0.85 ? 0.8 : 0), 3, 14);
     if (D.m === 1) for (let i = 0; i < 5; i++) freeman(S);
     if (D.m % 3 === 0) { const rk = R.rank(S); S.hist.push({ t: S.t, r: rk.slice(0, 14).map(z => [z.h, Math.round(z.v), z.n]) }); if (S.hist.length > 100) S.hist.shift(); }
   }
@@ -261,13 +266,12 @@ const RM = {};
   /* ---- 나이와 후계 ---- */
   function mortal(S) { for (const p of Object.values(S.P)) { if (p.dead) continue; const r = p.age < 45 ? 0.0004 : p.age < 58 ? 0.0018 : p.age < 68 ? 0.006 : 0.016; if (rnd(S) < r) R.die(S, p, '병으로'); } }
   R.die = (S, p, how) => {
-    if (p.dead) return; p.dead = true; const h = p.h && S.H[p.h]; if (p.off) R.offDeath(S, p); if (p.gov != null) { S.F[p.gov].gov = null; p.gov = null; } delete p.post; p.cap = null; const a = p.army && S.A.find(z => z.id === p.army); p.army = 0;
+    if (p.dead) return; p.dead = true; p.dt = S.t; const h = p.h && S.H[p.h]; R.offDeath(S, p); if (p.gov != null) { S.F[p.gov].gov = null; p.gov = null; } delete p.post; p.cap = null; const a = p.army && S.A.find(z => z.id === p.army); p.army = 0;
     if (a) { a.g = a.g.filter(x => x !== p.id); if (a.vas === p.id) a.vas = null; if (!a.g.length) { const n = R.freeLdr(S, a.h, 't'); if (n) R.setLdr(S, a, n); } }
     if (!h || h.dead) return; const F = R.fiefsOf(S, p.id), mine = R.mine(S, p.h);
-    if (p.id === h.head) { let n = S.P[h.heir]; if (!n || n.dead || n.h !== h.id || n.cap) n = people(S, h.id).filter(q => q.kin && !q.cap).sort((x, y) => R.score(y) - R.score(x))[0] || people(S, h.id).filter(q => !q.cap).sort((x, y) => R.score(y) - R.score(x))[0]; if (!n) n = mkP(S, { sur: h.crown ? '왕' : h.minor ? p.nm[0] : h.nm, h: h.id, kin: true, lv: 2, age: 18 });
-      h.head = n.id; n.loy = 100; delete n.post; if (n.off) R.offDeath(S, n, true); if (n.gov != null) { S.F[n.gov].gov = null; n.gov = null; } for (const f of R.fiefsOf(S, n.id)) f.hold = null; n.c = null; for (const f of F) f.hold = null; S.F[h.seat].gov = n.id; const weak = R.score(n) < R.score(p) - 30; for (const q of people(S, h.id)) if (q !== n) mood(q, weak ? '새 가주를 미더워하지 않음' : '새 가주가 들어섬', weak ? -14 : -5, 0.8); h.pre = Math.max(0, h.pre - (weak ? 10 : 4)); const kid = people(S, h.id).filter(q => q.kin && q !== n && !R.fiefsOf(S, q.id).length).sort((x, y) => x.age - y.age)[0] || mkP(S, { sur: h.crown ? '왕' : h.minor ? n.nm[0] : h.nm, h: h.id, kin: true, lv: 3, age: 17 }); h.heir = kid.id;
-      R.log(S, 'house', `${h.nm} 가주 ${p.nm}, ${how} 세상을 떠남. ${n.nm}이(가) 뒤를 이음`, { h: [h.id], big: mine || !h.minor }); }
-    else { if (F.length) { if (p.c && p.c.her) { const s = mkP(S, { sur: p.kin ? h.nm : p.nm[0], h: h.id, kin: p.kin, lv: 0, age: 20 }); s.c = { ...p.c }; s.loy = 58; for (const f of F) f.hold = s.id; if (mine) R.log(S, 'fief', `${p.nm}이(가) ${how} 세상을 떠나 ${s.nm}이(가) ${F.map(f => R.nmF(f.id)).join('·')}을(를) 물려받음`, { h: [h.id], big: true }); } else { for (const f of F) f.hold = null; if (mine) R.log(S, 'fief', `${p.nm}이(가) ${how} 세상을 떠나 ${F.map(f => R.nmF(f.id)).join('·')} 영지가 가문으로 돌아옴`, { h: [h.id], big: true }); } } else if (mine) R.log(S, 'house', `${p.nm}이(가) ${how} 세상을 떠남`, { h: [h.id] }); if (h.heir === p.id) { const k = people(S, h.id).filter(q => q.kin && q.id !== h.head).sort((x, y) => x.age - y.age)[0] || mkP(S, { sur: h.crown ? '왕' : h.minor ? S.P[h.head].nm[0] : h.nm, h: h.id, kin: true, lv: 3, age: 17 }); h.heir = k.id; } }
+    if (p.id === h.head) { R.succeed(S, h, p, how); return; }
+    if (F.length) { if (p.c && p.c.her) { let s = R.kidsOf(S, p).find(q => !q.dead && !q.f && q.h === h.id && q.age >= 14 && !q.cap && !q.off); if (!s) { s = mkP(S, { sur: R.surOf(S, p), h: h.id, kin: p.kin, lv: 0, age: 20 }); s.fa = p.id; } s.hid = false; s.c = { ...p.c }; s.loy = 58; for (const f of F) f.hold = s.id; if (mine) R.log(S, 'fief', `${p.nm}이(가) ${how} 세상을 떠나 ${s.nm}이(가) ${F.map(f => R.nmF(f.id)).join('·')}을(를) 물려받음`, { h: [h.id], big: true }); } else { for (const f of F) f.hold = null; if (mine) R.log(S, 'fief', `${p.nm}이(가) ${how} 세상을 떠나 ${F.map(f => R.nmF(f.id)).join('·')} 영지가 가문으로 돌아옴`, { h: [h.id], big: true }); } } else if (mine && (!p.hid || p.kin)) R.log(S, 'house', `${p.nm}이(가) ${how} 세상을 떠남`, { h: [h.id] });
+    if (h.heir === p.id) { h.hset = false; h.heir = null; const k = R.succOrder(S, h.id)[0]; h.heir = k ? k.id : null; }
   };
   /* ---- 순위와 승리 ---- */
   R.power = (S, hid) => { let n = 0; for (const f of S.F) if (ctrl(f) === hid) n += f.gar * 0.85; for (const a of S.A) if (a.h === hid) n += a.men * (0.6 + a.mor / 200); return n; };
@@ -292,6 +296,6 @@ const RM = {};
   R.DT = 0.25;
   R.step = S => {
     if (S.over && !S.cont) return; const d0 = Math.floor(S.t + 1e-6); S.t = Math.round((S.t + R.DT) * 4) / 4; R.warStep(S, R.DT); const d1 = Math.floor(S.t + 1e-6);
-    if (d1 !== d0) { for (const f of S.F) if (f.q && S.t >= f.q.t1) { f.b[f.q.k] = (f.b[f.q.k] || 0) + 1; if (R.mine(S, f.h)) R.log(S, 'econ', `${R.nmF(f.id)}: ${R.B[f.q.k].nm} ${f.b[f.q.k]}단계 완공`, { h: [f.h], f: f.id }); f.q = null; } R.warDaily(S); R.dipDaily(S); R.courtDaily(S); R.houseDaily(S); if (R.aiDaily) R.aiDaily(S); if (R.date(S.t).d === 1) { monthly(S); if (R.aiMonthly) R.aiMonthly(S); if (!S.over) victory(S); const n = {}; for (const f of S.F) n[f.h] = (n[f.h] || 0) + 1; (S.flow = S.flow || []).push([d1, n]); if (S.flow.length > 600) S.flow = S.flow.filter((z, i, L) => i % 2 === 0 || i > L.length - 60); } for (const p of S.pend.slice()) if (p.t1 <= S.t) R.decide(S, p.id, R.pendOf(S, p).def); }
+    if (d1 !== d0) { for (const f of S.F) if (f.q && S.t >= f.q.t1) { f.b[f.q.k] = (f.b[f.q.k] || 0) + 1; if (R.mine(S, f.h)) R.log(S, 'econ', `${R.nmF(f.id)}: ${R.B[f.q.k].nm} ${f.b[f.q.k]}단계 완공`, { h: [f.h], f: f.id }); f.q = null; } R.warDaily(S); R.dipDaily(S); R.grandDaily(S); R.courtDaily(S); R.houseDaily(S); if (R.aiDaily) R.aiDaily(S); if (R.date(S.t).d === 1) { monthly(S); if (R.aiMonthly) R.aiMonthly(S); if (!S.over) victory(S); const n = {}; for (const f of S.F) n[f.h] = (n[f.h] || 0) + 1; (S.flow = S.flow || []).push([d1, n]); if (S.flow.length > 600) S.flow = S.flow.filter((z, i, L) => i % 2 === 0 || i > L.length - 60); } for (const p of S.pend.slice()) if (p.t1 <= S.t) R.decide(S, p.id, R.pendOf(S, p).def); }
   };
 })(RM);

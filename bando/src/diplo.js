@@ -40,7 +40,7 @@
   A.dip = (S, a, b, k) => { const w = R.dipWhy(S, k, a, b); if (w) return w; S.H[a].gold -= R.DK[k].g; S.env.push({ k: 'dip', p: k, a, b, t0: S.t, t1: S.t + R.tripDays(S, a, b) }); return null; };
   function make(S, k, a, b) {
     const T = (d, o = {}) => S.T.push({ k, a, b, t0: S.t, t1: S.t + d, ...o }), x = S.H[a], y = S.H[b];
-    if (k === 'gift') { R.relAdd(S, a, b, '예물', 14, 0.7); return; } if (k === 'nap') { T(720); if (x.aim === b) x.aim = null; if (y.aim === a) y.aim = null; } if (k === 'trade') T(3600); if (k === 'ally') { T(1080); S.T = S.T.filter(t => !(t.k === 'nap' && R.rk(t.a, t.b) === R.rk(a, b))); } if (k === 'marry') { T(5400); R.relAdd(S, a, b, '잔치', 10, 0.5); }
+    if (k === 'gift') { R.relAdd(S, a, b, '예물', 14, 0.7); return; } if (k === 'nap') { T(720); if (x.aim === b) x.aim = null; if (y.aim === a) y.aim = null; } if (k === 'trade') T(3600); if (k === 'ally') { T(1080); S.T = S.T.filter(t => !(t.k === 'nap' && R.rk(t.a, t.b) === R.rk(a, b))); } if (k === 'marry') { T(5400); R.relAdd(S, a, b, '잔치', 10, 0.5); R.wedTreaty(S, a, b); }
     if (k === 'sub') y.over = a; if (k === 'fealty') { x.over = b; R.relAdd(S, a, b, '스스로 들어옴', 15, 0.3); } if (k === 'host') { const p = R.people(S, b).find(q => q.kin && q.id !== y.head && !q.cap && !q.army && !q.off); if (p) { if (p.gov != null) { S.F[p.gov].gov = null; p.gov = null; } delete p.post; p.cap = { by: a, t: S.t, host: true }; T(2160, { pid: p.id }); } R.relAdd(S, a, b, '볼모를 잡힘', -10, 0.5); }
     R.touch();
   }
