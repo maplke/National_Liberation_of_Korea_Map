@@ -45,7 +45,7 @@ const RM = {};
   };
   R.PER = { bold: '용맹', calm: '침착', cautious: '신중', rash: '저돌' };
   R.LEV = [{ nm: '가벼운 군역', k: 0.6, l: 5 }, { nm: '보통 군역', k: 1, l: 0 }, { nm: '무거운 군역', k: 1.35, l: -9 }];
-  R.DIFF = [{ nm: '느긋하게', ai: 0.85, inc: 1.15, gr: 540 }, { nm: '보통', ai: 1, inc: 1, gr: 240 }, { nm: '험난하게', ai: 1.15, inc: 0.9, gr: 0 }];
+  R.DIFF = [{ nm: '느긋하게', ai: 0.85, inc: 1.15, gr: 720 }, { nm: '보통', ai: 1, inc: 1, gr: 420 }, { nm: '험난하게', ai: 1.15, inc: 0.9, gr: 0 }];
 
   /* ---- 찾기 ---- */
   const H = R.H = (S, id) => S.H[id], ctrl = R.ctrl = f => f.occ || f.h;
@@ -275,20 +275,23 @@ const RM = {};
   R.blocPower = (S, hid) => R.bloc(S, hid).reduce((s, h) => s + R.power(S, h) * (h === hid ? 1 : 0.7), 0);
   R.rank = S => R.houses(S).map(h => { const F = lands(S, h.id), sub = R.houses(S).filter(o => o.over === h.id).reduce((s, o) => s + lands(S, o.id).length, 0); return { h: h.id, n: F.length, sub, v: F.length * 10 + sub * 5 + R.power(S, h.id) / 400 + h.pre * 0.4 + h.inf * 0.1 + Math.max(0, h.gold) / 100 }; }).sort((a, b) => b.v - a.v);
   R.GOAL = [
-    { k: 'hegemon', nm: '패업', d: '가문과 종속 가문의 영지가 모두 40곳을 넘긴다', p: (S, h) => { const n = R.bloc(S, h).reduce((s, x) => s + lands(S, x).length, 0); return [n, 40]; } },
+    { k: 'hegemon', nm: '패업', d: '가문과 종속 가문의 영지가 모두 40곳에 이르거나, 나라의 절반인 34곳을 두 해 동안 지킨다', p: (S, h) => { const n = R.bloc(S, h).reduce((s, x) => s + lands(S, x).length, 0); return [(S.H[h].half || 0) >= 720 ? Math.max(40, n) : n, 40]; } },
     { k: 'regent', nm: '섭정', d: '왕권이 50 아래일 때, 영의정과 다른 중앙 관직 둘을 쥔 채 한 해를 버틴다', p: (S, h) => [Math.min(360, Math.floor(S.H[h].reg || 0)), 360] },
     { k: 'league', nm: '맹주', d: '동맹·종속 가문까지 합쳐 50곳을 넘기고 싸움 없이 한 해를 보낸다', p: (S, h) => [Math.min(360, Math.floor(S.H[h].lea || 0)), 360] },
+    { k: 'unify', nm: '통일', d: '온 나라의 영지가 한 가문과 그 종속 가문 아래에 들어온다', p: (S, h) => [R.bloc(S, h).reduce((s, x) => s + lands(S, x).length, 0), S.F.length] },
   ];
   R.YEARS = 20;
+  // 결판이 난 뒤에도 이어 간다. 이룬 뜻은 다시 세지 않고, 햇수로 끊지 않는다
+  R.goOn = S => { if (!S.over) return; (S.won = S.won || []).push(S.over.k); S.over = null; S.free = true; };
   function victory(S) {
-    for (const h of R.houses(S)) { if (h.crown || h.minor) continue; const o = people(S, h.id).filter(p => p.off && !p.off.startsWith('g:')); const lead = o.some(p => p.off === 'chief') && o.length >= 3 && S.C.auth < 50; h.reg = lead ? (h.reg || 0) + 30 : 0; const al = new Set(R.bloc(S, h.id)); for (const t of S.T) if (t.k === 'ally' && (t.a === h.id || t.b === h.id)) al.add(t.a === h.id ? t.b : t.a); let n = 0; for (const f of S.F) if (al.has(f.h)) n++; h.lea = n >= 50 && !R.warsOf(S, h.id).length ? (h.lea || 0) + 30 : 0;
-      for (const g of R.GOAL) { const [a, b] = g.p(S, h.id); if (a >= b && !h.over && !S.over && (h.id === S.pl || g.k === 'hegemon')) { S.over = { w: h.id, k: g.k, t: S.t }; R.log(S, 'big', `${h.nm} 가문이 ${g.nm}을(를) 이룸`, { h: [h.id], big: true }); } } }
-    if (S.pl && S.H[S.pl].dead && !S.over) S.over = { w: null, k: 'fall', t: S.t }; if (!S.over && R.date(S.t).y > R.YEARS) { const r = R.rank(S).filter(z => !S.H[z.h].crown); S.over = { w: r[0].h, k: 'time', t: S.t }; }
+    for (const h of R.houses(S)) { if (h.crown || h.minor) continue; const o = people(S, h.id).filter(p => p.off && !p.off.startsWith('g:')); const lead = o.some(p => p.off === 'chief') && o.length >= 3 && S.C.auth < 50; h.half = R.bloc(S, h.id).reduce((s, x) => s + lands(S, x).length, 0) >= 34 ? (h.half || 0) + 30 : 0; h.reg = lead ? (h.reg || 0) + 30 : 0; const al = new Set(R.bloc(S, h.id)); for (const t of S.T) if (t.k === 'ally' && (t.a === h.id || t.b === h.id)) al.add(t.a === h.id ? t.b : t.a); let n = 0; for (const f of S.F) if (al.has(f.h)) n++; h.lea = n >= 50 && !R.warsOf(S, h.id).length ? (h.lea || 0) + 30 : 0;
+      for (const g of R.GOAL) { const [a, b] = g.p(S, h.id); if (a >= b && !h.over && !S.over && !(S.won || []).includes(g.k) && (h.id === S.pl || g.k === 'hegemon' || g.k === 'unify')) { S.over = { w: h.id, k: g.k, t: S.t }; R.log(S, 'big', `${h.nm} 가문이 ${g.nm}을(를) 이룸`, { h: [h.id], big: true }); } } }
+    if (S.pl && S.H[S.pl].dead && !S.over && !(S.won || []).includes('fall')) S.over = { w: null, k: 'fall', t: S.t }; if (!S.over && S.pl && !S.free && R.date(S.t).y > R.YEARS) { const r = R.rank(S).filter(z => !S.H[z.h].crown); S.over = { w: r[0].h, k: 'time', t: S.t }; }
   }
   /* ---- 시계 ---- */
   R.DT = 0.25;
   R.step = S => {
     if (S.over && !S.cont) return; const d0 = Math.floor(S.t + 1e-6); S.t = Math.round((S.t + R.DT) * 4) / 4; R.warStep(S, R.DT); const d1 = Math.floor(S.t + 1e-6);
-    if (d1 !== d0) { for (const f of S.F) if (f.q && S.t >= f.q.t1) { f.b[f.q.k] = (f.b[f.q.k] || 0) + 1; if (R.mine(S, f.h)) R.log(S, 'econ', `${R.nmF(f.id)}: ${R.B[f.q.k].nm} ${f.b[f.q.k]}단계 완공`, { h: [f.h], f: f.id }); f.q = null; } R.warDaily(S); R.dipDaily(S); R.courtDaily(S); R.houseDaily(S); if (R.aiDaily) R.aiDaily(S); if (R.date(S.t).d === 1) { monthly(S); if (R.aiMonthly) R.aiMonthly(S); if (!S.over) victory(S); const n = {}; for (const f of S.F) n[f.h] = (n[f.h] || 0) + 1; (S.flow = S.flow || []).push([d1, n]); } for (const p of S.pend.slice()) if (p.t1 <= S.t) R.decide(S, p.id, R.pendOf(S, p).def); }
+    if (d1 !== d0) { for (const f of S.F) if (f.q && S.t >= f.q.t1) { f.b[f.q.k] = (f.b[f.q.k] || 0) + 1; if (R.mine(S, f.h)) R.log(S, 'econ', `${R.nmF(f.id)}: ${R.B[f.q.k].nm} ${f.b[f.q.k]}단계 완공`, { h: [f.h], f: f.id }); f.q = null; } R.warDaily(S); R.dipDaily(S); R.courtDaily(S); R.houseDaily(S); if (R.aiDaily) R.aiDaily(S); if (R.date(S.t).d === 1) { monthly(S); if (R.aiMonthly) R.aiMonthly(S); if (!S.over) victory(S); const n = {}; for (const f of S.F) n[f.h] = (n[f.h] || 0) + 1; (S.flow = S.flow || []).push([d1, n]); if (S.flow.length > 600) S.flow = S.flow.filter((z, i, L) => i % 2 === 0 || i > L.length - 60); } for (const p of S.pend.slice()) if (p.t1 <= S.t) R.decide(S, p.id, R.pendOf(S, p).def); }
   };
 })(RM);

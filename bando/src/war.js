@@ -6,7 +6,7 @@
   /* ---- 편 가르기 (싸움이 바뀔 때만 다시 센다) ---- */
   let C = null; R.touch = () => { C = null; };
   const mat = S => { if (C && C.S === S) return C; C = { S, h: new Set(), f: new Set() }; for (const w of S.wars) { for (const a of w.A) for (const d of w.D) { C.h.add(a + '|' + d); C.h.add(d + '|' + a); } for (const X of [w.A, w.D]) for (const a of X) for (const b of X) C.f.add(a + '|' + b); } for (const h of Object.values(S.H)) if (h.over && !h.dead) { C.f.add(h.id + '|' + h.over); C.f.add(h.over + '|' + h.id); } return C; };
-  R.hostile = (S, a, b) => mat(S).h.has(a + '|' + b);
+  R.hostile = (S, a, b) => a !== b && S.wars.length > 0 && mat(S).h.has(a + '|' + b);
   R.friend = (S, a, b) => a === b || (!R.hostile(S, a, b) && (mat(S).f.has(a + '|' + b) || !!R.treaty(S, a, b, 'ally')));
   R.canPass = (S, h, f) => { const c = ctrl(f); return R.friend(S, h, c) || R.hostile(S, h, c) || !!R.treaty(S, h, c, 'nap') || !!R.treaty(S, h, c, 'trade'); };
   R.warsOf = (S, h) => S.wars.filter(w => w.A.includes(h) || w.D.includes(h));
@@ -15,8 +15,8 @@
   const DD = new Map(); // 막힘 없는 거리 (날)
   R.dist = (a, b) => { let m = DD.get(a); if (!m || m.W !== W()) { const n = W().F.length, d = new Array(n).fill(1e9), vis = new Array(n).fill(false); d[a] = 0; for (let k = 0; k < n; k++) { let u = -1; for (let i = 0; i < n; i++) if (!vis[i] && (u < 0 || d[i] < d[u])) u = i; if (d[u] > 1e8) break; vis[u] = true; for (const [v, e] of W().F[u].nb) d[v] = Math.min(d[v], d[u] + W().E[e].days); } m = { W: W(), d }; DD.set(a, m); } return m.d[b]; };
   R.path = (S, h, from, to, opt = {}) => {
-    const n = W().F.length, d = new Array(n).fill(1e9), pv = new Array(n).fill(-1), vis = new Array(n).fill(false); d[from] = 0;
-    for (let k = 0; k < n; k++) { let u = -1; for (let i = 0; i < n; i++) if (!vis[i] && (u < 0 || d[i] < d[u])) u = i; if (d[u] > 1e8 || u === to) break; vis[u] = true; for (const [v, e] of W().F[u].nb) { const f = S.F[v]; if (opt.free ? !R.friend(S, h, ctrl(f)) : !R.canPass(S, h, f)) continue; let c = W().E[e].days; if (R.hostile(S, h, ctrl(f)) && f.gar > 200 && v !== to) c += 3; if (d[u] + c < d[v]) { d[v] = d[u] + c; pv[v] = u; } } }
+    const n = W().F.length, d = new Array(n).fill(1e9), pv = new Array(n).fill(-1), vis = new Array(n).fill(false), ok = {}, hos = {}; d[from] = 0; // 주인마다 한 번만 따진다
+    for (let k = 0; k < n; k++) { let u = -1; for (let i = 0; i < n; i++) if (!vis[i] && (u < 0 || d[i] < d[u])) u = i; if (d[u] > 1e8 || u === to) break; vis[u] = true; for (const [v, e] of W().F[u].nb) { if (vis[v]) continue; const f = S.F[v], o = ctrl(f); if (ok[o] === undefined) { ok[o] = opt.free ? R.friend(S, h, o) : R.canPass(S, h, f); hos[o] = R.hostile(S, h, o); } if (!ok[o]) continue; let c = W().E[e].days; if (hos[o] && f.gar > 200 && v !== to) c += 3; if (d[u] + c < d[v]) { d[v] = d[u] + c; pv[v] = u; } } }
     if (d[to] > 1e8) return null; const L = []; let u = to; while (u !== from) { L.push(u); u = pv[u]; } return { L: L.reverse(), days: d[to] };
   };
   /* ---- 군세 ---- */
@@ -70,7 +70,8 @@
   R.CB = {
     claim: { nm: '옛 땅을 되찾음', pre: 0, d: '내세우는 땅을 얻는다' }, gov: { nm: '관찰사의 바로잡음', pre: -1, d: '맡은 도의 땅을 얻는다' }, edict: { nm: '토벌령', pre: 4, d: '역적을 친다' }, indep: { nm: '독립', pre: 2, d: '종속이나 봉신의 굴레를 벗는다' }, lure: { nm: '배신의 응징', pre: 1, d: '빼앗긴 봉신과 땅을 되찾는다' }, sub: { nm: '종속을 받아 냄', pre: -8, d: '상대를 아래로 들인다' }, none: { nm: '명분 없음', pre: -16, d: '욕심으로 친다. 모든 가문이 미워한다' }, aid: { nm: '원군', pre: 1, d: '' },
   };
-  R.cbs = (S, a, b) => { const L = [], x = S.H[a], F = S.F.filter(f => f.h === b); if (S.C.ed.some(e => e.h === b)) L.push({ k: 'edict' }); for (const f of F) if (x.claims.includes(f.id)) L.push({ k: 'claim', f: f.id }); for (const f of F) { const pv = W().F[f.id].prov; if (R.offH(S, 'g:' + pv) === a && !x.claims.includes(f.id) && W().F[f.id].nb.some(n => S.F[n[0]].h === a)) L.push({ k: 'gov', f: f.id }); } if (!S.H[b].crown) L.push({ k: 'sub' }); for (const f of F) if (W().F[f.id].nb.some(n => S.F[n[0]].h === a)) L.push({ k: 'none', f: f.id }); return L; };
+  // 우리와 우리 아래 가문이 맞닿은 땅이면 칠 수 있다
+  R.cbs = (S, a, b) => { const own = h => h === a || S.H[h].over === a, L = [], x = S.H[a], F = S.F.filter(f => f.h === b); if (S.C.ed.some(e => e.h === b)) L.push({ k: 'edict' }); for (const f of F) if (x.claims.includes(f.id)) L.push({ k: 'claim', f: f.id }); for (const f of F) { const pv = W().F[f.id].prov; if (R.offH(S, 'g:' + pv) === a && !x.claims.includes(f.id) && W().F[f.id].nb.some(n => own(S.F[n[0]].h))) L.push({ k: 'gov', f: f.id }); } if (!S.H[b].crown) L.push({ k: 'sub' }); for (const f of F) if (W().F[f.id].nb.some(n => own(S.F[n[0]].h))) L.push({ k: 'none', f: f.id }); return L; };
   R.warWhy = (S, a, b) => { const x = S.H[a], y = S.H[b]; if (R.hostile(S, a, b)) return '이미 싸우는 중입니다'; if (x.over === b) return '종속된 가문입니다. 독립을 먼저 선언하십시오'; if (x.over) return `${S.H[x.over].nm}의 허락 없이는 싸움을 열 수 없습니다`; if (y.over === a) return '우리 아래의 가문입니다'; for (const k of ['ally', 'nap', 'marry']) if (R.treaty(S, a, b, k)) return `${R.TR[k]}을(를) 먼저 깨야 합니다`; const tr = x.truce && x.truce[b]; if (tr > S.t) return `화의의 기한이 ${Math.ceil(tr - S.t)}일 남았습니다`; return ''; };
   R.startWar = (S, a, b, goal, why) => {
     const x = S.H[a], y = S.H[b], cb = R.CB[goal.k], w = { id: S.nw++, A: [a], D: [b], a, b, goal, t0: S.t, sc: 0, bp: 0, hold: 0 }; if (y.over && !w.A.includes(y.over)) { w.D = [y.over, b]; w.b = y.over; }
@@ -109,6 +110,9 @@
     R.fixHeld(S); R.log(S, 'big', `${S.H[w.a].nm}와(과) ${S.H[w.b].nm}의 싸움이 끝남: ${pro ? R.termTxt(S, T).replace('싸우기 전으로 되돌림', '서로 물러남') : how || '서로 물러남'}${pro && Object.keys(T).length ? ` (${S.H[pro].nm} 쪽 조건)` : ''}`, { h: all, big: !S.H[w.a].minor || !S.H[w.b].minor || R.mine(S, ...all) });
   };
 
+  // 지쳐 쓰러진 쪽이 내놓는 것: 이미 빼앗긴 성은 돌려받지 못한다. 성을 잃지 않았으면 돈으로 문다
+  R.yieldT = (S, w, pro, sc) => { const foe = pro === w.a ? w.b : w.a; if (w.goal.k === 'indep' && pro === w.a) return { free: true }; const c = R.lands(S, foe).filter(f => f.occ && R.friend(S, pro, f.occ)).map(f => f.id); if (sc >= R.termCost(S, w, pro, { sub: true }).v && !S.H[foe].crown && !S.H[foe].over && !S.H[pro].over && c.length < R.lands(S, foe).length * 0.7) return { sub: true }; return c.length ? { cede: c } : { gold: Math.min(400, Math.round(sc * 5)) }; };
+
   /* ---- 회전 ---- */
   const inB = (S, B, s) => B[s].map(i => S.A.find(a => a.id === i)).filter(Boolean); R.inB = inB;
   const anyFoe = (S, B) => { const a = inB(S, B, 'A')[0], d = inB(S, B, 'D')[0]; return a && d && R.hostile(S, a.h, d.h); };
@@ -141,7 +145,8 @@
     for (const a of Wn) for (const g of a.g.slice()) if (rnd(S) < 0.012) dead.push(S.P[g]);
     for (const a of Ls) { if (!a.g.some(g => !cap.includes(S.P[g]) && !dead.includes(S.P[g])) && cap.length + dead.length) { a.men *= 0.75; } }
     for (const p of cap) R.capture(S, p, wh); for (const p of dead) R.die(S, p, `${B.nm}에서`);
-    const lx = S.H[lh], wx = S.H[wh]; lx.wear = Math.min(100, lx.wear + 5 + ll * 14); wx.wear = Math.min(100, wx.wear + 2 + lw * 10); wx.pre = Math.min(100, wx.pre + (nL > nW ? 4 : 1.5)); lx.pre = Math.max(0, lx.pre - (nL > nW ? 4 : 1.5));
+    const lx = S.H[lh], wx = S.H[wh]; const big = (h, n) => clamp(0.25 + 2.2 * n / Math.max(1, R.power(S, h) + n * 0.5), 0.3, 1.15); // 온 병력에 견주어 작은 싸움은 덜 지치게 한다
+    lx.wear = Math.min(100, lx.wear + (5 + ll * 14) * big(lh, nL)); wx.wear = Math.min(100, wx.wear + (2 + lw * 10) * big(wh, nW)); wx.pre = Math.min(100, wx.pre + (nL > nW ? 4 : 1.5)); lx.pre = Math.max(0, lx.pre - (nL > nW ? 4 : 1.5));
     for (const a of Ls) if (S.A.includes(a)) retreat(S, a, B); S.B = S.B.filter(z => z !== B);
     const w1 = r.w === 'A' ? o.a : o.d, l1 = r.w === 'A' ? o.d : o.a, ch = [`병력 ${Math.round(nW).toLocaleString()} 대 ${Math.round(nL).toLocaleString()}`].concat(w1.why.filter(z => z[1] > 1.02).sort((a, b) => b[1] - a[1]).slice(0, 2).map(z => `${wx.nm}: ${z[0]}`), l1.why.filter(z => z[1] < 0.98).sort((a, b) => a[1] - b[1]).slice(0, 2).map(z => `${lx.nm}: ${z[0]}`));
     const hs = [...new Set(Aa.concat(Dd).map(a => a.h))]; R.log(S, 'war', `${B.nm}: ${wx.nm} 승리. ${wx.nm} ${Math.round(nW * lw).toLocaleString()}명, ${lx.nm} ${Math.round(nL * ll).toLocaleString()}명 잃음${cap.length ? `. ${cap.map(p => p.nm).join('·')} 붙잡힘` : ''}${dead.length ? `. ${dead.map(p => p.nm).join('·')} 전사` : ''}`, { h: hs, x: B.x, y: B.y, big: hs.includes(S.pl), chain: ch, res: true }); return { wh, lh, cap, dead };
@@ -170,7 +175,7 @@
   R.take = (S, f, h, how) => {
     const c = ctrl(f), L = R.besieger(S, f); const own = f.h === h || (!R.hostile(S, h, f.h) && R.friend(S, h, f.h)); for (const a of R.inside(S, f)) { for (const g of a.g.slice()) if (rnd(S) < 0.5) R.capture(S, S.P[g], h); R.dropArmy(S, a); } const gv = f.hold != null ? S.P[f.hold] : f.gov != null ? S.P[f.gov] : null; if (gv && !own && !gv.army && gv.h === f.h && rnd(S) < 0.3 && gv.id !== S.H[gv.h].head) R.capture(S, gv, h);
     f.sg = null; f.occ = own ? null : h; let need = clamp(Math.round(R.garCap(S, f) * 0.25), 200, 700); f.gar = 0; for (const a of L) { const n = Math.min(need, a.men * 0.12); a.men -= n; f.gar += Math.round(n); need -= n; if (need <= 0) break; } f.gar = Math.max(f.gar, own ? 200 : 60); f.dev = Math.min(0.8, f.dev + (how === 'storm' ? 0.2 : 0.08)); f.q = null; f.min = Math.max(5, f.min - 8);
-    const o = S.H[f.h]; R.log(S, 'war', own ? `${nmF(f.id)}을(를) 되찾음` : `${S.H[h].nm}이(가) ${o.nm}의 ${nmF(f.id)}을(를) 차지함`, { h: [h, c, f.h], f: f.id, big: R.mine(S, h, c, f.h) }); o.wear = Math.min(100, o.wear + 3);
+    const o = S.H[f.h]; R.log(S, 'war', own ? `${nmF(f.id)}을(를) 되찾음` : `${S.H[h].nm}이(가) ${o.nm}의 ${nmF(f.id)}을(를) 차지함`, { h: [h, c, f.h], f: f.id, big: R.mine(S, h, c, f.h) }); o.wear = Math.min(100, o.wear + 3 * clamp(6 / Math.max(1, R.lands(S, o.id).length), 0.3, 1.4));
     // 본거지가 무너지면 지키는 군사가 적은 이웃 성들이 함께 문을 연다
     if (!own && f.id === o.seat) { o.pre = Math.max(0, o.pre - 8); o.wear = Math.min(100, o.wear + 12); const y = []; for (const g of S.F) if (g.h === o.id && !g.occ && !g.sg && R.dist(f.id, g.id) < 6 && g.gar < 700 && !S.A.some(a => a.at === g.id && a.h === o.id) && rnd(S) < 0.75) { g.occ = h; g.gar = 150; y.push(nmF(g.id)); } if (y.length) R.log(S, 'war', `${nmF(f.id)}이(가) 무너지자 ${y.join('·')}도 문을 엶`, { h: [h, f.h], big: R.mine(S, h, f.h) }); if (o.crown) { S.C.auth = Math.max(0, S.C.auth - 30); } }
     for (const w of S.wars) if (w.goal.f === f.id) w.hold = Math.max(w.hold, 0);
@@ -195,7 +200,7 @@
     if (Math.floor(S.t) % 5 === 0) for (const w of S.wars.slice()) {
       const g = w.goal; if (g.f != null) { const has = w.A.includes(ctrl(S.F[g.f])); if (has) w.hold = Math.min(25, Math.max(0, w.hold) + 0.7); else if (S.t - w.t0 > 180) w.hold = Math.max(-25, w.hold - 0.35); } else if (g.k === 'indep') { if (!S.F.some(f => f.h === w.a && f.occ)) w.hold = Math.min(30, w.hold + 0.5); } else if (S.t - w.t0 > 240) w.hold = Math.max(-20, w.hold - 0.25);
       w.sc = R.warScore(S, w).v; for (const [l, foe, sg] of [[w.a, w.b, 1], [w.b, w.a, -1]]) { if (!S.wars.includes(w)) break; const all = R.lands(S, l).every(f => f.occ), out = !S.A.some(a => a.h === l && a.men > 400), H = S.H[l]; if (H.dead || (all && out) || (H.wear >= 99 && foe !== S.pl && l !== S.pl)) { // 더 싸울 수 없는 쪽이 무릎 꿇는다
-          if (H.dead) { S.wars = S.wars.filter(z => z !== w); R.touch(); break; } if (all && out && foe === S.pl) { if (!w.win) { w.win = true; R.log(S, 'war', `${H.nm}에 남은 성이 없습니다. 화의에서 조건을 고르십시오`, { h: [l, foe], big: true }); } break; } if (all && out) { R.endWar(S, w, R.aiTerms ? R.aiTerms(S, w, foe, 100) : { cede: R.lands(S, l).map(f => f.id) }, foe); break; } R.endWar(S, w, {}, null, '지쳐서 물러남'); break; } } }
+          if (H.dead) { S.wars = S.wars.filter(z => z !== w); R.touch(); break; } if (all && out && foe === S.pl) { if (!w.win) { w.win = true; R.log(S, 'war', `${H.nm}에 남은 성이 없습니다. 화의에서 조건을 고르십시오`, { h: [l, foe], big: true }); } break; } if (all && out) { R.endWar(S, w, R.aiTerms ? R.aiTerms(S, w, foe, 100) : { cede: R.lands(S, l).map(f => f.id) }, foe); break; } const sf = w.sc * (foe === w.a ? 1 : -1); if (sf > 8 && R.aiTerms) { R.endWar(S, w, R.yieldT(S, w, foe, sf), foe); break; } R.endWar(S, w, {}, null, '지쳐서 물러남'); break; } } }
   };
 })(RM);
 /* 우리가 내주는 화의 */
