@@ -289,6 +289,6 @@ const RM = {};
   R.DT = 0.25;
   R.step = S => {
     if (S.over && !S.cont) return; const d0 = Math.floor(S.t + 1e-6); S.t = Math.round((S.t + R.DT) * 4) / 4; R.warStep(S, R.DT); const d1 = Math.floor(S.t + 1e-6);
-    if (d1 !== d0) { for (const f of S.F) if (f.q && S.t >= f.q.t1) { f.b[f.q.k] = (f.b[f.q.k] || 0) + 1; if (R.mine(S, f.h)) R.log(S, 'econ', `${R.nmF(f.id)}: ${R.B[f.q.k].nm} ${f.b[f.q.k]}단계 완공`, { h: [f.h], f: f.id }); f.q = null; } R.warDaily(S); R.dipDaily(S); R.courtDaily(S); R.houseDaily(S); if (R.aiDaily) R.aiDaily(S); if (R.date(S.t).d === 1) { monthly(S); if (R.aiMonthly) R.aiMonthly(S); if (!S.over) victory(S); } for (const p of S.pend.slice()) if (p.t1 <= S.t) R.decide(S, p.id, R.pendOf(S, p).def); }
+    if (d1 !== d0) { for (const f of S.F) if (f.q && S.t >= f.q.t1) { f.b[f.q.k] = (f.b[f.q.k] || 0) + 1; if (R.mine(S, f.h)) R.log(S, 'econ', `${R.nmF(f.id)}: ${R.B[f.q.k].nm} ${f.b[f.q.k]}단계 완공`, { h: [f.h], f: f.id }); f.q = null; } R.warDaily(S); R.dipDaily(S); R.courtDaily(S); R.houseDaily(S); if (R.aiDaily) R.aiDaily(S); if (R.date(S.t).d === 1) { monthly(S); if (R.aiMonthly) R.aiMonthly(S); if (!S.over) victory(S); const n = {}; for (const f of S.F) n[f.h] = (n[f.h] || 0) + 1; (S.flow = S.flow || []).push([d1, n]); } for (const p of S.pend.slice()) if (p.t1 <= S.t) R.decide(S, p.id, R.pendOf(S, p).def); }
   };
 })(RM);

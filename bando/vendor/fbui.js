@@ -758,7 +758,7 @@ const TACUI = (() => {
     const T = UT[u.type]; const men = u.men0 * Math.max(0, u.hp) / 100;
     const mineU = u.side === S.Bt.ps;
     const md = TAC.MOOD[TAC.mood(u)], c = u.cm || {};
-    return `<b>${esc(u.nm)}</b>${u.gen ? ' <span class="tg">본진</span>' : ''}<br><span class="m">${esc(c.ldr || u.ldr)} (${PERNM[c.per] || ''}) · ${TYNM[u.type]}${u.rng ? ` · 사거리 ${Math.round(u.rng * M_)}m` : ''}</span><br>${mineU ? fmtMen(men) : '약 ' + fmtMen(Math.round(men / 100) * 100)}명 · 기세 ${Math.round(100 * u.org / T.org)}% · 심리 ${md.nm} · ${statusTxt(u)}${S.mode && S.mode.kind === 'discord' && !mineU ? `<br><b style="color:#f3d27c">이간 성공 약 ${Math.round(100 * TAC.discordChance(S.Bt, S.Bt.ps, u.aid))}%</b>` : ''}`;
+    return `<b>${esc(u.nm)}</b>${u.gen ? ' <span class="tg">본진</span>' : ''}<br><span class="m">${esc(c.ldr || u.ldr)} (${PERNM[c.per] || ''}) · ${TYNM[u.type]}${u.rng ? ` · 사거리 ${Math.round(u.rng * M_)}m` : ''}</span><br>${mineU || S.o.spec ? fmtMen(men) : '약 ' + fmtMen(Math.round(men / 100) * 100)}명 · 기세 ${Math.round(100 * u.org / T.org)}% · 심리 ${md.nm} · ${statusTxt(u)}${S.mode && S.mode.kind === 'discord' && !mineU ? `<br><b style="color:#f3d27c">이간 성공 약 ${Math.round(100 * TAC.discordChance(S.Bt, S.Bt.ps, u.aid))}%</b>` : ''}`;
   }
   function statusTxt(u) {
     if (u.dead) return u.fled ? '전장을 떠남' : '흩어짐';
@@ -779,7 +779,7 @@ const TACUI = (() => {
   }
   function renderTopBtns() {
     const dep = S.Bt.phase === 'deploy';
-    $('tBtns').innerHTML = dep ? '' : `<button class="btn" data-a="aiall">${mine().every(u => u.ai) ? '직접 지휘로' : '아군 AI에 맡기기'}</button><button class="btn" data-a="auto">자동 결판</button>${S.Bt.trap[S.Bt.ps] ? `<button class="btn warn" data-a="surr" title="${esc(S.Bt.trapWhy[S.Bt.ps])} 물러날 수 없습니다">${S.surrAsk ? '한 번 더 누르면 항복' : '포위됨 · 항복'}</button>` : `<button class="btn warn" data-a="wd">전군 퇴각</button>`}`;
+    $('tBtns').innerHTML = dep ? '' : `<button class="btn" data-a="aiall">${mine().every(u => u.ai) ? '직접 지휘로' : '아군 AI에 맡기기'}</button><button class="btn" data-a="auto">${S.o.spec ? '결과로 건너뛰기' : '자동 결판'}</button>${S.Bt.trap[S.Bt.ps] ? `<button class="btn warn" data-a="surr" title="${esc(S.Bt.trapWhy[S.Bt.ps])} 물러날 수 없습니다">${S.surrAsk ? '한 번 더 누르면 항복' : '포위됨 · 항복'}</button>` : `<button class="btn warn" data-a="wd">전군 퇴각</button>`}`;
   }
   function renderDeploy() {
     const el = $('tDeploy');
@@ -794,7 +794,7 @@ const TACUI = (() => {
     const a = FL.strength(S.Bt, ps), b = FL.strength(S.Bt, es), tot = a + b || 1;
     const vp = G.vpHeld || [0, 0, 0], vt = G.vpTotal || 1;
     const men = s => FL.menNow(S.Bt, s);
-    const side = (s, al) => `<div class="tb-s ${al}"><span class="tb-c" style="background:${S.o.col(s)}"></span><span class="tb-n">${esc(S.o.nm(s))}</span><b>${s === ps ? fmtMen(men(s)) : '약 ' + fmtMen(Math.round(men(s) / 500) * 500)}</b></div>`;
+    const side = (s, al) => `<div class="tb-s ${al}"><span class="tb-c" style="background:${S.o.col(s)}"></span><span class="tb-n">${esc(S.o.nm(s))}</span><b>${s === ps || S.o.spec ? fmtMen(men(s)) : '약 ' + fmtMen(Math.round(men(s) / 500) * 500)}</b></div>`;
     const objs = S.M.cities.map(ct => { const o = G.vpOwner ? G.vpOwner[ct.nm] : 0; return `<i title="${esc(ct.nm)} (${ct.size})" style="background:${o ? S.o.col(o) : '#5a5040'};flex:${ct.size}"></i>`; }).join('');
     $('tBal').innerHTML = `<div class="tb-row">${side(ps, 'l')}${side(es, 'r')}</div>
       <div class="tb-bar" title="전력"><i style="width:${(100 * a / tot).toFixed(1)}%;background:${S.o.col(ps)}"></i><i style="width:${(100 * b / tot).toFixed(1)}%;background:${S.o.col(es)}"></i><u></u></div>
@@ -1008,7 +1008,7 @@ const TACUI = (() => {
     stack();
   }
   function note(msg, big) {
-    const el = $('tLog'); const d = document.createElement('div'); d.className = 'tl' + (big ? ' big' : ''); d.textContent = msg; el.prepend(d);
+    const el = $('tLog'); const d = document.createElement('div'); d.className = 'tl' + (big ? ' big' : ''); d.textContent = sTxt(msg); el.prepend(d);
     while (el.children.length > 5) el.lastChild.remove();
     setTimeout(() => { d.classList.add('out'); setTimeout(() => d.remove(), 600); }, big ? 7000 : 4500);
   }
@@ -1050,16 +1050,18 @@ const TACUI = (() => {
     for (; S.evI < S.Bt.events.length; S.evI++) {}
     S.endShown = true; showEnd();
   }
+  // 구경할 때는 아군, 적 대신 편의 이름을 쓴다
+  function sTxt(m) { if (!S || !S.o.spec) return m; const a = S.o.nm(S.Bt.ps), b = S.o.nm(3 - S.Bt.ps), J = (w, x, y) => w + ((w.charCodeAt(w.length - 1) - 0xac00) % 28 ? x : y); const P = { 이: ['이', '가'], 가: ['이', '가'], 을: ['을', '를'], 를: ['을', '를'], 은: ['은', '는'], 는: ['은', '는'] }; const on = (n, j) => P[j] ? J(n, ...P[j]) : n + (j || ''); return String(m).replace('아군 AI: ', a + ': ').replace(/아군(이|을|은|의)?(?=[\s,.!「]|$)/g, (q, j) => on(a, j)).replace(/(^|\s)적(이|을|은|의)?(?=[\s,.!「]|$)/g, (q, s, j) => s + on(b, j)).replace(/(^|\s)적(장|진)/g, (q, s, j) => `${s}${b} ${j === '장' ? '장수' : '진'}`); }
   function showEnd() {
     if (!S) return;
     if (!S.applied) S.applied = FL.apply(S.Bt);
     const r = S.applied, ps = S.Bt.ps, w = r.w;
-    const head = w === ps ? '승리' : w ? '패배' : '승부 없음';
-    const rows = r.armies.slice().sort((a, b) => a.side - b.side || b.m0 - a.m0).map(x => `<tr><td><span class="dot" style="background:${S.o.col(x.side)}"></span>${esc(x.a.ldr)}</td><td>${x.side === ps ? fmtMen(x.m0) : '약 ' + fmtMen(Math.round(x.m0 / 500) * 500)}</td><td>${x.side === ps ? '−' + fmtMen(x.lost) : '약 −' + fmtMen(Math.round(x.lost / 100) * 100)}</td><td>${x.cap ? '항복·포로' : x.a.dead ? '흩어짐' : x.rout > 0.45 ? '패주' : x.a.bat === -1 ? '퇴각' : '전장에 남음'}</td></tr>`).join('');
+    const head = S.o.spec ? (w ? `${S.o.nm(w)}의 승리` : '승부 없음') : w === ps ? '승리' : w ? '패배' : '승부 없음';
+    const rows = r.armies.slice().sort((a, b) => a.side - b.side || b.m0 - a.m0).map(x => `<tr><td><span class="dot" style="background:${S.o.col(x.side)}"></span>${esc(x.a.ldr)}</td><td>${x.side === ps || S.o.spec ? fmtMen(x.m0) : '약 ' + fmtMen(Math.round(x.m0 / 500) * 500)}</td><td>${x.side === ps || S.o.spec ? '−' + fmtMen(x.lost) : '약 −' + fmtMen(Math.round(x.lost / 100) * 100)}</td><td>${x.cap ? '항복·포로' : x.a.dead ? '흩어짐' : x.rout > 0.45 ? '패주' : x.a.bat === -1 ? '퇴각' : '전장에 남음'}</td></tr>`).join('');
     const k = clock();
-    $('tEnd').innerHTML = `<div class="card"><div class="sub2">${esc(S.B.nm)} · ${k.hm}에 끝남 · ${Math.floor(S.G.t / 60)}시간 ${S.G.t % 60}분</div><h1 class="${w === ps ? 'win' : w ? 'lose' : ''}">${head}</h1><p>${esc(r.why)}</p>
+    $('tEnd').innerHTML = `<div class="card"><div class="sub2">${esc(S.B.nm)} · ${k.hm}에 끝남 · ${Math.floor(S.G.t / 60)}시간 ${S.G.t % 60}분</div><h1 class="${w === ps || (w && S.o.spec) ? 'win' : w ? 'lose' : ''}">${head}</h1><p>${esc(sTxt(r.why))}</p>
       <table class="tt"><thead><tr><th>군세</th><th>처음</th><th>손실</th><th>뒤</th></tr></thead><tbody>${rows}</tbody></table>
-      ${[ps, 3 - ps].map(sd => { const L = S.B.s[sd].lossD; if (!L) return ''; const f = n => sd === ps ? fmtMen(Math.round(n)) : '약 ' + fmtMen(Math.round(n / 100) * 100); return `<p class="sub2"><span class="dot" style="background:${S.o.col(sd)}"></span>${[['전사', L.kia], ['부상', L.wia], ['도주', L.fled], ['포로', L.pow], ['흩어져 뒤따름', L.strag]].filter(x => x[1] >= 50).map(x => `${x[0]} ${f(x[1])}`).join(' · ')}</p>`; }).join('')}
+      ${[ps, 3 - ps].map(sd => { const L = S.B.s[sd].lossD; if (!L) return ''; const f = n => sd === ps || S.o.spec ? fmtMen(Math.round(n)) : '약 ' + fmtMen(Math.round(n / 100) * 100); return `<p class="sub2"><span class="dot" style="background:${S.o.col(sd)}"></span>${[['전사', L.kia], ['부상', L.wia], ['도주', L.fled], ['포로', L.pow], ['흩어져 뒤따름', L.strag]].filter(x => x[1] >= 50).map(x => `${x[0]} ${f(x[1])}`).join(' · ')}</p>`; }).join('')}
       <div class="row"><button class="btn pri" data-a="close">전역 지도로</button></div></div>`;
     $('tEnd').hidden = false;
   }
