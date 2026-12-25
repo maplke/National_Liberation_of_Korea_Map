@@ -122,6 +122,7 @@
     if (h.cab === c && c.pr >= 100) rise(S, h.id);
   }
   R.appease = (S, hid) => { const h = S.H[hid], ps = cabPs(S, hid); h.gold -= ps.length * 50; for (const p of ps) { mood(p, '불만을 들어줌', 16, 0.6); p.loy += 5; p.gr = Math.max(0, (p.gr || 0) - 40); } if (h.cab) h.cab.pr = Math.max(0, h.cab.pr - 35); h.pre = Math.max(0, h.pre - 2); };
+  A.appease = (S, hid) => { if (!S.H[hid].cab) return '드러난 결당이 없습니다'; const n = cabPs(S, hid).length * 50; if (S.H[hid].gold < n) return `돈이 모자랍니다 (${n}냥)`; R.appease(S, hid); return null; };
   // 주모자를 잡아들인다. 무르익었으면 그 자리에서 일어난다
   R.purge = (S, hid) => { const h = S.H[hid], c = h.cab; if (!c) return null; const L = S.P[c.ld], ps = cabPs(S, hid); if (rnd(S) * 100 < c.pr * 0.75 + L.st.i / 5 - R.postV(S, hid, 'ins') / 3) { rise(S, hid, '잡으러 온 군사에 맞섬'); return 'rise'; } h.cab = null; L.guilt = S.t + 720; for (const f of R.fiefsOf(S, L.id)) f.hold = null; L.c = null; for (const p of ps) if (p !== L) { mood(p, '주모자가 잡힘', -8, 1); p.gr = 0; } if (L.kin) { mood(L, '역모로 봉토를 빼앗김', -30, 0.2); } else { const x = L.army && S.A.find(z => z.id === L.army); if (x) { x.g = x.g.filter(i => i !== L.id); x.vas = null; if (!x.g.length) { const n = R.freeLdr(S, hid); if (n) R.setLdr(S, x, n); else R.dropArmy(S, x); } } L.army = 0; L.dead = true; L.dt = S.t; R.offDeath(S, L); } R.fixHeld(S); R.log(S, 'house', `${h.nm}: ${L.nm}의 역모가 드러나 ${L.dead ? '처형당함' : '봉토를 빼앗김'}`, { h: [hid], f: h.seat, big: true }); if (c.by && !S.H[c.by].dead) R.relAdd(S, c.by, hid, '역모를 부추김', -30, 0.4); return 'ok'; };
   function rise(S, hid, how) {

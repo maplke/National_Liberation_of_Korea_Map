@@ -136,7 +136,8 @@
   };
   R.odds = (S, B) => { const a = R.sideIn(S, B, 'A'), d = R.sideIn(S, B, 'D'), r = a.P / Math.max(1, d.P), z = Math.log(r) / 0.24; return { a, d, r, p: clamp(1 / (1 + Math.exp(-1.7 * z)), 0.02, 0.98) }; };
   R.auto = (S, B) => { const o = R.odds(S, B), r = o.r * Math.exp(gau(S) * 0.225), w = r >= 1 ? 'A' : 'D', k = clamp(w === 'A' ? r : 1 / r, 1, 6), W1 = w === 'A' ? o.a : o.d; const lw = clamp(0.13 / Math.pow(k, 1.25) * (0.8 + rnd(S) * 0.4), 0.008, 0.17), ll = clamp((0.13 + 0.05 * k + W1.u.cav * 0.25) * (0.8 + rnd(S) * 0.4), 0.1, 0.55); return { w, lA: w === 'A' ? lw : ll, lD: w === 'A' ? ll : lw, k, o }; };
-  R.fight = (S, B) => { const r = B.gr ? R.greatAuto(S, B) : R.auto(S, B); R.settle(S, B, r); return r; };
+  R.autoB = (S, B) => B.gr ? R.greatAuto(S, B) : R.auto(S, B);
+  R.fight = (S, B) => { const r = R.autoB(S, B); R.settle(S, B, r); return r; };
   // 회전의 뒷일: 자동이든 직접이든 같은 자리에서 정리한다
   R.settle = (S, B, r) => {
     const Aa = inB(S, B, 'A'), Dd = inB(S, B, 'D'), Wn = r.w === 'A' ? Aa : Dd, Ls = r.w === 'A' ? Dd : Aa, lw = r.w === 'A' ? r.lA : r.lD, ll = r.w === 'A' ? r.lD : r.lA, nW = Wn.reduce((s, a) => s + a.men, 0), nL = Ls.reduce((s, a) => s + a.men, 0), big1 = L => { const m = {}; for (const a of L) m[a.h] = (m[a.h] || 0) + a.men; return Object.keys(m).sort((x, y) => m[y] - m[x])[0]; }, wh = big1(Wn), lh = big1(Ls); const dead = [], cap = [], o = r.o || R.odds(S, B); B.over = true; const GR = (B.gr || R.isGreat(S, Aa.concat(Dd))) && Math.min(nW, nL) > (nW + nL) * 0.15, nam = L => { const b = L.slice().sort((a, c) => c.men - a.men)[0], p = boss(S, b); return p ? p.nm : ''; }, gi = GR ? { wh, lh, nW, nL, dW: nW * lw, dL: nL * ll, hW: [...new Set(Wn.map(a => a.h))], hL: [...new Set(Ls.map(a => a.h))], ldW: nam(Wn), ldL: nam(Ls) } : null; if (GR && !B.gr) { B.gr = true; B.nm = B.nm.replace(/ 회전$/, ' 대전'); }
