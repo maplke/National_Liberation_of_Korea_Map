@@ -1,9 +1,10 @@
   /* ===== uimap.js: 바탕 위에 얹는 것 ===== */
   /* 열도전의 지도처럼 종이와 등고 채색, 길이 비치게 가문 빛깔을 옅게 깔고, 경계 안쪽만 짙게 번지게 한다 */
-  const MODES = { house: { nm: '세력' }, fief: { nm: '봉토' }, min: { nm: '민심' }, food: { nm: '소출' }, dip: { nm: '외교' }, sup: { nm: '병력' }, key: { nm: '요충' } };
+  const MODES = { house: { nm: '세력' }, fief: { nm: '봉토' }, min: { nm: '민심' }, food: { nm: '소출' }, dip: { nm: '외교' }, sup: { nm: '병력' }, key: { nm: '요충' }, cause: { nm: '명분' } };
+  const cauH = () => vp() || selHouse(U.sel) || topH();
   const RED = 'rgba(150,45,30,.86)', MUK = '#2a241b';
   function fillOf(f) {
-    const h = S.H[f.h], me = vp() || (U.mode === 'dip' ? selHouse(U.sel) || topH() : null); if (U.mode === 'house' || U.start) return [h.c, 0.27]; if (U.mode === 'fief') { if (me && f.h !== me) return ['#8f8a78', 0.2]; return f.hold == null ? [h.c, 0.62] : [h.c, 0.2]; } if (U.mode === 'min') return [ramp(DIV, (f.min - 20) / 60), 0.66]; if (U.mode === 'food') return [ramp(SEQ, R.foodOf(S, f).all / 16000), 0.66]; if (U.mode === 'sup') return [ramp(SEQ, f.gar / 3000), 0.66]; if (U.mode === 'key') return [ramp(SEQ, R.keyV(f.id) * 1.25), 0.66];
+    const h = S.H[f.h], me = vp() || (U.mode === 'dip' || U.mode === 'cause' ? selHouse(U.sel) || topH() : null); if (U.mode === 'cause') { if (f.h === me || S.H[f.h].over === me) return ['#3d6fa5', 0.5]; const q = R.cbMap(S, me)[f.id]; return q ? [ramp(SEQ, q.v / 90), 0.72] : ['#8f8a78', 0.22]; } if (U.mode === 'house' || U.start) return [h.c, 0.27]; if (U.mode === 'fief') { if (me && f.h !== me) return ['#8f8a78', 0.2]; return f.hold == null ? [h.c, 0.62] : [h.c, 0.2]; } if (U.mode === 'min') return [ramp(DIV, (f.min - 20) / 60), 0.66]; if (U.mode === 'food') return [ramp(SEQ, R.foodOf(S, f).all / 16000), 0.66]; if (U.mode === 'sup') return [ramp(SEQ, f.gar / 3000), 0.66]; if (U.mode === 'key') return [ramp(SEQ, R.keyV(f.id) * 1.25), 0.66];
     if (f.h === me) return ['#3d6fa5', 0.52]; if (R.hostile(S, me, f.h)) return ['#c23a22', 0.52]; if (R.friend(S, me, f.h)) return ['#2f8f77', 0.52]; return [ramp(DIV, (R.relOf(S, me, f.h).v + 60) / 120), 0.42];
   }
   // 가문 이름 자리: 제 땅 안에서 성과 이름표를 피해 가장 넉넉한 곳

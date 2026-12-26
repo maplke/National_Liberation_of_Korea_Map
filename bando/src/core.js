@@ -91,7 +91,7 @@ const RM = {};
       const tr = h.tr.vas || 0; add('가풍', tr); const away = S.A.find(a => a.vas === p.id); if (away) { const d = S.t - away.t0; if (d > 90) add('긴 출진', -Math.min(18, (d - 90) / 12)); }
       if (F.some(f => f.occ)) add('영지를 잃음', -10); { const n = lands(S, h.id).length; if (n > 9 && !h.crown) add('커진 가문에서 제 몫을 따짐', -Math.min(16, (n - 9) * 0.9) * clamp((p.amb - 25) / 40, 0, 1.4)); }
     } else { if (p.mer > 20 && !p.post && p.gov == null && !p.off && !p.kin) add('공에 견줘 자리가 없음', -Math.min(14, p.mer / 6)); if (h.laws.includes('mer')) add('법도: 능력 등용', 4); }
-    if (p.post) add('가문의 요직', 7); if (p.gov != null) add('수령 자리', 3); if (p.off) add('조정 관직', 9);
+    { const c = R.cbLoy(S, h.id); if (c) add(c < 0 ? '명분 없는 싸움에 끌려감' : '떳떳한 싸움', c); } if (p.post) add('가문의 요직', 7); if (p.gov != null) add('수령 자리', 3); if (p.off) add('조정 관직', 9);
     const ins = R.postP(S, h.id, 'ins'); if (ins) add('감찰의 눈', 3);
     const sat = h.sat[p.fac]; add(`${R.FAC[p.fac].nm}의 형편`, (sat - 50) / 6); if (h.gold < 0) add('녹봉이 밀림', -14); if (h.wear > 50) add('오랜 싸움에 지침', -(h.wear - 50) / 5);
     if (F.length || p.post) { const w = p.sp != null && S.P[p.sp]; if (w && w.kin && !w.dead && !p.kin) add('가주 집안의 사위', 10); let fv = 0; for (const k in h.fd || {}) if (h.fd[k].v > fv) { const [a, b] = k.split('|'); if (+a === p.id || +b === p.id) fv = h.fd[k].v; } if (fv > 35) add('앙금 진 이와 한 가문', -(fv - 30) / 8); }
@@ -220,7 +220,7 @@ const RM = {};
   R.budget = (S, hid) => {
     const h = S.H[hid], G = [], add = (L, t, v) => { if (Math.abs(v) >= 0.5) L.push([t, v]); }; let d = 0, vs = 0, oc = 0, ug = 0, fg = 0; const X = [];
     for (const f of S.F) { if (f.h === hid && !f.occ) { const g = R.goldOf(S, f).v; if (f.hold == null) d += g; else vs += g; if (f.hold == null) { ug += f.gar * 0.026 * (1 + 0.1 * (f.b.bar || 0)); X.push(f); } } else if (f.occ === hid) oc += R.goldOf(S, f).all * 0.4; }
-    let am = 0, af = 0; for (const a of S.A) if (a.h === hid) { am += a.men * (a.vas ? 0.015 : 0.055); af += a.men * 0.6; } const kk = h.laws.includes('sol') ? 1.25 : 1;
+    let am = 0, af = 0; for (const a of S.A) if (a.h === hid) { am += a.men * (a.vas ? 0.015 : 0.055); af += R.eatOf(a); } const kk = h.laws.includes('sol') ? 1.25 : 1;
     const st = people(S, hid).filter(p => p.id !== h.head && !R.fiefsOf(S, p.id).length).reduce((s, p) => s + (p.kin ? 4 : 7), 0);
     add(G, '직할지', d); add(G, '봉신의 세공', vs); add(G, '점령지', oc); add(G, '녹봉', -st); add(G, '건물 돌보기', -X.reduce((s, f) => s + Object.values(f.b).reduce((q, l) => q + l, 0), 0) * 3.5); if (h.gold > 1500) add(G, '쌓인 재물의 씀씀이', -(h.gold - 1500) * 0.06); add(G, '주둔 병력', -ug * kk); add(G, '출진한 군사', -am * kk);
     for (const s of R.houses(S)) if (s.over === hid) add(G, `${s.nm}의 조공`, R.lands(S, s.id).reduce((q, f) => q + (f.occ ? 0 : R.goldOf(S, f).v), 0) * 0.15); if (h.over) add(G, `${S.H[h.over].nm}에 바치는 조공`, -(d + vs) * 0.15);
