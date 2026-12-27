@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시가도 도시 건설</title>
+<meta name="claude:search" content="탑뷰 고정 도시 건설 시뮬레이션 게임. 도로를 자유 각도로 긋고 지구를 칠하고 전기, 물, 학교, 전차를 놓아 도시를 키운다. 그래픽은 1920년대부터 1950년대까지의 인쇄 지도 모양이고 판식을 바꿀 수 있다. City builder, Cities Skylines style, vintage map look.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@400;700;800&family=Song+Myung&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <button id="title" aria-label="도시 이름과 지도 메뉴"><b id="city"></b><small id="rank"></small></button>
+  <div id="time"><span id="date"></span><span class="seg" id="speed" role="group" aria-label="속도"><button data-v="0" aria-label="멈춤">멈춤</button><button data-v="1">1배</button><button data-v="2">2배</button><button data-v="5">5배</button></span></div>
+  <dl id="nums"><div><dt>예산</dt><dd id="money"></dd></div><div><dt>인구</dt><dd id="pop"></dd></div><div><dt>만족</dt><dd id="hap"></dd></div></dl>
+  <nav id="tabs"><button data-p="view">주제도</button><button data-p="money">재정</button><button data-p="news">소식</button><button data-p="menu">지도</button></nav>
+</header>
+<main id="main">
+  <canvas id="map" tabindex="0" aria-label="도시 지도"></canvas>
+  <div id="hint" role="status"></div>
+  <div id="opts"></div>
+  <div id="demand" aria-label="수요"></div>
+  <div id="scale"><i></i><span></span></div>
+  <div id="zoom"><button id="zin" aria-label="확대">＋</button><button id="zout" aria-label="축소">－</button></div>
+  <button id="ticker" aria-label="소식 열기"></button>
+  <section id="panel" hidden></section>
+  <div id="toast" role="alert"></div>
+</main>
+<aside id="legend"><h2>범례</h2><div id="cats" role="tablist"></div><div id="items"></div></aside>
+<div id="print" hidden><div><p>그림을 길게 누르거나 오른쪽 클릭하면 저장할 수 있습니다.</p><button id="pclose">닫기</button></div><img alt="도시 전체 지도"></div>
+<script src="data.js"></script>
+<script src="terrain.js"></script>
+<script src="net.js"></script>
+<script src="sim.js"></script>
+<script src="render.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
