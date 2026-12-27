@@ -38,7 +38,6 @@ function stats() {
   const need = (have, want, t) => clamp((want - have) / Math.max(want, 25) * 190 - (t - 10) * 5, 0, 100);
   S.dem = [0, dr, un >= 2 ? dr * clamp(r.pop / 5000 + .25, 0, 1) : 0, r.pop < 40 ? 0 : need(r.jc, r.pop * (.16 + r.station * .025), tx.c), un >= 3 ? need(r.jo, r.pop * .11, tx.o) : 0, r.pop < 15 ? 45 : need(r.ji, 25 + r.pop * ((un >= 3 ? .28 : .37) + r.station * .03), tx.i)];
 }
-function lotShape(id) { return id; }
 
 function tryGrow(z) {
   const L = front[z]; if (!L || !L.length) return false; const Z = ZONES[z], c = L[rand() * L.length | 0];
@@ -51,7 +50,7 @@ function tryGrow(z) {
   const a = cols[i0][0], b = cols[i1][0], ax = a.x - Math.cos(a.a) * C / 2, ay = a.y - Math.sin(a.a) * C / 2, bx = b.x + Math.cos(b.a) * C / 2, by = b.y + Math.sin(b.a) * C / 2, ang = Math.atan2(by - ay, bx - ax);
   const o = [-Math.sin(ang) * c.sd, Math.cos(ang) * c.sd], n = { id: S.nid++, z, a: ang, sd: c.sd, w: w * C, d: d * C, lv: 1, occ: 0, hp: 55, bad: 0, day: S.day, x: (ax + bx) / 2 + o[0] * (d - 1) * C / 2, y: (ay + by) / 2 + o[1] * (d - 1) * C / 2 };
   if (Math.abs(b.a - a.a) > .01) for (const q of blds4(n.x, n.y)) if (rectHit(n, q)) return false;
-  if (Math.abs(b.a - a.a) > .01 && samples(n).some(p => !roadClear(p[0], p[1], 0))) return false;
+  if (samples(n).some(p => !roadClear(p[0], p[1], -.8))) return false;
   S.blds.set(n.id, n); for (let i = i0; i <= i1; i++) for (let k = 0; k < d; k++) cols[i][k].b = n.id; markCells(n, n.id); attach(n); cover(n); return true;
 }
 function rebuildFront() { front = [[], [], [], [], [], []]; for (const c of cells) if (c.d === 0 && c.z && !c.b) front[c.z].push(c); frontDirty = false; }
@@ -161,15 +160,18 @@ function moveCars(dt) {
 // 시작용 작은 읍. 실제 도구와 같은 함수로 짓고 미리 몇 해를 돌린다
 function starter() {
   const x0 = T.start.x + 420, y0 = T.start.y, bx = 174, by = 142; S.money = 1e6;
-  addRoad([[x0, y0], [x0 - bx * 5, y0]], 'avenue', '중앙대로');
-  for (const j of [-2, -1, 1, 2]) addRoad([[x0 - bx, y0 + j * by], [x0 - bx * 4, y0 + j * by]], 'street');
-  for (let i = 1; i <= 4; i++) addRoad([[x0 - bx * i, y0 - by * 2], [x0 - bx * i, y0 + by * 2]], 'street');
-  const wx = x0 - bx * 5; let q = null;
+  // 물길 쪽으로 휘어 가는 본길을 따라 뒷길과 샛길이 붙은 옛 읍 모양
+  const my = x => y0 + 52 * smooth(0, 260, x0 - x) * Math.sin((x0 - x) / 270), X = [0, 178, 340, 531, 700, 880], sk = [0, 13, -9, 16, -14, 6];
+  const cy = (x, j) => my(x) + j * 147 + 9 * j * Math.sin(x / 150 + j), cx = (i, j) => x0 - X[i] + sk[i] * j + 5 * j * j * (i % 2 ? 1 : -1);
+  const rowR = (j, a, b, t, n) => { const u = cx(a, j), w = cx(b, j), k = Math.ceil((u - w) / 22), o = []; for (let i = 0; i <= k; i++) { const x = lerp(u, w, i / k); o.push([x, cy(x, j)]); } addRoad(o, t, n); };
+  const colR = (i, a, b) => { const o = []; for (let j = a; j <= b + .01; j += .125) { const x = cx(i, j); o.push([x, cy(x, j)]); } addRoad(o, 'street'); };
+  rowR(0, 0, 5, 'avenue', '중앙대로'); rowR(-1, 1, 4, 'street'); rowR(1, 1, 5, 'street'); rowR(-2, 2, 4, 'street'); rowR(2, 1, 3, 'street');
+  colR(1, -1, 2); colR(2, -2, 2); colR(3, -2, 2); colR(4, -2, 1); colR(5, 0, 1);
+  const wx = cx(5, 0), wy0 = cy(wx, 0); let q = null;
   for (let x = wx; x > wx - 900; x -= 10) if (T.land(x, y0) < 60) { q = x; break; }
-  const end = [q ?? wx - 200, y0 + 10], c1 = [lerp(wx, end[0], .5), y0 + 70], cv = []; for (let t = 0; t <= 1.001; t += .1) cv.push([lerp(lerp(wx, c1[0], t), lerp(c1[0], end[0], t), t), lerp(lerp(y0, c1[1], t), lerp(c1[1], end[1], t), t)]);
+  const end = [q ?? wx - 200, y0 + 10], c1 = [lerp(wx, end[0], .4), wy0 - 40], cv = []; for (let t = 0; t <= 1.001; t += .1) cv.push([lerp(lerp(wx, c1[0], t), lerp(c1[0], end[0], t), t), lerp(lerp(wy0, c1[1], t), lerp(c1[1], end[1], t), t)]);
   addRoad(cv, 'street', '나루로'); rebuildNet();
-  const lim = x0 - bx * 3.55;
-  for (const c of cells) { const dy = Math.abs(c.y - y0); if (c.x > x0 - bx * 1.05) { if (c.e.type !== 'high') c.z = 5; } else if (dy < 75 && c.x > lim) c.z = 3; else if (c.x > x0 - bx * 4.6 && c.y < y0 + by * 1.0) c.z = 1; }
+  for (const c of cells) { const dy = c.y - my(c.x); if (c.x > x0 - X[1] - 4) { if (c.e.type !== 'high') c.z = 5; } else if (Math.abs(dy) < 78 && c.x > x0 - 620) c.z = 3; else if (c.x > x0 - X[5] + 20 && dy < 150) c.z = 1; }
   const put = (k, x, y) => { let b = build(k, x, y); for (let i = 0; b.bad && i < 40; i++) b = build(k, x + (rand() - .5) * (60 + i * 8), y + (rand() - .5) * (60 + i * 8)); return !b.bad; };
   put('outfall', end[0], end[1] + 22); put('psmall', x0 - bx * .5, y0 + 40); put('wtower', x0 - bx * 4.5, y0 - 35); put('school', x0 - bx * 2.5, y0 - by * 2 - 45); put('plaza', x0 - bx * 3 + 30, y0 + 30); put('clinic', x0 - bx * 2.4, y0 + by - 26);
   newSim(); for (let i = 0; i < 400 && (i < 40 || R.homes < 270); i++) tickDay(); for (let i = 0; i < 6; i++) pollution();
