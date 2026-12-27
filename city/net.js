@@ -7,8 +7,8 @@ const hkey = (x, y) => Math.floor(x / HS) * 4096 + Math.floor(y / HS);
 const ckey = (x, y) => Math.floor(x / C) * 4096 + Math.floor(y / C);
 
 function newState(seed, name) {
-  genTerrain(seed); ehash = new Map(); cells = []; chash = new Map();
-  S = { v: 1, seed, name, nid: 1, day: 0, money: 75000, loan: 0, tax: { r: 10, c: 10, i: 10, o: 10 }, nodes: new Map(), edges: new Map(), blds: new Map(),
+  genTerrain(seed, 2); ehash = new Map(); cells = []; chash = new Map();
+  S = { v: 1, tv: 2, y0: 1931, seed, name, nid: 1, day: 0, money: 75000, loan: 0, tax: { r: 10, c: 10, i: 10, o: 10 }, nodes: new Map(), edges: new Map(), blds: new Map(),
     mile: 0, pop: 0, news: [], hist: [], notes: [], era: -1, last: null, dem: [0, 80, 0, 0, 0, 40], used: 0, flags: {} };
   const y = T.start.y, a = addNode(W, y); a.out = 1;
   const b = addNode(T.start.x + 420, y), e = addEdge(a, b, [[W, y], [b.x, y]], 'high', '국도'); e.lock = 1;
@@ -243,7 +243,7 @@ function save() {
     blds: [...S.blds.values()].map(b => [b.id, b.k || b.z, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, +b.a.toFixed(3), b.sd, b.w, b.d, b.lv || 0, Math.round((b.occ || 0) * 10) / 10, b.day || 0]), last: null };
 }
 function load(o) {
-  genTerrain(o.seed); ehash = new Map(); cells = []; chash = new Map(); const z = o.zones;
+  genTerrain(o.seed, o.tv); ehash = new Map(); cells = []; chash = new Map(); const z = o.zones;
   S = { ...o, nodes: new Map(), edges: new Map(), blds: new Map() }; delete S.zones;
   for (const [id, x, y, out] of o.nodes) S.nodes.set(id, { id, x, y, e: [], out });
   for (const [id, a, b, type, name, lock, tram, mid] of o.edges) { const A = S.nodes.get(a), B = S.nodes.get(b), e = { id, a, b, type, name, lock, tram, n: 0, load: 0, pts: [[A.x, A.y], ...mid, [B.x, B.y]] }; measure(e); S.edges.set(id, e); A.e.push(id); B.e.push(id); hashEdge(e, 1); }

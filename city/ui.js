@@ -17,8 +17,8 @@ const ITEMS = {
 for (const k in SERV) { const D = SERV[k]; (ITEMS[D.cat] ||= []).push({ t: 'plop', k, ...D, price: won(D.cost) + '원' }); }
 function swatch(c, it) {
   c.width = 108; c.height = 72; const q = c.getContext('2d'); q.scale(2, 2); q.fillStyle = E.paper; q.fillRect(0, 0, 54, 36); q.strokeStyle = E.ink; q.lineCap = 'butt';
-  if (it.t === 'road' || it.t === 'tram') { const w = it.t === 'tram' ? 11 : [5, 9, 15, 11][it.rank], P = () => { q.beginPath(); q.moveTo(-4, 27); q.quadraticCurveTo(24, 27, 58, 8); q.stroke(); }; q.lineWidth = w + 2; P(); q.strokeStyle = E.road[it.t === 'tram' ? 'street' : it.k]; q.lineWidth = w; P(); q.strokeStyle = E.ink; if (it.t === 'tram' || it.rank >= 2) { q.lineWidth = 1; P(); } if (it.t === 'tram') { q.lineWidth = 6; q.setLineDash([1, 5]); P(); } }
-  else if (it.t === 'zone') { if (!it.k) { q.setLineDash([3, 2]); q.strokeRect(9, 8, 36, 20); return; } q.lineWidth = .8; for (const [x, y, w, h, l] of [[0, 0, 18, 19, 1], [18, 0, 20, 19, 3], [38, 0, 16, 19, 2], [0, 19, 24, 17, 2], [24, 19, 14, 17, 1], [38, 19, 16, 17, 4]]) { q.fillStyle = lotCol(it.k, l); q.fillRect(x, y, w, h); if (it.k === 5) { q.globalAlpha = .3; q.fillStyle = pattern(q, 1, E.ink, 5); q.fillRect(x, y, w, h); } q.globalAlpha = .6; q.strokeRect(x, y, w, h); q.globalAlpha = 1; } }
+  if (it.t === 'road' || it.t === 'tram') { const w = it.t === 'tram' ? 11 : [5, 9, 15, 11][it.rank], P = () => { q.beginPath(); q.moveTo(-4, 27); q.quadraticCurveTo(24, 27, 58, 8); q.stroke(); }; q.strokeStyle = CASE(); q.lineWidth = w + 2; P(); q.strokeStyle = E.road[it.t === 'tram' ? 'street' : it.k]; q.lineWidth = w; P(); q.strokeStyle = E.ink; if (it.t === 'tram' || it.rank >= 2) { q.lineWidth = 1; P(); } if (it.t === 'tram') { q.lineWidth = 6; q.setLineDash([1, 5]); P(); } }
+  else if (it.t === 'zone') { if (!it.k) { q.setLineDash([3, 2]); q.strokeRect(9, 8, 36, 20); return; } q.lineWidth = .8; for (const [x, y, w, h, l] of [[0, 0, 18, 19, 1], [18, 0, 20, 19, 3], [38, 0, 16, 19, 2], [0, 19, 24, 17, 2], [24, 19, 14, 17, 1], [38, 19, 16, 17, 4]]) { q.fillStyle = lotCol(it.k, l, 1); q.fillRect(x, y, w, h); if (it.k === 5) { q.globalAlpha = .3; q.fillStyle = pattern(q, 1, E.ink, 5); q.fillRect(x, y, w, h); } q.globalAlpha = .6; q.strokeRect(x, y, w, h); q.globalAlpha = 1; } }
   else if (it.t === 'plop') symbol(q, it.k, 27, 18, 13); else if (it.t === 'del') { q.lineWidth = 1.2; q.setLineDash([3, 2]); q.strokeRect(12, 8, 30, 20); q.setLineDash([]); q.strokeStyle = E.accent; q.lineWidth = 2.4; q.beginPath(); q.moveTo(15, 5); q.lineTo(39, 31); q.moveTo(39, 5); q.lineTo(15, 31); q.stroke(); }
   else { q.fillStyle = E.accent; q.font = `22px ${TITLE}`; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('지명', 27, 19); }
 }
@@ -206,7 +206,7 @@ function loop(now) {
 }
 addEventListener('pagehide', store); document.addEventListener('visibilitychange', () => document.hidden && S && store());
 resize(); let saved = null; try { saved = JSON.parse(localStorage.getItem(KEY)); } catch {}
-function start(hot) { const o = (hot && hot.s) || saved; let ok = false; if (o && o.v === 1) try { load(o); newSim(); begin(); ok = true; } catch (e) { console.error(e); } if (!ok) fresh(false, 1923); setSpeed(1); requestAnimationFrame(loop); if (document.fonts) document.fonts.ready.then(() => dirtyBase()); }
+function start(hot) { const o = (hot && hot.s) || saved; let ok = false; if (o && o.v === 1) try { load(o); newSim(); begin(); ok = true; } catch (e) { console.error(e); } if (!ok) fresh(false, 1931); setSpeed(1); requestAnimationFrame(loop); if (document.fonts) document.fonts.ready.then(() => dirtyBase()); }
 window.claude?.hot?.snapshot?.(() => ({ s: save() })); if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data);
 window.__game = { get cam() { return cam; }, set cam(c) { cam = c; }, get S() { return S; }, get R() { return R; }, fresh, setSpeed, legend };
 }

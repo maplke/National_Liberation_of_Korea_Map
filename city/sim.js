@@ -2,7 +2,7 @@
 // 도시 시뮬레이션. 하루 = 1틱
 const PW = 60, PX = W / PW, PY = H / PW;
 let poll = new Float32Array(PX * PY), R = {}, agents = [], trams = [], train = null;
-const dateOf = day => { const d = new Date(1923, 3, 1); d.setDate(d.getDate() + day); return d; };
+const dateOf = day => { const d = new Date((S && S.y0) || 1923, 3, 1); d.setDate(d.getDate() + day); return d; };
 const dstr = day => { const d = dateOf(day); return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일`; };
 const rand = Math.random;
 const zcap = b => ZONES[b.z].cap * (b.w / C) * (b.d / C) * (1 + .4 * (b.lv - 1));
@@ -172,7 +172,7 @@ function starter() {
   const end = [q ?? wx - 200, y0 + 10], c1 = [lerp(wx, end[0], .4), wy0 - 40], cv = []; for (let t = 0; t <= 1.001; t += .1) cv.push([lerp(lerp(wx, c1[0], t), lerp(c1[0], end[0], t), t), lerp(lerp(wy0, c1[1], t), lerp(c1[1], end[1], t), t)]);
   addRoad(cv, 'street', '나루로'); rebuildNet();
   for (const c of cells) { const dy = c.y - my(c.x); if (c.x > x0 - X[1] - 4) { if (c.e.type !== 'high') c.z = 5; } else if (Math.abs(dy) < 78 && c.x > x0 - 620) c.z = 3; else if (c.x > x0 - X[5] + 20 && dy < 150) c.z = 1; }
-  const put = (k, x, y) => { let b = build(k, x, y); for (let i = 0; b.bad && i < 40; i++) b = build(k, x + (rand() - .5) * (60 + i * 8), y + (rand() - .5) * (60 + i * 8)); return !b.bad; };
+  const put = (k, x, y) => { let b = build(k, x, y); for (let i = 0; b.bad && i < 110; i++) b = build(k, x + (rand() - .5) * (60 + Math.min(i, 40) * 8), y + (rand() - .5) * (60 + Math.min(i, 40) * 8)); return !b.bad; };
   put('outfall', end[0], end[1] + 22); put('psmall', x0 - bx * .5, y0 + 40); put('wtower', x0 - bx * 4.5, y0 - 35); put('school', x0 - bx * 2.5, y0 - by * 2 - 45); put('plaza', x0 - bx * 3 + 30, y0 + 30); put('clinic', x0 - bx * 2.4, y0 + by - 26);
   newSim(); for (let i = 0; i < 400 && (i < 40 || R.homes < 270); i++) tickDay(); for (let i = 0; i < 6; i++) pollution();
   S.day = 0; for (const b of S.blds.values()) b.day = -40 - (b.id * 13 % 40); S.money = 42000; S.loan = 0; S.mile = Math.min(S.mile, S.pop >= 400 ? 1 : 0); S.news = []; S.hist = []; S.flags = {}; S.last = null; stats();

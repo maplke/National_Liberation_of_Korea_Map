@@ -60,36 +60,41 @@ function toPath(lines) {
   return p;
 }
 
-function genTerrain(seed) {
+// tv 1: 첫 판의 지형. 저장된 도시를 위해 남긴다. tv 2: 섬과 굴곡진 만이 있는 남해안
+function genTerrain(seed, tv = 1) {
   const r = RNG(seed * 7919 + 13), N = makeNoise(seed), ph = [r() * 6, r() * 6, r() * 6, r() * 6];
   const fx = .36 + r() * .14;
   const riverX = y => W * fx + 300 * Math.sin(y / 640 + ph[0]) + 120 * Math.sin(y / 270 + ph[1]);
   const riverHW = y => 38 + y / H * 58;
-  const coastY = x => H * .87 + 130 * Math.sin(x / 720 + ph[2]) + 55 * Math.sin(x / 260 + ph[3]);
+  const coastY = x => H * (tv > 1 ? .75 : .87) + 130 * Math.sin(x / 720 + ph[2]) + 55 * Math.sin(x / 260 + ph[3]);
+  const isl = [];
+  if (tv > 1) for (let k = 0; k < 90 && isl.length < 9; k++) { const q = { x: 200 + r() * (W - 400), r: 70 + r() * r() * 260 }; q.y = coastY(q.x) + q.r * .8 + 60 + r() * 420; if (q.y + q.r < H - 230 && (q.x < W - 1000 || q.y < H - 800) && Math.abs(q.x - riverX(H * .8)) > q.r + 160 && isl.every(o => hyp(o.x - q.x, o.y - q.y) > (o.r + q.r) * 1.25 + 40)) isl.push(q); }
+  const islD = (x, y) => { let m = -999; for (const q of isl) { const D = hyp(x - q.x, (y - q.y) * 1.2); if (D < q.r * 2.2) m = Math.max(m, q.r - D + (N(x / 170 + q.r, y / 170, 3) - .5) * q.r * 1.1); } return m; };
   const land = (x, y) => {
     const s = (riverX(y + 20) - riverX(y - 20)) / 40;
-    return Math.min(Math.abs(x - riverX(y)) / Math.sqrt(1 + s * s) - riverHW(y), (coastY(x) - y) * .92);
+    return Math.max(Math.min(Math.abs(x - riverX(y)) / Math.sqrt(1 + s * s) - riverHW(y), (coastY(x) - y) * .92 + (tv > 1 ? (N(x / 360 + 11, y / 360 + 5, 4) - .56) * 1000 * (1 - smooth(80, 700, Math.abs(coastY(x) - y))) : 0)), islD(x, y));
   };
   const hills = (x, y) => Math.pow(clamp((N(x / 950, y / 950, 5) - .4) / .5, 0, 1), 1.25) * 380;
   // 시작 지점: 강 동쪽에서 가장 평평한 곳
   let best = null;
-  for (let y = 1000; y < 2300; y += 100) {
+  for (let y = tv > 1 ? 1600 : 1000; y < 2300; y += tv > 1 ? 25 : 100) {
     const x = riverX(y) + riverHW(y) + 900; let s = 0;
-    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) s += hills(x + i * 200, y + j * 180) + Math.max(0, 500 - land(x + i * 200, y + j * 180)) * .02;
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) s += hills(x + i * 200, y + j * 180) + Math.max(0, 500 - land(x + i * 200, y + j * 180)) * (tv > 1 ? 0 : .02);
+    if (tv > 1) { let m = 999; for (let q = -500; q <= 460; q += 40) m = Math.min(m, land(x + q, y + 345)); s = s * .02 + Math.abs(m - 35) * 10; } // 항구: 남쪽 끝 길이 바다에 닿을 만한 자리
     if (!best || s < best.s) best = { x, y, s };
   }
   const start = { x: Math.round(best.x), y: best.y };
-  const railY = x => Math.min(start.y + 640 + 90 * Math.sin(x / 900 + ph[1]), coastY(x) - 150);
+  const railY = x => tv > 1 ? start.y - 600 + 70 * Math.sin(x / 900 + ph[1]) : Math.min(start.y + 640 + 90 * Math.sin(x / 900 + ph[1]), coastY(x) - 150);
   const h = new Float32Array(GX * GY), wood = new Float32Array(GX * GY), pad = new Float32Array(GX * GY);
   for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
     const x = i * G, y = j * G, d = land(x, y), k = j * GX + i;
     if (d < 0) { h[k] = Math.max(-14, d * .09); wood[k] = -1; continue; }
     const flat = smooth(450, 1250, hyp(x - start.x, (y - start.y) * 1.15));
-    h[k] = Math.min(.5, d * .09) + Math.min(d, 900) * .008 + smooth(60, 500, d) * N(x / 400 + 50, y / 400, 3) * 7 + smooth(200, 1400, d) * hills(x, y) * lerp(.03, 1, flat);
+    h[k] = Math.min(.5, d * .09) + Math.min(d, 900) * .008 + smooth(60, 500, d) * N(x / 400 + 50, y / 400, 3) * 7 + smooth(200, 1400, d) * hills(x, y) * lerp(.03, 1, flat) + (tv > 1 ? Math.max(0, islD(x, y)) * .42 + smooth(60, 500, d) * smooth(500, 1100, y - start.y) * N(x / 260 + 3, y / 260, 3) * 60 * flat : 0);
     wood[k] = N(x / 520 + 90, y / 520 + 40, 4) - .53 + clamp(h[k] / 500, 0, .2) - (1 - flat) * .1 - (d < 50 ? .3 : 0);
     pad[k] = h[k] < 26 ? N(x / 600 + 200, y / 600 + 7, 3) : 0;
   }
-  const t = T = { seed, h, wood, land, riverX, riverHW, coastY, railY, start };
+  const t = T = { seed, tv, isl, h, wood, land, riverX, riverHW, coastY, railY, start };
   t.coast = trace(h, 0, 5); t.waterPath = toPath(t.coast);
   // 물결선: 해안까지의 거리장
   const sd = new Float32Array(GX * GY).fill(1), hash = new Map(), hk = (a, b) => a * 1000 + b;
@@ -100,6 +105,7 @@ function genTerrain(seed) {
     sd[j * GX + i] = -m;
   } else sd[j * GX + i] = 6;
   t.wlines = [6, 14, 25, 39, 57, 80, 108].map(d => toPath(trace(sd, -d)));
+  t.stip = []; for (let k = 0; k < 26000; k++) { const x = r() * W, y = r() * H, d = -grid(sd, x, y); if (d > 6 && r() < (1 - smooth(20, 135, d)) * .9) t.stip.push(x, y); }
   t.cont = []; t.contLab = [];
   for (let lv = 10; lv < 400; lv += 10) {
     const ls = trace(h, lv); if (!ls.length) break;
@@ -129,6 +135,7 @@ function genTerrain(seed) {
   t.peaks.sort((a, b) => b.h - a.h);
   const pn = '매봉 국사봉 망월산 솔봉 문필봉 옥녀봉 시루봉 장군봉 노적봉 형제봉 감투봉 두리봉'.split(' ');
   t.peaks = t.peaks.filter((p, i) => t.peaks.findIndex(q => hyp(p.x - q.x, p.y - q.y) < 420) === i).slice(0, 12).map((p, i) => ({ ...p, name: pn[i] }));
+  const inm = '솔섬 매화섬 대섬 학섬 밤섬 소섬 까치섬 돌섬 닭섬'.split(' '); isl.sort((a, b) => b.r - a.r).forEach((q, i) => q.name = inm[i]);
   t.shade = shadeImage(h);
   return t;
 }

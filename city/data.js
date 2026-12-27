@@ -50,12 +50,15 @@ const COVER = { health: '의료', edu: '교육', fire: '소방', police: '치안
 const ERAS = [
   { name: '1920년대 동판', year: 1920, print: '동판 2색 인쇄', paper: '#e8dab7', margin: '#dccca4', ink: '#2b2118', water: '#cdd3bd', wline: '#4f6f72', cont: '#a07c4c', ca: .55, wood: null, tree: '#5d6238', hach: 1, shade: 0,
     road: { lane: '#efe4c4', street: '#f3e9cc', avenue: '#e8cf98', high: '#dcb877' }, house: '#3a2c20', shop: '#6d2f22', work: '#33404a', built: '#e2cfa2', grid: '#8a7550', accent: '#8f2f20' },
-  { name: '1930년대 석판', year: 1930, print: '석판 5색 인쇄', paper: '#efe4c4', margin: '#e4d6b0', ink: '#33231c', water: '#abcdd0', wline: '#2f7382', cont: '#b2683a', ca: .7, wood: '#ccd29a', tree: '#5f7f3e', shade: .16,
-    road: { lane: '#f6eed6', street: '#fbf4de', avenue: '#e98f5a', high: '#d4492c' }, house: '#5a2c25', shop: '#a8322a', work: '#2f4d68', built: '#eccfa4', grid: '#8d6a54', accent: '#b23a22' },
-  { name: '1940년대 군용', year: 1940, print: '오프셋 5색, 방안 도법', paper: '#eae7d8', margin: '#dedac8', ink: '#1d1f22', water: '#b3d0e2', wline: '#2a6aa0', cont: '#b0602a', ca: .85, wood: '#bdd4a0', tree: '#3f7d46', shade: 0, gridOn: 1,
-    road: { lane: '#f7f5ea', street: '#ffffff', avenue: '#d9675a', high: '#c02d28' }, house: '#1d1f22', shop: '#3a2224', work: '#1f2f42', built: '#e6cfc0', grid: '#3c5590', accent: '#c02d28' },
-  { name: '1950년대 관광', year: 1950, print: '오프셋 7색 인쇄', paper: '#f7f0d6', margin: '#ecdfb8', ink: '#24303c', water: '#83c3d6', wline: '#1f7f9c', cont: '#c4854a', ca: .6, wood: '#aed08c', tree: '#33804e', shade: .15, hyps: 1,
-    road: { lane: '#fffbe8', street: '#ffe680', avenue: '#f4a53a', high: '#df4a38' }, house: '#97504a', shop: '#cc3b3b', work: '#2d6b93', built: '#f5cdb4', grid: '#5b8094', accent: '#d23f30' }
+  // 1930년대: 「통영읍전도」. 시가지는 산호색 한 판, 산은 올리브색, 바다는 잿빛
+  { name: '1930년대 읍전도', year: 1930, print: '석판 4색 인쇄', cart: 'box', paper: '#efe3cd', margin: '#e6d8bf', ink: '#3a2e2a', case: '#a5473a', water: '#c3c9c2', wline: '#6f8482', soft: 1, cont: '#8f8a68', ca: .45, wood: '#c5c49d', dots: 1, tree: '#747a48', shade: .1,
+    road: { lane: '#f6ecd8', street: '#f8efdc', avenue: '#fbf4e4', high: '#e8a08a' }, house: '#8d3a30', built: '#eeb8a4', grid: '#9a8468', accent: '#c2402f', lots: [0, '#e6705c', '#d95a48', '#c93f33', '#b04a52', '#d08068'], base: '#ea7a66' },
+  // 1940년대: JANIS 통영포 도면. 분홍 종이에 먹 한 색, 빗금 시가지, 점 찍은 갯벌, 붉은 동그라미
+  { name: '1940년대 군용 도면', year: 1940, print: '먹 1색, 붉은색 덧찍기', cart: 'plan', paper: '#ecc4b4', margin: '#e2b5a4', ink: '#231a1a', water: '#e6b8a8', wline: '#3b2a2a', bare: 1, stip: 1, cont: '#7a5148', ca: .38, wood: null, tree: '#5d423c', sparse: 1, shade: 0, ring: '#c4262b', sans: 1, dual: 1,
+    road: { lane: '#ecc4b4', street: '#f3d3c5', avenue: '#f8dfd3', high: '#f8dfd3' }, house: '#231a1a', built: '#ddab9a', grid: '#5a3f3a', accent: '#b81f26', lots: [0, '#d9a392', '#d9a392', '#6b5350', '#a98074', '#cf9a89'], pat: [0, [4], [3], [2.4], [3, 1], [6, 1]], base: '#d9a392' },
+  // 1950년대: 미 육군 지도창 여수 도엽. 푸른 바다와 방안선, 갈색 등고선, 주황 시가지, 붉은 도로와 지명
+  { name: '1950년대 지형도', year: 1950, print: '오프셋 5색 인쇄', cart: 'ams', paper: '#f4f3ec', margin: '#e9eaee', ink: '#1f2126', water: '#b9cbea', wline: '#3f5fae', depth: 1, cont: '#a8683f', ca: .85, wood: '#c9d5b4', tree: '#6f9468', shade: .1, gridOn: 1, sans: 1, dual: '#c4262b', paddy: '#4a6cc0',
+    road: { lane: '#f4f3ec', street: '#f3b9a6', avenue: '#d2503c', high: '#b8322a' }, house: '#6a4a2c', built: '#f3d9a0', grid: '#4a6fd0', accent: '#c4262b', lots: [0, '#f0bf5c', '#eaa53c', '#e2862e', '#d9954a', '#c9a878'], base: '#efbf62' }
 ];
 const eraOf = y => y < 1930 ? 0 : y < 1940 ? 1 : y < 1950 ? 2 : 3;
 
@@ -67,4 +70,11 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
 const hyp = Math.hypot;
 function RNG(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+// 매큔-라이샤워식 로마자. 옛 군용 지도처럼 한글 지명 옆에 붙인다
+function roman(w) {
+  const I = 'k kk n t tt r m p pp s ss * ch tch ch\' k\' t\' p\' h'.split(' '), V = 'a ae ya yae ŏ e yŏ ye o wa wae oe yo u wŏ we wi yu ŭ ŭi i'.split(' '), F = ['', 'k', 'k', 'k', 'n', 'n', 'n', 't', 'l', 'k', 'm', 'l', 'l', 'l', 'p', 'l', 'm', 'p', 'p', 't', 't', 'ng', 't', 't', 'k', 't', 'p', 't'];
+  let o = '', pf = null; for (const c of w) { const n = c.charCodeAt(0) - 0xAC00; if (n < 0 || n > 11171) { o += c; pf = null; continue; } let i = I[n / 588 | 0], v = V[(n % 588) / 28 | 0], f = F[n % 28];
+    if (i === '*') i = ''; if (pf !== null) { const voiced = pf === '' || 'nmngl'.includes(pf); if (!i && 'ktp'.includes(pf) && pf) o = o.slice(0, -1) + { k: 'g', t: 's', p: 'b' }[pf]; else if (!i && pf === 'l') o = o.slice(0, -1) + 'r'; else if (voiced) i = { k: 'g', t: 'd', p: 'b', ch: 'j' }[i] || i; if (pf === 'l' && i === 'r') i = 'l'; if ((i === 'n' || i === 'm') && 'ktp'.includes(pf) && pf) o = o.slice(0, -1) + { k: 'ng', t: 'n', p: 'm' }[pf]; if (i === 'r' && pf && pf !== 'l') i = 'n'; }
+    o += i + v + f; pf = f; } return o.toUpperCase();
+}
 const won = n => Math.round(n).toLocaleString('ko-KR');
