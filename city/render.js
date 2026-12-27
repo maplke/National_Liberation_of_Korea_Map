@@ -118,12 +118,11 @@ function paintCity(g, v) {
   // 식생
   if (E.dots && s <= .22) { g.fillStyle = E.tree; g.globalAlpha = .75; for (const t of T.trees) if (!t.off && t.r > 5) g.fillRect(t.x, t.y, p(1), p(1)); g.globalAlpha = 1; }
   if (s > .22) { g.strokeStyle = E.tree; g.lineWidth = p(clamp(s * 1.1, .55, 1.1)); g.beginPath(); for (const t of T.trees) if (!t.off && !(E.sparse && t.r < 5.6) && (s > .4 || t.r > 5.2) && vis(v, t.x, t.y, 10)) treeGlyph(g, t.x, t.y, t.r, t.c); g.stroke(); if (E.paddy) g.strokeStyle = E.paddy; g.beginPath(); for (const t of T.paddy) if (!t.off && vis(v, t.x, t.y, 10)) { g.moveTo(t.x - 4, t.y + 3); g.lineTo(t.x + 4, t.y + 3); g.moveTo(t.x - 1.7, t.y + 3); g.lineTo(t.x - 1.7, t.y - 2); g.moveTo(t.x + 1.7, t.y + 3); g.lineTo(t.x + 1.7, t.y - 2); } g.stroke(); }
-  const cv = cells.filter(c => vis(v, c.x, c.y, 20)), B = [...S.blds.values()].filter(b => vis(v, b.x, b.y, 120));
-  const cell = (c, h = C / 2 + .3) => { const a = Math.cos(c.a) * h, b = Math.sin(c.a) * h; g.moveTo(c.x - a + b, c.y - b - a); g.lineTo(c.x + a + b, c.y + b - a); g.lineTo(c.x + a - b, c.y + b + a); g.lineTo(c.x - a - b, c.y - b + a); g.closePath(); };
-  // 지구 바탕. 칸을 조금 넓혀 칠해 길모퉁이의 빈틈을 메우고, 그 위에 도로를 덮는다
-  for (let z = 1; z < 6; z++) { g.fillStyle = UI.zoning || !E.lots ? mix(E.paper, ZONES[z].col, UI.zoning ? .38 : .2) : mix(E.paper, E.base, .3); g.beginPath(); for (const c of cv) if (c.z === z) cell(c, C * .92); g.fill(); }
+  lotPolys(); const A = zoneAreas(), B = [...S.blds.values()].filter(b => vis(v, b.x, b.y, 120));
+  // 지구 바탕. 칸을 그대로 그리지 않고 부드럽게 다듬은 경계로 칠한 뒤 그 위에 도로를 덮는다
+  if (UI.zoning && A[0]) { g.fillStyle = E.ink; g.globalAlpha = .07; g.fill(A[0], 'evenodd'); g.globalAlpha = .5; g.strokeStyle = E.ink; g.lineWidth = p(.9); g.setLineDash([p(5), p(4)]); g.stroke(A[0]); g.setLineDash([]); g.globalAlpha = 1; }
+  for (let z = 1; z < 6; z++) if (A[z]) { g.fillStyle = UI.zoning || !E.lots ? mix(E.paper, ZONES[z].col, UI.zoning ? .38 : .2) : mix(E.paper, E.base, .3); g.fill(A[z], 'evenodd'); if (UI.zoning) { g.strokeStyle = mix(E.ink, ZONES[z].col, .6); g.lineWidth = p(1); g.stroke(A[z]); } }
   lots(g, v, B);
-  if (UI.zoning) { g.strokeStyle = E.ink; g.globalAlpha = .4; g.lineWidth = p(.6); g.setLineDash([p(2), p(2)]); g.beginPath(); for (const c of cv) if (!c.b) cell(c, C / 2 - .3); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
   // 철도
   const rp = () => { g.beginPath(); for (let x = Math.max(-20, v.x0 - 40); x <= Math.min(W + 20, v.x1 + 40); x += 20) x <= v.x0 - 20 ? g.moveTo(x, T.railY(x)) : g.lineTo(x, T.railY(x)); };
   g.strokeStyle = E.paper; g.lineWidth = Math.max(13, p(6)); rp(); g.stroke(); const rw = Math.max(5, p(3.4)); g.strokeStyle = E.ink; g.lineWidth = rw; rp(); g.stroke(); g.strokeStyle = E.paper; g.lineWidth = rw * .55; g.setLineDash([20, 20]); rp(); g.stroke(); g.setLineDash([]);
@@ -167,8 +166,20 @@ function roads(g, v) {
   if (s > .5) { const gap = (e, n) => S.nodes.get(n).e.length > 2 ? Math.min(18, e.len / 3) : 0; g.strokeStyle = E.ink; g.globalAlpha = .55; g.lineWidth = p(.7); g.beginPath(); for (const e of L) if (ROADS[e.type].rank >= 2) edgePath(g, e, gap(e, e.a), e.len - gap(e, e.b)); g.stroke(); g.globalAlpha = 1; }
   const tr = L.filter(e => e.tram); if (tr.length) { g.strokeStyle = E.ink; g.lineWidth = p(1.3); g.beginPath(); for (const e of tr) { edgePath(g, e); if (s > .35) for (let q = 6; q < e.len; q += 12) { const a = posAt(e, q); g.moveTo(a[0] - a[3] * 3, a[1] + a[2] * 3); g.lineTo(a[0] + a[3] * 3, a[1] - a[2] * 3); } } g.stroke(); }
 }
+// 지구 칸을 8m 격자에 찍고 번지게 한 다음 등고선처럼 따내 자연스러운 경계를 얻는다
+let zc = { sig: '' };
+function zoneAreas() {
+  let h = netVer; cells.forEach((c, i) => { h = (h * 31 + (c.z + 1) * (i % 9973 + 1)) % 1e9; }); if (zc.sig === h + ':' + S.seed) return zc.A;
+  const A = []; zc = { sig: h + ':' + S.seed, A }; if (!cells.length) return A; let x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; for (const c of cells) { x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x); y1 = Math.max(y1, c.y); }
+  const q = 8; x0 = Math.floor(x0 / q) * q - 48; y0 = Math.floor(y0 / q) * q - 48; const nx = Math.ceil((x1 + 48 - x0) / q) + 1, ny = Math.ceil((y1 + 48 - y0) / q) + 1;
+  for (let z = 0; z < 6; z++) { const L = z ? cells.filter(c => c.z === z) : cells; if (!L.length) continue; let f = new Float32Array(nx * ny);
+    for (const c of L) { const u = Math.cos(c.a), v = Math.sin(c.a); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const a = i * 6.5, b = j * 6.5; f[Math.round((c.y + a * v + b * u - y0) / q) * nx + Math.round((c.x + a * u - b * v - x0) / q)] = 1; } }
+    for (let k = 0; k < 3; k++) for (const [d, n, m, w] of [[1, ny, nx, nx], [nx, nx, ny, 1]]) { const o = new Float32Array(f.length); for (let j = 0; j < n; j++) for (let i = 1; i < m - 1; i++) { const t = j * w + i * d; o[t] = (f[t - d] + f[t] + f[t + d]) / 3; } f = o; }
+    A[z] = toPath(trace(f, z ? .4 : .42, 0, { nx, ny, g: q, x: x0, y: y0 })); }
+  return A;
+}
 function lots(g, v, B) {
-  const s = v.s, p = n => n / s, L = B.filter(b => !b.k), path = f => { g.beginPath(); let n = 0; for (const b of L) if (f(b)) { poly(g, q2, corners(b, .3)); n++; } return n; };
+  const s = v.s, p = n => n / s, L = B.filter(b => !b.k), path = f => { g.beginPath(); let n = 0; for (const b of L) if (f(b)) { poly(g, q2, b.pg); n++; } return n; };
   for (let z = 1; z < 6; z++) for (let lv = 1; lv < 6; lv++) if (path(b => b.z === z && b.lv === lv && !b.dead)) { g.fillStyle = lotCol(z, lv, UI.zoning); g.fill(); if (E.pat && !UI.zoning && s > .3) { g.globalAlpha = .75; g.fillStyle = pattern(g, s, E.ink, ...E.pat[z]); g.fill(); g.globalAlpha = 1; } }
   if (s > .3 && !(E.pat && !UI.zoning) && path(b => b.z === 5 && !b.dead)) { g.globalAlpha = .3; g.fillStyle = pattern(g, s, E.ink, 5); g.fill(); }
   g.globalAlpha = clamp(s * .8, .25, .6); g.strokeStyle = CASE(); g.lineWidth = p(.7); if (path(b => !b.dead)) g.stroke(); g.globalAlpha = 1;
@@ -221,7 +232,7 @@ function paintView(g, k) {
   const V = VIEWS[k], s = cam.s; g.fillStyle = E.paper; g.globalAlpha = .62; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
   if (V.pol) { const c = mk(PX, PY), q = c.getContext('2d'), im = q.createImageData(PX, PY); for (let i = 0; i < poll.length; i++) im.data.set([52, 28, 44, clamp(poll[i] * 210, 0, 215)], i * 4); q.putImageData(im, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(c, 0, 0, W, H); }
   g.lineCap = 'round'; for (const e of S.edges.values()) { g.strokeStyle = V.edge ? ramp(V.edge(e), ...V.c) : E.grid; g.lineWidth = Math.max(ROADS[e.type].hw * 2, 3 / s) * (V.edge ? 1 : .5); g.beginPath(); edgePath(g, e); g.stroke(); }
-  if (V.b) for (const b of S.blds.values()) if (!b.k) { g.fillStyle = ramp(V.b(b), ...V.c); g.beginPath(); poly(g, q2, corners(b, -1)); g.fill(); }
+  if (V.b) for (const b of S.blds.values()) if (!b.k) { g.fillStyle = ramp(V.b(b), ...V.c); g.beginPath(); poly(g, q2, b.pg || corners(b, -1)); g.fill(); }
   for (const b of S.blds.values()) if (b.k) { const D = SERV[b.k]; if ((V.kind && D.kind === V.kind) || (V.src && (D[V.src] || (V.src === 'water' && D.sew)))) symbol(g, b.k, b.x, b.y, 14, s); }
 }
 

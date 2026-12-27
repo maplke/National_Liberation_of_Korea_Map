@@ -132,8 +132,8 @@ function frontOf(b) { const o = outw(b); return [b.x - o[0] * b.d / 2, b.y - o[1
 function rebuildNet(zmem) {
   netVer++;
   for (const b of [...S.blds.values()]) if (!b.k && samples(b).some(p => !roadClear(p[0], p[1], -1.2))) S.blds.delete(b.id);
-  const old = chash, find = (x, y) => { let z = 0, bd = 11; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of old.get(ckey(x + i * C, y + j * C)) || []) if (c.z) { const d = hyp(c.x - x, c.y - y); if (d < bd) { bd = d; z = c.z; } } return z; };
-  if (zmem) for (const [x, y, z] of zmem) { const k = ckey(x, y); (old.get(k) || old.set(k, []).get(k)).push({ x, y, z }); }
+  const old = chash, find = (x, y) => { let z = null, bd = 11; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of old.get(ckey(x + i * C, y + j * C)) || []) if (c.z) { const d = hyp(c.x - x, c.y - y); if (d < bd) { bd = d; z = c; } } return z; };
+  if (zmem) for (const [x, y, z, q] of zmem) { const k = ckey(x, y); (old.get(k) || old.set(k, []).get(k)).push({ x, y, z, q }); }
   const cand = [[], [], [], []];
   for (const e of S.edges.values()) {
     e.cells = [[], []]; const R = ROADS[e.type]; if (!R.zone) continue;
@@ -147,7 +147,7 @@ function rebuildNet(zmem) {
     const g = grad(c.x, c.y); if (hyp(g[0], g[1]) > .34 || !roadClear(c.x, c.y, C * .42)) continue;
     let ok = true; for (let i = -1; i <= 1 && ok; i++) for (let j = -1; j <= 1 && ok; j++) for (const q of nh.get(ckey(c.x + i * C, c.y + j * C)) || []) if (hyp(q.x - c.x, q.y - c.y) < C * .84) { ok = false; break; }
     if (!ok) continue;
-    c.z = find(c.x, c.y); col[d] = c; cells.push(c); const k = ckey(c.x, c.y); (nh.get(k) || nh.set(k, []).get(k)).push(c);
+    const was = find(c.x, c.y); if (was) { c.z = was.z; c.q = was.q || 0; } col[d] = c; cells.push(c); const k = ckey(c.x, c.y); (nh.get(k) || nh.set(k, []).get(k)).push(c);
   }
   chash = nh;
   for (const b of S.blds.values()) markCells(b, b.id);
@@ -159,9 +159,38 @@ function rebuildNet(zmem) {
   for (const t of T.trees) t.off = !roadClear(t.x, t.y, 4); for (const t of T.paddy) t.off = !roadClear(t.x, t.y, 4);
   onNet();
 }
-let frontDirty = true;
+let frontDirty = true, lotDirty = true;
 let onNet = () => {};
-function markCells(b, id) { const R = hyp(b.w, b.d) / 2 + C; for (let x = b.x - R; x <= b.x + R + C; x += C) for (let y = b.y - R; y <= b.y + R + C; y += C) for (const c of chash.get(ckey(x, y)) || []) if (inRect(b, c.x, c.y, 1)) c.b = id; }
+function markCells(b, id) { lotDirty = true; const R = hyp(b.w, b.d) / 2 + C; for (let x = b.x - R; x <= b.x + R + C; x += C) for (let y = b.y - R; y <= b.y + R + C; y += C) for (const c of chash.get(ckey(x, y)) || []) if (inRect(b, c.x, c.y, 1)) c.b = id; }
+// 맞닿은 칸을 따라 한 블록을 모은다. 도로는 넘지 않는다
+function blockOf(c) {
+  const seen = new Set([c]), q = [c]; while (q.length) { const a = q.pop(); for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const o of chash.get(ckey(a.x + i * C, a.y + j * C)) || []) if (!seen.has(o) && hyp(o.x - a.x, o.y - a.y) < C * 1.65) { seen.add(o); q.push(o); } } return [...seen];
+}
+// ---- 필지 모양. 앞은 길의 휨을 따르고 옆 경계는 이웃과 함께 쓰며, 겹치는 땅은 서로 잘라 나눈다 ----
+const area = P => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+function cut(P, x, y, nx, ny) { // (nx,ny) 쪽 반평면만 남긴다
+  const o = []; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], u = (a[0] - x) * nx + (a[1] - y) * ny, v = (b[0] - x) * nx + (b[1] - y) * ny; if (u >= 0) o.push(a); if ((u > 0 && v < 0) || (u < 0 && v > 0)) { const t = u / (u - v); o.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); } } return o;
+}
+function apart(P, K) { // K의 변 가운데 P를 가장 많이 남기는 선으로 자른다
+  let best = null, ba = -1; const s = Math.sign(area(K)) || 1; for (let i = 0; i < K.length; i++) { const a = K[i], b = K[(i + 1) % K.length], L = hyp(b[0] - a[0], b[1] - a[1]); if (L < .5) continue; const o = cut(P, a[0], a[1], (b[1] - a[1]) / L * s, -(b[0] - a[0]) / L * s), A = o.length > 2 ? Math.abs(area(o)) : 0; if (A > ba) { ba = A; best = o; } } return best && ba > 12 ? best : P;
+}
+function quad(b, ext) {
+  const e = S.edges.get(b.e), R = corners(b, -.2); if (!e || b.k) return R; const m = posAt(e, b.s); if (Math.abs(m[2] * Math.cos(b.a) + m[3] * Math.sin(b.a)) < .93) return R;
+  const sd = (b.x - m[0]) * -m[3] + (b.y - m[1]) * m[2] >= 0 ? 1 : -1, hw = ROADS[e.type].hw + .5, side = s => { const p = posAt(e, s), k = Math.round(s / 8), h = q => { const v = Math.sin(e.id * 7.13 + k * 12.9 + sd * 3.1 + q) * 43758.5; return v - Math.floor(v) - .5; }, nx = -p[3] * sd, ny = p[2] * sd, D = hw + b.d + ext + h(1) * 5, t = h(2) * 4; return [[p[0] + nx * hw, p[1] + ny * hw], [p[0] + nx * D + p[2] * t, p[1] + ny * D + p[3] * t]]; };
+  const u = side(b.s - b.w / 2), v = side(b.s + b.w / 2), P = [u[0], v[0], v[1], u[1]]; let g = 0; for (let i = 0; i < 4; i++) { const a = P[i], c = P[(i + 1) % 4], d = P[(i + 2) % 4]; g += Math.sign((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])); } return Math.abs(g) === 4 ? P : R;
+}
+function clearRoads(b, P) {
+  for (const s of ehash.get(hkey(b.x, b.y)) || []) { if (s.e.id === b.e) continue; const hw = ROADS[s.e.type].hw + .5; let hit = false; for (let i = 0; i < P.length && !hit; i++) { const a = P[i], c = P[(i + 1) % P.length]; for (const t of [0, .33, .67]) if (segNear(s, lerp(a[0], c[0], t), lerp(a[1], c[1], t)).d < hw - .3) { hit = true; break; } }
+    if (!hit) continue; const L = hyp(s.x2 - s.x1, s.y2 - s.y1) || 1, nx = -(s.y2 - s.y1) / L, ny = (s.x2 - s.x1) / L, f = (b.x - s.x1) * nx + (b.y - s.y1) * ny >= 0 ? 1 : -1, o = cut(P, s.x1 + nx * hw * f, s.y1 + ny * hw * f, nx * f, ny * f); if (o.length > 2 && Math.abs(area(o)) > 12) P = o; } return P;
+}
+function lotPolys() {
+  if (!lotDirty) return; lotDirty = false; const B = [...S.blds.values()].sort((a, b) => (b.k ? 1 : 0) - (a.k ? 1 : 0) || a.id - b.id), H = new Map(), key = (x, y) => Math.floor(x / 128) * 4096 + Math.floor(y / 128);
+  B.forEach((b, i) => { b.no = i; const k = key(b.x, b.y); (H.get(k) || H.set(k, []).get(k)).push(b); });
+  const near = b => { const o = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of H.get(key(b.x + i * 128, b.y + j * 128)) || []) if (q !== b && hyp(q.x - b.x, q.y - b.y) < (hyp(q.w, q.d) + hyp(b.w, b.d)) / 2 + 24) o.push(q); return o.sort((a, c) => a.no - c.no); };
+  for (const b of B) { b.nb = near(b); let P = quad(b, 0); if (!b.k) { P = clearRoads(b, P); for (const o of b.nb) if (o.no < b.no) P = apart(P, o.p1); } b.p1 = P; }
+  for (const b of B) { let P = b.p1; if (!b.k) { P = clearRoads(b, quad(b, 13)); for (const o of b.nb) P = apart(P, o.no < b.no ? o.pg : o.p1); } b.pg = P; }
+  for (const b of B) b.nb = null;
+}
 function attach(b) { const f = frontOf(b), q = nearestEdge(f[0], f[1], 26); b.e = q ? q.e.id : 0; b.s = q ? q.s : 0; b.c = q ? S.nodes.get(q.e.a).c : 0; }
 function removeB(b) { S.blds.delete(b.id); markCells(b, 0); frontDirty = true; }
 function outComp() { for (const n of S.nodes.values()) if (n.out) return n.c; return 0; }
@@ -233,13 +262,13 @@ function undo() {
   const l = S.last; if (!l) return false; S.last = null;
   if (l.t === 'plop') { const b = S.blds.get(l.id); if (b) { removeB(b); S.money += l.cost; tramNet(); coverage(); onNet(); } }
   else if (l.t === 'road') { for (const e of [...S.edges.values()]) if (e.act === l.act) delEdge(e); S.money += l.cost; rebuildNet(); }
-  else if (l.t === 'zone') { for (const [c, z] of l.prev) c.z = z; frontDirty = true; onNet(); }
+  else if (l.t === 'zone') { for (const [c, [z, q]] of l.prev) { c.z = z; c.q = q; } frontDirty = true; onNet(); }
   return true;
 }
 function save() {
   return { ...S, nodes: [...S.nodes.values()].map(n => [n.id, Math.round(n.x * 10) / 10, Math.round(n.y * 10) / 10, n.out || 0]),
     edges: [...S.edges.values()].map(e => [e.id, e.a, e.b, e.type, e.name, e.lock || 0, e.tram || 0, e.pts.slice(1, -1).map(p => p.map(v => Math.round(v * 10) / 10))]),
-    zones: cells.filter(c => c.z).map(c => [Math.round(c.x), Math.round(c.y), c.z]),
+    zones: cells.filter(c => c.z).map(c => [Math.round(c.x), Math.round(c.y), c.z, c.q || 0]),
     blds: [...S.blds.values()].map(b => [b.id, b.k || b.z, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10, +b.a.toFixed(3), b.sd, b.w, b.d, b.lv || 0, Math.round((b.occ || 0) * 10) / 10, b.day || 0]), last: null };
 }
 function load(o) {

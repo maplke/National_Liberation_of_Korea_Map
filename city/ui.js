@@ -3,7 +3,7 @@
 const $ = i => document.getElementById(i), cvs = $('map'), g = cvs.getContext('2d'), KEY = 'sigado-save-1';
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 window.UI = { zoning: false, view: null, overlay };
-let tool = null, cat = 'road', speed = 1, mode = 'line', brush = 1, snap = true, pts = [], cur = null, sel = null, panel = null, acc = 0, hintKey = '';
+let tool = null, cat = 'road', speed = 1, mode = 'line', brush = 8, lotq = 0, lasso = null, snap = true, pts = [], cur = null, sel = null, panel = null, acc = 0, hintKey = '';
 const mile = o => o.mile || 0, unlocked = o => S.mile >= mile(o);
 
 // ---- 범례: 고른 기호가 곧 도구가 된다 ----
@@ -33,12 +33,12 @@ function setTool(t) { tool = t; pts = []; sel = null; if (panel === 'sel') openP
 function options() {
   let h = ''; const seg = (l, v, a) => `<span class="seg">${l.map(([k, n]) => `<button data-${a}="${k}" class="${String(v) === String(k) ? 'on' : ''}">${n}</button>`).join('')}</span>`;
   if (tool && tool.t === 'road') h = seg([['line', '직선'], ['curve', '곡선'], ['grid', '격자'], ['up', '등급 변경']], mode, 'm') + seg([['1', '각도 맞춤']], snap ? 1 : 0, 's');
-  if (tool && tool.t === 'zone') h = seg([[0, '작은 붓'], [1, '중간 붓'], [2, '큰 붓'], [9, '도로 한쪽 채우기']], brush, 'b');
+  if (tool && tool.t === 'zone') h = seg([[8, '둘러 그리기'], [1, '붓'], [2, '큰 붓'], [9, '도로 한쪽']], brush, 'b') + (tool.k ? seg([[1, '필지 잘게'], [0, '보통'], [2, '크게']], lotq, 'l') : '');
   if (S && S.last) h += '<span class="seg"><button data-u="1">되돌리기</button></span>'; if (tool) h += '<span class="seg"><button data-q="1">도구 놓기</button></span>'; $('opts').innerHTML = h;
 }
-$('opts').onclick = e => { const d = e.target.dataset; if (d.m) { mode = d.m; pts = []; } if (d.s) snap = !snap; if (d.b) brush = +d.b; if (d.u && undo()) { dirtyCity(); layers.city.dirty = 2; } if (d.q) setTool(null); legend(); hint(); };
+$('opts').onclick = e => { const d = e.target.dataset; if (d.m) { mode = d.m; pts = []; } if (d.s) snap = !snap; if (d.b) brush = +d.b; if (d.l) lotq = +d.l; if (d.u && undo()) { dirtyCity(); layers.city.dirty = 2; } if (d.q) setTool(null); legend(); hint(); };
 function hint(t, bad) {
-  if (!t && tool) { if (tool.t === 'road') t = mode === 'up' ? `바꿀 도로를 누르세요. ${tool.name}${jo(tool.name)} 바뀝니다.` : pts.length === 0 ? '시작점을 누르거나 끌어서 도로를 그으세요' : mode === 'curve' && pts.length === 1 ? '구부러질 지점을 누르세요' : mode === 'grid' && pts.length === 2 ? '격자의 깊이를 정하세요' : '끝점을 누르세요. Esc로 멈춥니다.'; else t = tool.desc; }
+  if (!t && tool) { if (tool.t === 'road') t = mode === 'up' ? `바꿀 도로를 누르세요. ${tool.name}${jo(tool.name)} 바뀝니다.` : pts.length === 0 ? '시작점을 누르거나 끌어서 도로를 그으세요' : mode === 'curve' && pts.length === 1 ? '구부러질 지점을 누르세요' : mode === 'grid' && pts.length === 2 ? '격자의 깊이를 정하세요' : '끝점을 누르세요. Esc로 멈춥니다.'; else if (tool.t === 'zone' && brush === 8) t = '원하는 땅을 손으로 둘러 그리세요. 한 번 누르면 그 블록 전체가 칠해집니다.'; else t = tool.desc; }
   const k = (t || '') + !!bad; if (k === hintKey) return; hintKey = k; $('hint').textContent = t || ''; $('hint').classList.toggle('bad', !!bad);
 }
 let ft = 0; function flash(t) { hint(t, true); clearTimeout(ft); ft = setTimeout(() => { hintKey = ''; hint(); }, 2200); }
@@ -68,12 +68,20 @@ function pushPt(p) {
 let stroke = null;
 function rub(x, y, first) {
   if (tool.t === 'zone') {
-    if (first) { stroke = new Map(); } let L; const R0 = [12, 30, 60][brush];
+    if (first) { stroke = new Map(); lasso = brush === 8 ? [[x, y]] : null; }
+    if (lasso) { const l = lasso[lasso.length - 1]; if (hyp(l[0] - x, l[1] - y) > 5 / cam.s) lasso.push([x, y]); return; } let L; const R0 = [12, 30, 60][brush];
     if (brush === 9) { const q = near(x, y, 30); L = q ? cells.filter(c => c.e === q.e && c.sd === q.sd) : []; } else L = cells.filter(c => Math.abs(c.x - x) < R0 && Math.abs(c.y - y) < R0 && hyp(c.x - x, c.y - y) < R0);
-    let ch = 0; for (const c of L) if (!c.b && c.z !== tool.k) { if (!stroke.has(c)) stroke.set(c, c.z); c.z = tool.k; ch = 1; } if (ch) { frontDirty = true; layers.city.dirty = 2; }
+    paint(L);
   } else if (tool.t === 'del') { const b = hitB(x, y); if (b) { if (b.k && !first) return; removeB(b); if (b.k) { tramNet(); coverage(); } layers.city.dirty = 2; S.last = null; return; } if (!first) return; const q = nearestEdge(x, y, Math.max(12, 8 / cam.s)); if (q) { if (q.e.lock) return flash('바깥으로 이어지는 국도는 없앨 수 없습니다'); delEdge(q.e); rebuildNet(); layers.city.dirty = 2; S.last = null; } }
   else { const q = nearestEdge(x, y, Math.max(14, 10 / cam.s)); if (!q) return; const e = q.e; if (tool.t === 'tram') { if (ROADS[e.type].rank < 1 || e.type === 'high') return first && flash('가로나 대로에만 깔 수 있습니다'); if (first) stroke = !e.tram; if (!!e.tram === stroke) return; const c = stroke ? e.len * 6 : 0; if (c > S.money) return flash('예산이 부족합니다'); e.tram = stroke ? 1 : 0; S.money -= c; tramNet(); layers.city.dirty = 2; }
     else { if (e.type === tool.k || e.lock) return; const c = Math.max(0, roadCost(e.pts, tool.k) - roadCost(e.pts, e.type) * .5); if (c > S.money) return flash('예산이 부족합니다'); S.money -= c; hashEdge(e, 0); e.type = tool.k; if (ROADS[e.type].rank < 1 || e.type === 'high') e.tram = 0; hashEdge(e, 1); rebuildNet(); S.last = null; layers.city.dirty = 2; } }
+}
+function paint(L) { let ch = 0; for (const c of L) if (!c.b && (c.z !== tool.k || (c.q || 0) !== lotq)) { if (!stroke.has(c)) stroke.set(c, [c.z, c.q || 0]); c.z = tool.k; c.q = lotq; ch = 1; } if (ch) { frontDirty = true; layers.city.dirty = 2; } }
+const inPoly = (P, x, y) => { let r = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if (P[i][1] > y !== P[j][1] > y && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) r = !r; return r; };
+function closeLasso() { // 선 안의 땅을 칠한다. 살짝 누른 것이면 블록 전체
+  const P = lasso; lasso = null; if (!P) return; let R = 0; for (const q of P) R = Math.max(R, hyp(q[0] - P[0][0], q[1] - P[0][1])); let L;
+  if (R * cam.s < 10) { const c = near(P[0][0], P[0][1], 40); L = c ? blockOf(c) : []; } else L = cells.filter(c => inPoly(P, c.x, c.y));
+  if (!L.length) flash('도로에서 64m 안쪽 땅만 부지로 정할 수 있습니다'); else paint(L);
 }
 function near(x, y, m) { let b = null, d = m; for (const c of cells) { const q = hyp(c.x - x, c.y - y); if (q < d) { d = q; b = c; } } return b; }
 const rubbing = () => tool && (tool.t === 'zone' || tool.t === 'del' || tool.t === 'tram' || (tool.t === 'road' && mode === 'up'));
@@ -84,7 +92,7 @@ const pos = e => { const r = cvs.getBoundingClientRect(); return [e.clientX - r.
 cvs.addEventListener('contextmenu', e => e.preventDefault());
 cvs.addEventListener('pointerdown', e => {
   cvs.focus({ preventScroll: true }); try { cvs.setPointerCapture(e.pointerId); } catch {} const p = pos(e); P.set(e.pointerId, p);
-  if (P.size === 2) { if (down && down.pushed) pts.pop(); if (down && stroke instanceof Map) endStroke(); down = null; const [a, b] = [...P.values()]; pinch = { d: hyp(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; return; }
+  if (P.size === 2) { if (down && down.pushed) pts.pop(); lasso = null; if (down && stroke instanceof Map) endStroke(); down = null; const [a, b] = [...P.values()]; pinch = { d: hyp(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; return; }
   if (P.size > 2) return; const x = wx(p[0]), y = wy(p[1]); down = { p, moved: false, pan: e.button === 1 || e.button === 2 || !tool, btn: e.button, cx: cam.x, cy: cam.y, touch: e.pointerType === 'touch' }; cur = [x, y];
   if (down.pan) return; if (rubbing()) rub(x, y, true); else if (tool.t === 'road' && !pts.length) { pts = [snapPt(x, y)]; down.pushed = true; hint(); }
 });
@@ -95,9 +103,9 @@ cvs.addEventListener('pointermove', e => {
   if (down.pan) { if (down.moved) { cam.x = down.cx - (p[0] - down.p[0]) / cam.s; cam.y = down.cy - (p[1] - down.p[1]) / cam.s; limit(); } } else if (rubbing()) rub(cur[0], cur[1], false);
 });
 const up = e => {
-  P.delete(e.pointerId); if (pinch) { if (P.size < 2) pinch = null; return; } if (!down) return; const d = down; down = null; if (e.type === 'pointercancel') { if (d.pushed) pts = []; endStroke(); return; }
+  P.delete(e.pointerId); if (pinch) { if (P.size < 2) pinch = null; return; } if (!down) return; const d = down; down = null; if (e.type === 'pointercancel') { if (d.pushed) pts = []; lasso = null; endStroke(); return; }
   if (d.pan) { if (d.moved) return; if (d.btn === 2) { if (pts.length) { pts = []; hint(); } else if (tool) { setTool(null); legend(); } return; } if (!tool) pickAt(...cur); return; }
-  if (rubbing()) { endStroke(); options(); return; } const dist = hyp(pos(e)[0] - d.p[0], pos(e)[1] - d.p[1]);
+  if (rubbing()) { closeLasso(); endStroke(); options(); return; } const dist = hyp(pos(e)[0] - d.p[0], pos(e)[1] - d.p[1]);
   if (tool.t === 'road') { if (!d.pushed || dist > 14) pushPt(snapPt(...cur)); }
   else if (tool.t === 'plop') { const b = build(tool.k, ...cur); if (b.bad) flash(b.bad); else { layers.city.dirty = 2; if (SERV[tool.k].one) { setTool(null); legend(); } options(); head(); } if (d.touch) cur = null; }
   else if (tool.t === 'note') { const i = S.notes.findIndex(n => Math.abs(n.x - cur[0]) < Math.max(60, 50 / cam.s) && Math.abs(n.y - cur[1]) < Math.max(20, 18 / cam.s)); if (i >= 0) { S.notes.splice(i, 1); layers.city.dirty = 2; } else { sel = { note: cur }; openPanel('note'); } }
@@ -110,7 +118,7 @@ cvs.addEventListener('wheel', e => { e.preventDefault(); const p = pos(e); zoomA
 $('zin').onclick = () => zoomAt(1.4, VW / 2, VH / 2); $('zout').onclick = () => zoomAt(1 / 1.4, VW / 2, VH / 2);
 addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA/.test(e.target.tagName) && e.target.type !== 'range') return; const k = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); if (undo()) layers.city.dirty = 2; options(); return; } if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (k === 'escape') { if (!$('print').hidden) $('print').hidden = true; else if (pts.length) pts = []; else if (tool) { setTool(null); legend(); } else openPanel(null); hint(); }
+  if (k === 'escape') { if (!$('print').hidden) $('print').hidden = true; else if (lasso) lasso = null; else if (pts.length) pts = []; else if (tool) { setTool(null); legend(); } else openPanel(null); hint(); }
   else if (k === ' ' && !e.target.closest('button')) { e.preventDefault(); setSpeed(speed ? 0 : 1); } else if (k >= '1' && k <= '7') { cat = CATS[k - 1][0]; setTool(null); legend(); }
   else if (k === '+' || k === '=') zoomAt(1.25, VW / 2, VH / 2); else if (k === '-') zoomAt(.8, VW / 2, VH / 2); else if (e.code) keys[e.code] = 1;
 });
@@ -120,16 +128,17 @@ addEventListener('keyup', e => delete keys[e.code]); addEventListener('blur', ()
 function pickAt(x, y) { const b = hitB(x, y), q = !b && nearestEdge(x, y, Math.max(12, 9 / cam.s)); sel = b ? { b } : q ? { e: q.e } : null; if (sel) openPanel('sel'); else if (panel === 'sel') openPanel(null); }
 function overlay(g, s, p) {
   g.lineJoin = 'round';
-  if (sel && sel.b && S.blds.has(sel.b.id)) { g.strokeStyle = E.accent; g.lineWidth = p(3); g.beginPath(); poly(g, q2, corners(sel.b, 3)); g.stroke(); const D = sel.b.k && SERV[sel.b.k]; if (D && D.kind) reach(g, sel.b, D.r, p); }
+  if (sel && sel.b && S.blds.has(sel.b.id)) { g.strokeStyle = E.accent; g.lineWidth = p(3); g.beginPath(); poly(g, q2, sel.b.pg || corners(sel.b, 3)); g.stroke(); const D = sel.b.k && SERV[sel.b.k]; if (D && D.kind) reach(g, sel.b, D.r, p); }
   if (sel && sel.e && S.edges.has(sel.e.id)) { g.strokeStyle = E.accent; g.lineWidth = p(4); g.beginPath(); edgePath(g, sel.e); g.stroke(); }
   if (s > .55) { g.fillStyle = E.accent; const pulse = Math.sin(performance.now() / 260) > -.4; if (pulse) for (const b of S.blds.values()) if (!b.k && (b.np || b.nw) && (b.id % 4 === 0)) { const D = b.np ? 'psmall' : 'wtower'; const i = E.ink; E.ink = E.accent; symbol(g, D, b.x, b.y, 9, s); E.ink = i; } }
   if (!tool || !cur || P.size > 1) return; const [x, y] = cur;
   if (tool.t === 'road' && mode !== 'up') {
     const q = snapPt(x, y); if (pts.length) { const L = plan([...pts, q]), i = planInfo(L), tot = L.reduce((a, l) => a + lineObj(l).len, 0); if (tot > 1) { g.lineCap = 'round'; for (const [c, w] of [[i.bad ? E.accent : E.ink, ROADS[tool.k].hw * 2 + p(3)], [i.bad ? E.paper : E.road[tool.k], ROADS[tool.k].hw * 2]]) { g.strokeStyle = c; g.lineWidth = w; g.globalAlpha = .8; g.beginPath(); for (const l of L) l.forEach((o, k) => k ? g.lineTo(o[0], o[1]) : g.moveTo(o[0], o[1])); g.stroke(); } g.globalAlpha = 1; txt(g, i.bad || `${Math.round(tot)} m   ${won(i.c)}원`, q[0], q[1] - 28 / s, 15, i.bad ? E.accent : E.ink, { s, b: 1, halo: E.paper }); } }
     for (const o of [...pts, q]) { g.beginPath(); g.arc(o[0], o[1], p(o[2] ? 7 : 4.5), 0, TAU); g.fillStyle = o[2] ? E.accent : E.paper; g.fill(); g.strokeStyle = E.ink; g.lineWidth = p(1.4); g.stroke(); }
-  } else if (tool.t === 'zone') { if (brush !== 9) { g.strokeStyle = E.ink; g.lineWidth = p(1.6); g.beginPath(); g.arc(x, y, [12, 30, 60][brush], 0, TAU); g.stroke(); } else { const c = near(x, y, 30); if (c) { g.fillStyle = tool.col || E.ink; g.globalAlpha = .5; g.beginPath(); for (const o of cells) if (o.e === c.e && o.sd === c.sd && !o.b) poly(g, q2, corners({ x: o.x, y: o.y, a: o.a, w: C, d: C })); g.fill(); g.globalAlpha = 1; } } }
+  } else if (tool.t === 'zone' && brush === 8) { if (lasso && lasso.length > 1) { g.beginPath(); poly(g, q2, lasso); g.fillStyle = tool.col || E.ink; g.globalAlpha = .28; g.fill(); g.globalAlpha = 1; g.strokeStyle = E.ink; g.lineWidth = p(2); g.setLineDash([p(7), p(4)]); g.stroke(); g.setLineDash([]); } }
+  else if (tool.t === 'zone') { if (brush !== 9) { g.strokeStyle = E.ink; g.lineWidth = p(1.6); g.beginPath(); g.arc(x, y, [12, 30, 60][brush], 0, TAU); g.stroke(); } else { const c = near(x, y, 30); if (c) { g.fillStyle = tool.col || E.ink; g.globalAlpha = .5; g.beginPath(); for (const o of cells) if (o.e === c.e && o.sd === c.sd && !o.b) poly(g, q2, corners({ x: o.x, y: o.y, a: o.a, w: C, d: C })); g.fill(); g.globalAlpha = 1; } } }
   else if (tool.t === 'plop') { const b = plopAt(tool.k, x, y); g.fillStyle = b.bad ? E.accent : E.paper; g.globalAlpha = .65; g.beginPath(); poly(g, q2, corners(b)); g.fill(); g.globalAlpha = 1; g.strokeStyle = b.bad ? E.accent : E.ink; g.lineWidth = p(2); g.stroke(); symbol(g, tool.k, b.x, b.y, 12, s); txt(g, b.bad || won(tool.cost) + '원', b.x, b.y - (Math.max(b.w, b.d) / 2 + 18 / s), 15, b.bad ? E.accent : E.ink, { s, b: 1, halo: E.paper }); if (tool.r) { const q = nearestEdge(b.x, b.y, REACH + 60); if (q) reach(g, { e: q.e.id, s: q.s }, tool.r, p); } }
-  else { const b = tool.t === 'del' && hitB(x, y), q = !b && nearestEdge(x, y, Math.max(12, 9 / s)); g.strokeStyle = E.accent; g.lineWidth = p(3.5); g.beginPath(); if (b) poly(g, q2, corners(b, 2)); else if (q && tool.t !== 'note') edgePath(g, q.e); g.stroke(); }
+  else { const b = tool.t === 'del' && hitB(x, y), q = !b && nearestEdge(x, y, Math.max(12, 9 / s)); g.strokeStyle = E.accent; g.lineWidth = p(3.5); g.beginPath(); if (b) poly(g, q2, b.pg || corners(b, 2)); else if (q && tool.t !== 'note') edgePath(g, q.e); g.stroke(); }
 }
 let rc = null; // 서비스가 닿는 도로
 function reach(g, b, r, p) {

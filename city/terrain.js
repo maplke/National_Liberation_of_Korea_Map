@@ -16,15 +16,15 @@ function makeNoise(seed) {
 }
 
 // 등고선 추적: 값 배열에서 level 선을 이어진 폴리라인으로 만든다
-function trace(f, level, pad) {
-  const off = pad === undefined ? 0 : 1, nx = GX + 2 * off, ny = GY + 2 * off;
-  const val = (i, j) => { i -= off; j -= off; return i < 0 || j < 0 || i >= GX || j >= GY ? pad : f[j * GX + i]; };
+function trace(f, level, pad, Q = { nx: GX, ny: GY, g: G, x: 0, y: 0 }) {
+  const off = pad === undefined ? 0 : 1, nx = Q.nx + 2 * off, ny = Q.ny + 2 * off;
+  const val = (i, j) => { i -= off; j -= off; return i < 0 || j < 0 || i >= Q.nx || j >= Q.ny ? pad : f[j * Q.nx + i]; };
   const pts = new Map(), adj = new Map();
   const cross = (i, j, v) => { // v=0 가로변, 1 세로변
     const k = (j * nx + i) * 2 + v;
     if (!pts.has(k)) {
       const a = val(i, j) - level, b = (v ? val(i, j + 1) : val(i + 1, j)) - level, t = a / (a - b);
-      pts.set(k, [(i - off + (v ? 0 : t)) * G, (j - off + (v ? t : 0)) * G]); adj.set(k, []);
+      pts.set(k, [Q.x + (i - off + (v ? 0 : t)) * Q.g, Q.y + (j - off + (v ? t : 0)) * Q.g]); adj.set(k, []);
     }
     return k;
   };

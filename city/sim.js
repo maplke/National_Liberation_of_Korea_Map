@@ -43,7 +43,7 @@ function tryGrow(z) {
   const L = front[z]; if (!L || !L.length) return false; const Z = ZONES[z], c = L[rand() * L.length | 0];
   if (c.b || c.z !== z || S.nodes.get(c.e.a).c !== R.oc) return false;
   const cols = c.e.cells[c.si], ok = (i, d) => cols[i] && cols[i][d] && !cols[i][d].b && cols[i][d].z === z;
-  let w = Z.w[0] + (rand() * (Z.w[1] - Z.w[0] + 1) | 0), d = Z.d[0] + (rand() * (Z.d[1] - Z.d[0] + 1) | 0), i0 = c.i, i1 = c.i;
+  let w = c.q === 1 ? Z.w[0] : c.q === 2 ? Z.w[1] + 1 : Z.w[0] + (rand() * (Z.w[1] - Z.w[0] + 1) | 0), d = c.q === 1 ? Z.d[0] : c.q === 2 ? 4 : Z.d[0] + (rand() * (Z.d[1] - Z.d[0] + 1) | 0), i0 = c.i, i1 = c.i;
   while (i1 - i0 + 1 < w) { if (ok(i1 + 1, 0)) i1++; else if (ok(i0 - 1, 0)) i0--; else break; } w = i1 - i0 + 1;
   let dd = 0; while (dd < d) { let all = true; for (let i = i0; i <= i1; i++) if (!ok(i, dd)) { all = false; break; } if (!all) break; dd++; } d = dd;
   if (w < Z.min || d < Z.min) return false;
